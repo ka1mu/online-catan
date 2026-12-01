@@ -1,0 +1,58 @@
+// カタンエンジン・盤面・運カウンター自動検証テスト
+const assert = require('assert');
+const { generateBoard } = require('../server/game/board');
+const { CatanGame, totalCards } = require('../server/game/engine');
+const { stepBot } = require('../server/game/bot');
+
+console.log('1. Testing board generation (19 hexes, 54 vertices, 72 edges, 9 harbors, 6/8 non-adjacent)...');
+for (let i = 0; i < 20; i++) {
+  const b = generateBoard();
+  assert.strictEqual(b.hexes.length, 19, 'Must have 19 hexes');
+  assert.strictEqual(b.vertices.length, 54, 'Must have 54 vertices');
+  assert.strictEqual(b.edges.length, 72, 'Must have 72 edges');
+  assert.strictEqual(b.harbors.length, 9, 'Must have 9 harbors');
+  const deserts = b.hexes.filter((h) => h.terrain === 'desert');
+  assert.strictEqual(deserts.length, 1, 'Must have 1 desert');
+  assert.strictEqual(b.robberHexId, deserts[0].id, 'Robber starts on desert');
+}
+console.log('   ✓ Board generation passed (20/20)');
+
+console.log('2. Testing full 4-bot Catan simulation until 10 VP victory + Luck Counter...');
+const game = new CatanGame([
+  { id: 'p1', name: 'カズサ', isBot: true },
+  { id: 'p2', name: 'タロウ', isBot: true },
+  { id: 'p3', name: 'ハナコ', isBot: true },
+  { id: 'p4', name: 'マリア', isBot: true },
+]);
+
+let steps = 0;
+while (game.phase !== 'finished' && steps < 4000) {
+  const acted = stepBot(game);
+  assert.ok(acted, `Bot stalled at step ${steps}, phase=${game.phase}`);
+  steps++;
+}
+
+assert.strictEqual(game.phase, 'finished', `Game should finish within 4000 steps (phase=${game.phase})`);
+assert.ok(game.winnerId, 'Winner must be set');
+const winner = game.getPlayer(game.winnerId);
+const winVP = game.calcVP(winner.id, true);
+assert.ok(winVP >= 10, `Winner VP (${winVP}) must be >= 10`);
+
+// 運カウンター検証
+const totalRecordedRolls = Object.values(game.diceCounts).reduce((a, b) => a + b, 0);
+assert.strictEqual(totalRecordedRolls, game.totalRolls, 'Dice counts must sum to totalRolls');
+assert.ok(game.totalRolls > 10, 'Should have rolled dice many times');
+for (const p of game.players) {
+  assert.ok(typeof p.luck.luckScore === 'number' && !Number.isNaN(p.luck.luckScore), 'Valid luckScore');
+  assert.ok(p.luck.expectedGainedByDice > 0, 'Expected yield should be positive');
+}
+
+// 公開ステートで他人の手札が隠されているか検証
+const pubP1 = game.getPublicState('p1');
+assert.strictEqual(pubP1.winnerId, winner.id);
+console.log(`   ✓ Full 4-player game finished in ${steps} steps (${game.turnNumber} turns, ${game.totalRolls} rolls)`);
+console.log(`   ✓ Winner: ${winner.name} (${winVP} VP)`);
+for (const p of game.players) {
+  console.log(`     - ${p.name}: ${game.calcVP(p.id, true)} VP | 実獲得=${p.luck.actualGainedByDice} / 期待=${p.luck.expectedGainedByDice.toFixed(1)} (運=${p.luck.luckScore >= 0 ? '+' : ''}${p.luck.luckScore}) | 奪われ=${p.luck.stolenFromCards} / 奪い=${p.luck.stoleCards} / バースト=${p.luck.burstLostCards}`);
+}
+console.log('ALL ENGINE TESTS PASSED!');

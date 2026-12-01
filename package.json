@@ -1,0 +1,16 @@
+{
+  "name": "online-catan",
+  "version": "1.0.0",
+  "description": "オンラインカタン（6桁ルームコード・運カウンター付き）",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node tests/engine.test.js"
+  },
+  "keywords": ["catan", "boardgame", "socket.io"],
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.1.0",
+    "socket.io": "^4.8.1"
+  }
+}

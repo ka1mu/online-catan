@@ -1,0 +1,309 @@
+// オンラインカタン サーバー（Express + Socket.IO / 6桁ルームコード対戦）
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const express = require('express');
+const { Server } = require('socket.io');
+const { CatanGame } = require('./game/engine');
+const { stepBot } = require('./game/bot');
+
+const PORT = process.env.PORT || 3000;
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+// ルーム管理: code (6桁文字列) -> room
+const rooms = new Map();
+const BOT_NAMES = ['ボット・レオン', 'ボット・ソフィア', 'ボット・ケンジ', 'ボット・エマ'];
+
+function generateRoomCode() {
+  for (let i = 0; i < 1000; i++) {
+    const code = String(100000 + Math.floor(Math.random() * 900000));
+    if (!rooms.has(code)) return code;
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function makePlayerId() {
+  return 'p_' + crypto.randomBytes(6).toString('hex');
+}
+
+function broadcastRoom(room) {
+  const lobbyPayload = {
+    code: room.code,
+    hostId: room.hostId,
+    started: !!room.game,
+    players: room.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      connected: p.isBot ? true : !!p.socketId,
+    })),
+  };
+
+  for (const p of room.players) {
+    if (p.isBot || !p.socketId) continue;
+    const sock = io.sockets.sockets.get(p.socketId);
+    if (!sock) continue;
+    sock.emit('room_update', {
+      lobby: lobbyPayload,
+      me: { id: p.id, name: p.name },
+      game: room.game ? room.game.getPublicState(p.id) : null,
+    });
+  }
+}
+
+function scheduleBotIfNeeded(room) {
+  if (!room.game || room.game.phase === 'finished') return;
+  if (room.botTimer) return;
+
+  room.botTimer = setTimeout(() => {
+    room.botTimer = null;
+    if (!room.game || room.game.phase === 'finished') return;
+    try {
+      const acted = stepBot(room.game);
+      if (acted) {
+        broadcastRoom(room);
+        scheduleBotIfNeeded(room);
+      }
+    } catch (err) {
+      console.error('[Bot Error]', err.message);
+    }
+  }, 550);
+}
+
+io.on('connection', (socket) => {
+  let currentRoomCode = null;
+  let currentPlayerId = null;
+
+  socket.on('create_room', ({ name }, cb) => {
+    const cleanName = String(name || '').trim().slice(0, 16);
+    if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
+
+    const code = generateRoomCode();
+    const playerId = makePlayerId();
+    const room = {
+      code,
+      hostId: playerId,
+      players: [{ id: playerId, name: cleanName, isBot: false, socketId: socket.id }],
+      game: null,
+      botTimer: null,
+      createdAt: Date.now(),
+    };
+    rooms.set(code, room);
+    currentRoomCode = code;
+    currentPlayerId = playerId;
+    socket.join(code);
+
+    cb?.({ ok: true, code, playerId });
+    broadcastRoom(room);
+  });
+
+  socket.on('join_room', ({ code, name, reconnectPlayerId }, cb) => {
+    const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      return cb?.({ ok: false, error: '部屋コードは6桁の数字で入力してください' });
+    }
+    const room = rooms.get(cleanCode);
+    if (!room) {
+      return cb?.({ ok: false, error: `部屋コード「${cleanCode}」が見つかりません` });
+    }
+
+    // 再接続チェック
+    if (reconnectPlayerId) {
+      const existing = room.players.find((p) => p.id === reconnectPlayerId && !p.isBot);
+      if (existing) {
+        existing.socketId = socket.id;
+        currentRoomCode = cleanCode;
+        currentPlayerId = existing.id;
+        socket.join(cleanCode);
+        cb?.({ ok: true, code: cleanCode, playerId: existing.id });
+        broadcastRoom(room);
+        return;
+      }
+    }
+
+    const cleanName = String(name || '').trim().slice(0, 16);
+    if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
+
+    if (room.game) {
+      // ゲーム開始後でも同名の切断プレイヤーがいれば復帰を許可
+      const disc = room.players.find((p) => !p.isBot && !p.socketId && p.name === cleanName);
+      if (disc) {
+        disc.socketId = socket.id;
+        currentRoomCode = cleanCode;
+        currentPlayerId = disc.id;
+        socket.join(cleanCode);
+        cb?.({ ok: true, code: cleanCode, playerId: disc.id });
+        broadcastRoom(room);
+        return;
+      }
+      return cb?.({ ok: false, error: 'この部屋はすでにゲームが始まっています' });
+    }
+
+    if (room.players.length >= 4) {
+      return cb?.({ ok: false, error: 'この部屋は満員（4人）です' });
+    }
+
+    const playerId = makePlayerId();
+    room.players.push({ id: playerId, name: cleanName, isBot: false, socketId: socket.id });
+    currentRoomCode = cleanCode;
+    currentPlayerId = playerId;
+    socket.join(cleanCode);
+
+    cb?.({ ok: true, code: cleanCode, playerId });
+    broadcastRoom(room);
+  });
+
+  socket.on('add_bot', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は追加できません' });
+    if (room.players.length >= 4) return cb?.({ ok: false, error: '最大4人までです' });
+
+    const usedNames = new Set(room.players.map((p) => p.name));
+    const botName = BOT_NAMES.find((n) => !usedNames.has(n)) || `ボット${room.players.length + 1}`;
+    room.players.push({ id: makePlayerId(), name: botName, isBot: true, socketId: null });
+    cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
+  socket.on('remove_bot', ({ botId }, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は削除できません' });
+    room.players = room.players.filter((p) => !(p.id === botId && p.isBot));
+    cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
+  socket.on('start_game', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ開始できます' });
+    if (room.players.length < 3 || room.players.length > 4) {
+      return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
+    }
+    room.game = new CatanGame(room.players);
+    cb?.({ ok: true });
+    broadcastRoom(room);
+    scheduleBotIfNeeded(room);
+  });
+
+  socket.on('rematch', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ再戦できます' });
+    if (room.botTimer) {
+      clearTimeout(room.botTimer);
+      room.botTimer = null;
+    }
+    room.game = new CatanGame(room.players);
+    cb?.({ ok: true });
+    broadcastRoom(room);
+    scheduleBotIfNeeded(room);
+  });
+
+  socket.on('game_action', (payload, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || !room.game) return cb?.({ ok: false, error: 'ゲームが開始されていません' });
+
+    const g = room.game;
+    const pid = currentPlayerId;
+
+    try {
+      switch (payload.type) {
+        case 'place_setup_settlement':
+          g.placeSetupSettlement(pid, payload.vertexId);
+          break;
+        case 'place_setup_road':
+          g.placeSetupRoad(pid, payload.edgeId);
+          break;
+        case 'roll_dice':
+          g.rollDice(pid);
+          break;
+        case 'discard_resources':
+          g.discardResources(pid, payload.discards);
+          break;
+        case 'move_robber':
+          g.moveRobber(pid, payload.hexId);
+          break;
+        case 'steal_from':
+          g.stealFrom(pid, payload.targetId);
+          break;
+        case 'build_road':
+          g.buildRoad(pid, payload.edgeId, g.phase === 'road_building');
+          break;
+        case 'build_settlement':
+          g.buildSettlement(pid, payload.vertexId);
+          break;
+        case 'build_city':
+          g.buildCity(pid, payload.vertexId);
+          break;
+        case 'buy_dev_card':
+          g.buyDevCard(pid);
+          break;
+        case 'play_dev_card':
+          g.playDevCard(pid, payload.cardId, payload.options || {});
+          break;
+        case 'bank_trade':
+          g.bankTrade(pid, payload.give, payload.want);
+          break;
+        case 'propose_trade':
+          g.proposeTrade(pid, payload.give, payload.want);
+          break;
+        case 'respond_trade':
+          g.respondTrade(pid, !!payload.accept);
+          break;
+        case 'confirm_trade':
+          g.confirmTrade(pid, payload.targetId);
+          break;
+        case 'cancel_trade':
+          g.cancelTrade(pid);
+          break;
+        case 'end_turn':
+          g.endTurn(pid);
+          break;
+        default:
+          throw new Error('不明なアクションです');
+      }
+      cb?.({ ok: true });
+      broadcastRoom(room);
+      scheduleBotIfNeeded(room);
+    } catch (err) {
+      cb?.({ ok: false, error: err.message });
+    }
+  });
+
+  socket.on('chat_message', ({ text }) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room) return;
+    const p = room.players.find((pl) => pl.id === currentPlayerId);
+    const clean = String(text || '').trim().slice(0, 120);
+    if (!p || !clean) return;
+    if (room.game) {
+      room.game.addLog(`💬 ${p.name}: ${clean}`);
+      broadcastRoom(room);
+    }
+  });
+
+  socket.on('disconnect', () => {
+    if (!currentRoomCode) return;
+    const room = rooms.get(currentRoomCode);
+    if (!room) return;
+    const p = room.players.find((pl) => pl.id === currentPlayerId);
+    if (p) p.socketId = null;
+
+    // ロビー中で全員退出したら部屋を削除
+    const anyHumanOnline = room.players.some((pl) => !pl.isBot && pl.socketId);
+    if (!anyHumanOnline && !room.game) {
+      rooms.delete(currentRoomCode);
+    } else {
+      broadcastRoom(room);
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`🏝️ オンラインカタン サーバー起動: http://localhost:${PORT}`);
+});
