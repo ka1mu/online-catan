@@ -241,21 +241,13 @@ body {
   padding: 6px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
-.header-top-meta {
+.header-left-group {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
-}
-.header-status-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
   min-width: 0;
-  justify-content: space-between;
 }
 .header-actions {
   display: flex;
@@ -265,20 +257,21 @@ body {
 }
 .room-pill, .turn-pill {
   background: var(--surface-2);
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-radius: 8px;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
 }
-.room-pill strong { color: #fde68a; letter-spacing: 0.1em; }
+.room-pill strong { color: #fde68a; letter-spacing: 0.08em; }
 .status-banner {
   background: rgba(245,158,11,0.16);
   border: 1px solid rgba(245,158,11,0.45);
   color: #fef3c7;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 8px;
   font-weight: 700;
-  font-size: 0.86rem;
-  flex: 1;
+  font-size: 0.82rem;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -785,6 +778,23 @@ body {
   margin: 3px 0 4px;
   align-items: center;
 }
+.player-dev-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 5px;
+  align-items: center;
+}
+.modal-log-list {
+  max-height: 48vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  padding: 4px 0 8px;
+}
 .dev-cards-inline {
   display: flex;
   gap: 6px;
@@ -1114,13 +1124,13 @@ body {
 @media (max-width: 900px) {
   .game-screen { height: auto; min-height: 100dvh; }
   .game-header { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; }
-  .header-top-meta { width: auto; gap: 4px; }
-  .header-status-row { width: auto; flex: 1; min-width: 0; gap: 4px; }
+  .header-left-group { gap: 4px; }
+  .header-actions { gap: 3px; }
   .header-actions .btn-sm { padding: 3px 6px; font-size: 0.7rem; }
   .room-pill, .turn-pill { padding: 2px 5px; font-size: 0.7rem; }
-  .status-banner { font-size: 0.74rem; padding: 3px 6px; text-align: center; }
+  .status-banner { font-size: 0.72rem; padding: 2px 6px; }
 
-  /* スマホ版は 盤面(内にサイコロ＆手札) → 他人のアイテム → 行動ボタン → ログ の順 */
+  /* スマホ版は 盤面 → プレイヤー一覧(内に自分の発展カード) → 行動ボタン の順 */
   .game-main {
     display: flex;
     flex-direction: column;
@@ -1135,22 +1145,15 @@ body {
     order: 4;
     flex: none;
     height: auto;
-    min-height: 260px;
+    min-height: 240px;
   }
   #catan-svg {
     width: 100%;
     height: auto;
     aspect-ratio: 660 / 540;
-    max-height: 39dvh;
+    max-height: 40dvh;
     flex: none;
   }
-  .board-wrap > .hand-row {
-    padding: 4px 6px;
-    gap: 4px;
-    background: rgba(11, 22, 34, 0.78);
-    border-top: 1px solid rgba(148, 163, 184, 0.22);
-  }
-  .dev-empty-label { display: none; }
   .dev-pill { padding: 2px 6px; font-size: 0.7rem; border-radius: 6px; }
   .dice-display { left: 6px; top: 6px; padding: 3px 5px; gap: 2px; }
   .dice-pair-mini { gap: 3px; }
@@ -1171,18 +1174,7 @@ body {
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
   }
-  .side-tabs {
-    order: 7;
-    background: var(--surface);
-  }
-  .tab-content {
-    order: 8;
-    background: var(--surface);
-  }
 
-  .hand-cards { gap: 3px; }
-  .res-chip { padding: 2px 5px; font-size: 0.72rem; gap: 2px; }
-  .res-chip .cnt { padding: 0 4px; font-size: 0.74rem; }
   .res-chip-sm { padding: 1px 4px; font-size: 0.68rem; }
   .res-chip-sm .cnt { padding: 0 3px; font-size: 0.7rem; }
   .action-bar { gap: 4px; }
@@ -1190,5 +1182,4 @@ body {
   .btn-build small { font-size: 0.6rem; }
   .player-card { padding: 6px 8px; font-size: 0.76rem; }
   .player-meta { gap: 5px; font-size: 0.7rem; }
-  .game-log { max-height: 240px; }
 }

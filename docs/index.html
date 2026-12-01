@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx55ktkt" />
+  <link rel="stylesheet" href="./style.css?v=mx55uikh" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -80,22 +80,21 @@
   <section id="screen-game" class="screen game-screen hidden">
     <!-- 上部ヘッダーバー -->
     <header class="game-header">
-      <div class="header-top-meta">
+      <div class="header-left-group">
         <span class="room-pill"><strong id="hdr-code">000000</strong></span>
-        <span class="turn-pill">T<span id="hdr-turn">1</span></span>
+        <span class="turn-pill">ターン<span id="hdr-turn">1</span></span>
+        <div id="hdr-status" class="status-banner">準備中</div>
       </div>
-      <div class="header-status-row">
-        <div id="hdr-status" class="status-banner">準備中...</div>
-        <div class="header-actions">
-          <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運</button>
-          <button id="btn-open-rules" class="btn btn-outline btn-sm">📖 表</button>
-        </div>
+      <div class="header-actions">
+        <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運</button>
+        <button id="btn-open-log" class="btn btn-outline btn-sm">📜 ログ</button>
+        <button id="btn-open-rules" class="btn btn-outline btn-sm" title="ルール・建設コスト表">❓</button>
       </div>
     </header>
 
     <!-- メイン2カラム -->
     <main class="game-main">
-      <!-- 左：SVG盤面＋交渉バナー＋下部の手札/アクションバー -->
+      <!-- 左：SVG盤面＋交渉バナー＋下部のアクションバー -->
       <div class="board-column">
         <!-- 先手決めダイスロール状況バー -->
         <div id="order-roll-bar" class="order-roll-bar hidden"></div>
@@ -107,18 +106,13 @@
         <!-- 盤面SVG -->
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
-          <!-- マップ内 サイコロ出目表示（左上海エリア） -->
-          <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
+          <!-- マップ内 サイコロ出目表示（振られた後のみ表示） -->
+          <div id="dice-display" class="dice-display hidden" title="直前のサイコロ出目（赤・黄）">
             <div class="dice-pair-mini">
               <span class="die die-red" id="die-1">-</span>
               <span class="die die-yellow" id="die-2">-</span>
             </div>
             <span class="die-sum" id="die-sum"></span>
-          </div>
-          <!-- 自分の手札＆発展カード（スマホ版はマップ内下部に配置） -->
-          <div class="hand-row" id="my-hand-row">
-            <div class="hand-cards" id="my-hand"></div>
-            <div class="dev-cards-inline" id="my-dev-cards"></div>
           </div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
@@ -143,28 +137,9 @@
         </div>
       </div>
 
-      <!-- 右サイドバー：プレイヤー情報 ＋ ログ/運カウンター切替 -->
+      <!-- 右サイドバー：プレイヤー情報 -->
       <aside class="side-column">
         <div class="players-panel" id="players-panel"></div>
-
-        <div class="side-tabs">
-          <button class="tab-btn active" data-tab="log">📜 ログ・チャット</button>
-          <button class="tab-btn" data-tab="luck">🍀 運カウンター</button>
-        </div>
-
-        <!-- タブ1: ログ・チャット -->
-        <div id="tab-log" class="tab-content">
-          <div id="game-log" class="game-log"></div>
-          <form id="chat-form" class="chat-form">
-            <input id="chat-input" type="text" maxlength="100" placeholder="チャットを入力..." autocomplete="off" />
-            <button type="submit" class="btn btn-sm btn-primary">送信</button>
-          </form>
-        </div>
-
-        <!-- タブ2: 運カウンター（インライン表示） -->
-        <div id="tab-luck" class="tab-content hidden">
-          <div id="luck-inline" class="luck-inline"></div>
-        </div>
       </aside>
     </main>
   </section>
@@ -175,8 +150,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx55ktkt"></script>
-  <script src="./realtime-transport.js?v=mx55ktkt"></script>
-  <script src="./app.js?v=mx55ktkt"></script>
+  <script src="./catan-engine.js?v=mx55uikh"></script>
+  <script src="./realtime-transport.js?v=mx55uikh"></script>
+  <script src="./app.js?v=mx55uikh"></script>
 </body>
 </html>

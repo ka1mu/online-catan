@@ -276,26 +276,18 @@
   $('act-bank-trade').addEventListener('click', openBankTradeModal);
   $('act-player-trade').addEventListener('click', openPlayerTradeModal);
   $('btn-open-luck').addEventListener('click', openLuckModal);
+  $('btn-open-log').addEventListener('click', openLogModal);
   $('btn-open-rules').addEventListener('click', openRulesModal);
 
-  // サイドバータブ切替
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      const tab = btn.dataset.tab;
-      $('tab-log').classList.toggle('hidden', tab !== 'log');
-      $('tab-luck').classList.toggle('hidden', tab !== 'luck');
-    });
-  });
-
-  $('chat-form').addEventListener('submit', (e) => {
+  window._submitChat = (e) => {
     e.preventDefault();
-    const text = $('chat-input').value.trim();
+    const input = $('modal-chat-input');
+    if (!input) return;
+    const text = input.value.trim();
     if (!text) return;
     socket.emit('chat_message', { text });
-    $('chat-input').value = '';
-  });
+    input.value = '';
+  };
 
   // =========================================================================
   // サーバーからの状態更新受信
@@ -438,13 +430,16 @@
     statusEl.className = 'status-banner' + (isMyTurn ? ' my-turn' : '');
     statusEl.textContent = getPhaseText(g, isMyTurn);
 
-    // サイコロ表示（赤・黄）＋転がりエフェクト
+    // サイコロ表示（赤・黄）＋転がりエフェクト（まだ振られていない時は非表示）
+    const diceDisp = $('dice-display');
     if (g.lastDice) {
+      diceDisp.classList.remove('hidden');
       $('die-1').textContent = g.lastDice.d1;
       $('die-2').textContent = g.lastDice.d2;
       $('die-sum').textContent = `= ${g.lastDice.sum}`;
       triggerDiceEffect(g.lastDice);
     } else {
+      diceDisp.classList.add('hidden');
       $('die-1').textContent = '-';
       $('die-2').textContent = '-';
       $('die-sum').textContent = '';
@@ -461,7 +456,6 @@
     renderHandAndActions(meP, isMyTurn);
     renderPlayersPanel();
     renderLogs();
-    $('luck-inline').innerHTML = buildLuckHtml(g);
   }
 
   function renderOrderRollBar() {
@@ -670,34 +664,11 @@
   };
 
   // -------------------------------------------------------------------------
-  // 手札・発展カード・アクションボタン
+  // アクションボタン制御
   // -------------------------------------------------------------------------
   function renderHandAndActions(meP, isMyTurn) {
     const g = state.game;
     const hand = meP?.resources || { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
-    const totalHand = RESOURCES.reduce((s, r) => s + (hand[r] || 0), 0);
-    const burstWarn = totalHand >= 8;
-
-    $('my-hand').innerHTML = `
-      <div class="res-chip res-chip-total ${burstWarn ? 'burst-warn' : ''}" title="${burstWarn ? '7が出ると半分バーストします！' : '現在の手札合計'}">
-        <span>🃏計</span>
-        <span class="cnt">${totalHand}${burstWarn ? '⚠️' : ''}</span>
-      </div>` + RESOURCES.map((r) => `
-      <div class="res-chip" style="background:${RES_META[r].color}" title="${RES_META[r].name}">
-        <span>${RES_META[r].icon}${RES_META[r].short}</span>
-        <span class="cnt">${hand[r]}</span>
-      </div>`).join('');
-
-    const unplayedDevs = (meP?.devCards || []).filter((c) => !c.played);
-    $('my-dev-cards').innerHTML = unplayedDevs.length === 0
-      ? '<span class="muted dev-empty-label" style="font-size:0.74rem">発展なし</span>'
-      : unplayedDevs.map((c) => {
-          const canUse = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
-          return `<button class="dev-pill ${canUse ? 'playable' : ''}"
-            onclick="window._openDevCardDetail(${c.id})">
-            ${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}
-          </button>`;
-        }).join('');
 
     const isFinished = g.phase === 'finished';
     $('action-bar').classList.toggle('hidden', isFinished);
@@ -839,6 +810,15 @@
           }).join('')
         : '';
 
+      const isMyTurnNow = g.currentPlayerId === state.me.id;
+      const myUnplayedDevs = isSelf ? (p.devCards || []).filter((c) => !c.played) : [];
+      const myDevHtml = isSelf && myUnplayedDevs.length > 0
+        ? `<div class="player-dev-row">${myUnplayedDevs.map((c) => {
+            const canUse = isMyTurnNow && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
+            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._openDevCardDetail(${c.id})">${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}</button>`;
+          }).join('')}</div>`
+        : '';
+
       return `
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
@@ -847,6 +827,7 @@
           </div>
           ${vpBreakHtml}
           <div class="player-res-row">${totalChipHtml}${resChipsHtml}</div>
+          ${myDevHtml}
           <div class="player-meta">
             <span>📜発展 ${p.devCardCount}</span>
             <span>⚔️騎士 ${p.knightsPlayed}</span>
@@ -864,7 +845,9 @@
   };
 
   function renderLogs() {
-    const logEl = $('game-log');
+    if (state.modalType !== 'log') return;
+    const logEl = $('modal-game-log');
+    if (!logEl) return;
     logEl.innerHTML = state.game.logs.map((l) => `<div class="log-item">${escapeHtml(l.text)}</div>`).join('');
     logEl.scrollTop = logEl.scrollHeight;
   }
@@ -1076,19 +1059,39 @@
     `);
   }
 
+  function openLogModal() {
+    if (!state.game) return;
+    openModal('log', `
+      <h3>📜 ログ・チャット</h3>
+      <div id="modal-game-log" class="modal-log-list"></div>
+      <form class="chat-form" style="padding:8px 0 0;border-top:1px solid var(--border)" onsubmit="window._submitChat(event)">
+        <input id="modal-chat-input" type="text" maxlength="100" placeholder="チャットを入力..." autocomplete="off" />
+        <button type="submit" class="btn btn-sm btn-primary">送信</button>
+      </form>
+      <div class="modal-actions" style="margin-top:10px">
+        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+      </div>
+    `);
+    renderLogs();
+  }
+
   function openRulesModal() {
     openModal('rules', `
-      <h3>📖 カタン 建設コスト ＆ 基本ルール</h3>
+      <h3>❓ ヘルプ（ルール ＆ 建設コスト表）</h3>
       <div class="luck-section" style="font-size:0.86rem;line-height:1.7">
-        <div><strong>🛤️ 街道（0点）</strong>：🌲木材1 ＋ 🧱レンガ1</div>
-        <div><strong>🏠 開拓地（1点）</strong>：🌲木材1 ＋ 🧱レンガ1 ＋ 🐑羊毛1 ＋ 🌾小麦1</div>
-        <div><strong>🏰 都市（2点・生産2倍）</strong>：🌾小麦2 ＋ ⛰️鉄鉱石3</div>
-        <div><strong>🃏 発展カード</strong>：🐑羊毛1 ＋ 🌾小麦1 ＋ ⛰️鉄鉱石1</div>
+        <h4 style="margin-bottom:4px">📋 建設コスト表</h4>
+        <div><strong>🛤️ 街道（0点）</strong>：🌲木1 ＋ 🧱煉1</div>
+        <div><strong>🏠 開拓地（1点）</strong>：🌲木1 ＋ 🧱煉1 ＋ 🐑羊1 ＋ 🌾麦1</div>
+        <div><strong>🏰 都市（2点・生産2倍）</strong>：🌾麦2 ＋ ⛰️鉄3</div>
+        <div><strong>🃏 発展カード</strong>：🐑羊1 ＋ 🌾麦1 ＋ ⛰️鉄1</div>
         <hr style="border-color:#2a4361;margin:8px 0" />
+        <h4 style="margin-bottom:4px">📖 基本ルール</h4>
         <div>🏆 <strong>勝利条件</strong>：自分のターンに<strong>勝利点10点</strong>到達で勝利！</div>
         <div>🛣️ <strong>最長交易路（+2点）</strong>：連続した街道5本以上</div>
         <div>⚔️ <strong>最大騎士力（+2点）</strong>：騎士カード3枚以上使用</div>
         <div>🏴‍☠️ <strong>7が出たら</strong>：手札8枚以上の人は半分破棄（切り捨て）➔ 盗賊移動 ➔ 1枚強奪</div>
+        <div>🃏 <strong>発展カード</strong>：サイコロ前でも使用可（購入ターンは不可／1ターン1枚まで）</div>
+        <div>⚓ <strong>銀行貿易</strong>：同じ資源4枚➔好きな資源1枚（港があれば3:1 / 2:1）</div>
       </div>
       <div class="modal-actions">
         <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
