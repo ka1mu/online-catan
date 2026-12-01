@@ -673,6 +673,17 @@ body {
 .hex-poly { stroke: #f5deb3; stroke-width: 2.5; transition: filter 0.15s; }
 .hex-clickable { cursor: pointer; }
 .hex-clickable:hover { filter: brightness(1.18); stroke: #ef4444; stroke-width: 4; }
+.hex-rolled-glow {
+  stroke: #38bdf8;
+  stroke-width: 5.5;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 7px #22d3ee) drop-shadow(0 0 14px rgba(56, 189, 248, 0.85));
+  animation: rolledCyanGlow 1.5s ease-in-out infinite;
+}
+@keyframes rolledCyanGlow {
+  0%, 100% { stroke: #38bdf8; stroke-opacity: 0.88; }
+  50% { stroke: #7dd3fc; stroke-opacity: 1; }
+}
 .vertex-target {
   fill: rgba(250, 204, 21, 0.45);
   stroke: #fde047;
@@ -831,10 +842,18 @@ body {
 }
 .player-vp {
   background: rgba(245,158,11,0.2);
+  border: 1px solid rgba(245,158,11,0.42);
   color: #fde68a;
   padding: 2px 7px;
   border-radius: 6px;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.player-vp:hover, .player-vp.vp-open {
+  background: rgba(245,158,11,0.34);
+  border-color: #fbbf24;
 }
 .player-meta {
   display: flex;
@@ -1084,12 +1103,12 @@ body {
 /* レスポンシブ（スマホ・狭い画面） */
 @media (max-width: 900px) {
   .game-screen { height: auto; min-height: 100dvh; }
-  .game-header { padding: 4px 8px; gap: 4px; }
-  .header-top-meta { width: 100%; justify-content: flex-start; gap: 5px; }
-  .header-status-row { width: 100%; gap: 4px; }
-  .header-actions .btn-sm { padding: 3px 6px; font-size: 0.72rem; }
-  .room-pill, .turn-pill { padding: 2px 6px; font-size: 0.72rem; }
-  .status-banner { font-size: 0.74rem; padding: 3px 7px; }
+  .game-header { padding: 4px 6px; gap: 4px; flex-wrap: nowrap; }
+  .header-top-meta { width: auto; gap: 4px; }
+  .header-status-row { width: auto; flex: 1; min-width: 0; gap: 4px; }
+  .header-actions .btn-sm { padding: 3px 6px; font-size: 0.7rem; }
+  .room-pill, .turn-pill { padding: 2px 5px; font-size: 0.7rem; }
+  .status-banner { font-size: 0.74rem; padding: 3px 6px; text-align: center; }
   .game-main { grid-template-columns: 1fr; }
   .board-wrap { min-height: 240px; height: auto; aspect-ratio: 660 / 565; max-height: 42dvh; }
   .dice-display { left: 6px; bottom: 6px; padding: 3px 5px; gap: 2px; }

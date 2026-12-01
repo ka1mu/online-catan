@@ -24,6 +24,7 @@
     lastAnimatedEventSeq: 0,
     stealAnimating: false,
     diceRolling: false,
+    openVpPlayerId: null,
   };
 
   let eventFxTimer = null;
@@ -488,26 +489,15 @@
   window._rollForOrder = () => sendAction({ type: 'roll_for_order' });
 
   function getPhaseText(g, isMyTurn) {
-    const who = isMyTurn ? 'あなた' : g.currentPlayerName;
-    switch (g.phase) {
-      case 'order_roll': return `👑 先手決め：${who} がサイコロを振ってください`;
-      case 'setup_settlement': return `🏠 初期配置：${who} が開拓地を配置`;
-      case 'setup_road': return `🛤️ 初期配置：${who} が街道を配置`;
-      case 'pre_roll': return `🎲 ${who} の番：サイコロを振ってください`;
-      case 'discard': {
-        const need = g.pendingDiscards[state.me.id];
-        return need ? `💥 7バースト！あなたは ${need} 枚捨ててください` : `💥 7バースト：8枚以上のプレイヤーが破棄中...`;
-      }
-      case 'robber_move': return `🏴‍☠️ ${who} が盗賊を移動中...`;
-      case 'robber_steal': return `💰 ${who} が強奪相手を選択中...`;
-      case 'road_building': return `🛤️ 街道建設：${who} が無料街道を配置（残り${g.freeRoadsToPlace}本）`;
-      case 'main': return `🏗️ ${who} のメインフェーズ（建設・貿易・発展）`;
-      case 'finished': {
-        const w = g.players.find((p) => p.id === g.winnerId);
-        return `🏆 ゲーム終了！優勝：${w ? w.name : ''}`;
-      }
-      default: return '';
+    if (g.phase === 'finished') {
+      const w = g.players.find((p) => p.id === g.winnerId);
+      return `🏆 ${w ? w.name : ''} 勝利`;
     }
+    if (g.phase === 'discard') {
+      const need = g.pendingDiscards[state.me.id];
+      if (need) return `💥 ${need}枚破棄`;
+    }
+    return isMyTurn ? 'あなたの番' : `${g.currentPlayerName}の番`;
   }
 
   // -------------------------------------------------------------------------
@@ -541,13 +531,15 @@
 
     // 2. 19枚のヘクス
     const robberClickSet = new Set(isMyTurn && g.phase === 'robber_move' ? va.robberHexes : []);
+    const showRolledGlow = g.lastDice && !['order_roll', 'setup_settlement', 'setup_road', 'pre_roll'].includes(g.phase);
+    const rolledHexPolys = [];
     for (const hex of b.hexes) {
       const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
       const meta = RES_META[hex.terrain];
       const clickable = robberClickSet.has(hex.id);
-      const isRolled = g.lastDice && hex.number === g.lastDice.sum && hex.id !== b.robberHexId;
+      const isRolled = showRolledGlow && hex.number === g.lastDice.sum && hex.id !== b.robberHexId;
+      if (isRolled) rolledHexPolys.push(pts);
       html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly ${clickable ? 'hex-clickable' : ''}"
-        ${isRolled ? 'stroke="#fde047" stroke-width="4.5"' : ''}
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
@@ -573,6 +565,11 @@
             <text y="5" text-anchor="middle" font-size="15">🏴‍☠️</text>
           </g>`;
       }
+    }
+
+    // 2.5. 出目が出たターンのヘクスを水色に発光（隣接ヘクスに隠れないよう前面に描画）
+    for (const pts of rolledHexPolys) {
+      html += `<polygon points="${pts}" fill="none" class="hex-rolled-glow" pointer-events="none" />`;
     }
 
     // 3. 既存の街道
@@ -827,7 +824,8 @@
       if (vb.longestRoad > 0) vpParts.push(`<span class="vp-item">🛣️最長 +2点</span>`);
       if (vb.largestArmy > 0) vpParts.push(`<span class="vp-item">⚔️最大 +2点</span>`);
       if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆秘密VP +${vb.vpCards}点</span>`);
-      const vpBreakHtml = vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
+      const isVpOpen = state.openVpPlayerId === p.id;
+      const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
       const pBurstWarn = p.resourceCount >= 8;
       const totalChipHtml = `
@@ -845,7 +843,7 @@
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
             <span>${escapeHtml(p.name)}${isSelf ? ' (あなた)' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
-            <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</span>
+            <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')" title="タップで勝利点の内訳を表示">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
           </div>
           ${vpBreakHtml}
           <div class="player-res-row">${totalChipHtml}${resChipsHtml}</div>
@@ -859,6 +857,11 @@
         </div>`;
     }).join('');
   }
+
+  window._toggleVpBreakdown = (playerId) => {
+    state.openVpPlayerId = state.openVpPlayerId === playerId ? null : playerId;
+    renderPlayersPanel();
+  };
 
   function renderLogs() {
     const logEl = $('game-log');
