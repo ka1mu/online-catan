@@ -517,9 +517,9 @@
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
       html += `
         <g transform="translate(${h.x},${h.y})">
-          <circle r="18" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
-          <text y="-2" text-anchor="middle" font-size="12">${icon}</text>
-          <text y="12" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${h.ratio}:1</text>
+          <circle r="20" fill="${fill}" stroke="#f8fafc" stroke-width="2.2" />
+          <text y="-2" text-anchor="middle" font-size="14">${icon}</text>
+          <text y="13" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">${h.ratio}:1</text>
         </g>`;
     }
 
@@ -537,26 +537,26 @@
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
-      html += `<text x="${hex.x}" y="${hex.y - 16}" text-anchor="middle" font-size="20" pointer-events="none">${meta.icon}</text>`;
+      html += `<text x="${hex.x}" y="${hex.y - 20}" text-anchor="middle" font-size="24" pointer-events="none">${meta.icon}</text>`;
 
       // 数字トークン
       if (hex.number) {
         const isRed = hex.number === 6 || hex.number === 8;
         const pips = '•'.repeat(DICE_PIPS[hex.number] || 0);
         html += `
-          <g transform="translate(${hex.x},${hex.y + 12})" pointer-events="none">
-            <circle r="17" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2" />
-            <text y="3" text-anchor="middle" font-size="14" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
-            <text y="12" text-anchor="middle" font-size="8" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
+          <g transform="translate(${hex.x},${hex.y + 13})" pointer-events="none">
+            <circle r="22" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2.4" />
+            <text y="5" text-anchor="middle" font-size="20" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
+            <text y="16" text-anchor="middle" font-size="10" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
           </g>`;
       }
 
       // 盗賊コマ
       if (hex.id === b.robberHexId) {
         html += `
-          <g transform="translate(${hex.x + 24},${hex.y - 20})" pointer-events="none">
-            <circle r="14" fill="#0f172a" stroke="#ef4444" stroke-width="2.5" />
-            <text y="5" text-anchor="middle" font-size="15">🏴‍☠️</text>
+          <g transform="translate(${hex.x + 22},${hex.y - 18})" pointer-events="none">
+            <circle r="19" fill="#0f172a" stroke="#ef4444" stroke-width="2.8" />
+            <text y="7" text-anchor="middle" font-size="21">🏴‍☠️</text>
           </g>`;
       }
     }
@@ -596,14 +596,14 @@
       if (v.building === 'settlement') {
         html += `
           <g transform="translate(${v.x},${v.y})" ${isCityTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
-            ${isCityTarget ? '<circle r="15" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.5" />' : ''}
-            <polygon points="0,-11 10,-3 10,9 -10,9 -10,-3" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.2" />
+            ${isCityTarget ? '<circle r="17" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.5" />' : ''}
+            <polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" />
           </g>`;
       } else if (v.building === 'city') {
         html += `
           <g transform="translate(${v.x},${v.y})">
-            <polygon points="-12,10 -12,-5 -4,-5 -4,-13 12,-13 12,10" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" />
-            <text y="4" text-anchor="middle" font-size="10" fill="${starCol}" font-weight="900">★</text>
+            <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
+            <text y="5" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">★</text>
           </g>`;
       }
     }
@@ -616,7 +616,7 @@
     }
     for (const vid of vertexTargets) {
       const v = b.vertices[vid];
-      html += `<circle cx="${v.x}" cy="${v.y}" r="9.5" class="vertex-target" onclick="window._onVertexClick(${vid})" />`;
+      html += `<circle cx="${v.x}" cy="${v.y}" r="11.5" class="vertex-target" onclick="window._onVertexClick(${vid})" />`;
     }
 
     svg.innerHTML = html;
