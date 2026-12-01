@@ -226,6 +226,7 @@ class CatanGame {
       playerId,
       label,
       phase: this.phase,
+      setupStep: this.setupStep,
       lastSetupSettlementId: this.lastSetupSettlementId,
       board: JSON.parse(JSON.stringify(this.board)),
       bank: { ...this.bank },
@@ -241,9 +242,18 @@ class CatanGame {
     this.undoStack = [];
   }
 
+  _isUndoablePhase() {
+    return (
+      this.phase === 'main' ||
+      this.phase === 'setup_road' ||
+      this.phase === 'setup_settlement' ||
+      (this.phase === 'pre_roll' && this.totalRolls === 0)
+    );
+  }
+
   undoLastAction(playerId) {
     this.assertTurn(playerId);
-    if (this.phase !== 'main' && this.phase !== 'setup_road') {
+    if (!this._isUndoablePhase()) {
       throw new Error('今は取り消しできません');
     }
     if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（交渉やカード購入後は取り消せません）');
@@ -253,6 +263,7 @@ class CatanGame {
 
     this.undoStack.pop();
     this.phase = top.phase;
+    this.setupStep = top.setupStep;
     this.lastSetupSettlementId = top.lastSetupSettlementId;
     this.board = top.board;
     this.bank = top.bank;
@@ -450,7 +461,8 @@ class CatanGame {
     if (!valid.includes(edgeId)) throw new Error('直前に建てた開拓地に隣接する辺を選んでください');
 
     const p = this.currentPlayer();
-    this._clearUndo();
+    const prevIdx = this.currentPlayerIndex;
+    this._pushUndo(p.id, '初期街道');
     this.board.edges[edgeId].owner = p.id;
     p.roadsLeft -= 1;
     this.addLog(`🛤️ ${p.name} が初期街道を配置`);
@@ -467,6 +479,10 @@ class CatanGame {
       this.devCardPlayedThisTurn = false;
       this.addLog(`🎲 初期配置完了！第1ターン：${this.currentPlayer().name} の番です。`);
     }
+    // 手番が別の人に移ったときだけ取り消し履歴をクリア（最後の人の連続2手番・先手のロール前はそのまま取り消し可！）
+    if (this.currentPlayerIndex !== prevIdx) {
+      this._clearUndo();
+    }
     this.updateLongestRoad();
   }
 
@@ -476,6 +492,7 @@ class CatanGame {
   rollDice(playerId) {
     this.assertTurn(playerId);
     if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
+    this._clearUndo();
 
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     const d1 = 1 + Math.floor(Math.random() * 6);
@@ -1267,7 +1284,7 @@ class CatanGame {
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
-      canUndo: isViewerTurn && (this.phase === 'main' || this.phase === 'setup_road') && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
+      canUndo: isViewerTurn && this._isUndoablePhase() && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
       myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
