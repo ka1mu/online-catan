@@ -435,15 +435,16 @@ fs.writeFileSync(path.join(DOCS, 'realtime-transport.js'), realtimeTransport, 'u
 fs.copyFileSync(path.join(ROOT, 'public/style.css'), path.join(DOCS, 'style.css'));
 fs.copyFileSync(path.join(ROOT, 'public/app.js'), path.join(DOCS, 'app.js'));
 
-// 4. docs/index.html（相対パス + Supabase CDN + catan-engine.js + realtime-transport.js）
+// 4. docs/index.html（相対パス + キャッシュバスター + Supabase CDN + catan-engine.js + realtime-transport.js）
+const buildVer = Date.now().toString(36);
 const indexHtml = read('public/index.html')
-  .replace('href="/style.css"', 'href="./style.css"')
+  .replace('href="/style.css"', `href="./style.css?v=${buildVer}"`)
   .replace(
     '<script src="/socket.io/socket.io.js"></script>\n  <script src="/app.js"></script>',
     `<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js"></script>
-  <script src="./realtime-transport.js"></script>
-  <script src="./app.js"></script>`
+  <script src="./catan-engine.js?v=${buildVer}"></script>
+  <script src="./realtime-transport.js?v=${buildVer}"></script>
+  <script src="./app.js?v=${buildVer}"></script>`
   );
 
 fs.writeFileSync(path.join(DOCS, 'index.html'), indexHtml, 'utf8');

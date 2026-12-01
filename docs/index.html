@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css?v=mx5560i0" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -109,8 +109,10 @@
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
           <!-- マップ内 サイコロ出目表示（左下海エリア） -->
           <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
-            <span class="die die-red" id="die-1">-</span>
-            <span class="die die-yellow" id="die-2">-</span>
+            <div class="dice-pair-mini">
+              <span class="die die-red" id="die-1">-</span>
+              <span class="die die-yellow" id="die-2">-</span>
+            </div>
             <span class="die-sum" id="die-sum"></span>
           </div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
@@ -172,8 +174,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js"></script>
-  <script src="./realtime-transport.js"></script>
-  <script src="./app.js"></script>
+  <script src="./catan-engine.js?v=mx5560i0"></script>
+  <script src="./realtime-transport.js?v=mx5560i0"></script>
+  <script src="./app.js?v=mx5560i0"></script>
 </body>
 </html>
