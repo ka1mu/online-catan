@@ -1145,13 +1145,14 @@ body {
     order: 4;
     flex: none;
     height: auto;
-    min-height: 240px;
+    min-height: 0;
+    padding: 0;
   }
   #catan-svg {
+    display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 660 / 540;
-    max-height: 40dvh;
+    max-height: 38dvh;
     flex: none;
   }
   .dev-pill { padding: 2px 6px; font-size: 0.7rem; border-radius: 6px; }

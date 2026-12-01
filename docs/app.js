@@ -620,21 +620,6 @@
     }
 
     svg.innerHTML = html;
-
-    // 盤面ヒント表示（盤面の上に1行でコンパクト表示）
-    const hintEl = $('board-hint');
-    let hint = '';
-    if (isMyTurn) {
-      if (g.phase === 'setup_settlement') hint = '✨ 光る交差点をタップして開拓地を配置';
-      else if (g.phase === 'setup_road') hint = '✨ 光る辺をタップして街道を配置';
-      else if (g.phase === 'robber_move') hint = '🏴‍☠️ 盗賊を置くタイルをタップ';
-      else if (g.phase === 'road_building') hint = `🛤️ 無料街道を配置（残り${g.freeRoadsToPlace}本）`;
-      else if (state.buildMode === 'road') hint = '🛤️ 街道を置く辺をタップ（連続配置可）';
-      else if (state.buildMode === 'settlement') hint = '🏠 開拓地を置く交差点をタップ';
-      else if (state.buildMode === 'city') hint = '🏰 都市にする自分の開拓地をタップ';
-    }
-    hintEl.textContent = hint;
-    hintEl.classList.toggle('hidden', !hint);
   }
 
   window._onVertexClick = (vid) => {
