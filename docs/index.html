@@ -80,19 +80,16 @@
   <section id="screen-game" class="screen game-screen hidden">
     <!-- 上部ヘッダーバー -->
     <header class="game-header">
-      <div class="header-left">
+      <div class="header-top-meta">
         <span class="room-pill">部屋 <strong id="hdr-code">000000</strong></span>
         <span class="turn-pill">第<span id="hdr-turn">1</span>ターン</span>
-        <div id="hdr-status" class="status-banner">準備中...</div>
       </div>
-      <div class="header-right">
-        <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
-          <span class="die die-red" id="die-1">-</span>
-          <span class="die die-yellow" id="die-2">-</span>
-          <span class="die-sum" id="die-sum"></span>
+      <div class="header-status-row">
+        <div id="hdr-status" class="status-banner">準備中...</div>
+        <div class="header-actions">
+          <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運</button>
+          <button id="btn-open-rules" class="btn btn-outline btn-sm">📖 表</button>
         </div>
-        <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運</button>
-        <button id="btn-open-rules" class="btn btn-outline btn-sm">📖 表</button>
       </div>
     </header>
 
@@ -110,6 +107,12 @@
         <!-- 盤面SVG -->
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
+          <!-- マップ内 サイコロ出目表示（左下海エリア） -->
+          <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
+            <span class="die die-red" id="die-1">-</span>
+            <span class="die die-yellow" id="die-2">-</span>
+            <span class="die-sum" id="die-sum"></span>
+          </div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
           <!-- 発展カード・特別ボーナス発動カットインエフェクト -->

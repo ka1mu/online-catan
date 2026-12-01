@@ -682,8 +682,9 @@
     const burstWarn = totalHand >= 8;
 
     $('my-hand').innerHTML = `
-      <div class="hand-total-badge ${burstWarn ? 'burst-warn' : ''}" title="${burstWarn ? '7が出ると半分バーストします！' : '現在の手札合計'}">
-        🃏計<strong>${totalHand}</strong>${burstWarn ? '⚠️' : ''}
+      <div class="res-chip res-chip-total ${burstWarn ? 'burst-warn' : ''}" title="${burstWarn ? '7が出ると半分バーストします！' : '現在の手札合計'}">
+        <span>🃏計</span>
+        <span class="cnt">${totalHand}${burstWarn ? '⚠️' : ''}</span>
       </div>` + RESOURCES.map((r) => `
       <div class="res-chip" style="background:${RES_META[r].color}" title="${RES_META[r].name}">
         <span>${RES_META[r].icon}${RES_META[r].short}</span>
@@ -828,11 +829,16 @@
       if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆秘密VP +${vb.vpCards}点</span>`);
       const vpBreakHtml = vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
-      const resHtml = p.resources
-        ? `<div class="player-res-row">${RESOURCES.map((r) => {
+      const pBurstWarn = p.resourceCount >= 8;
+      const totalChipHtml = `
+        <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}" title="手札合計">
+          <span>🃏計</span><span class="cnt">${p.resourceCount}${pBurstWarn ? '⚠️' : ''}</span>
+        </span>`;
+      const resChipsHtml = p.resources
+        ? RESOURCES.map((r) => {
             const c = p.resources[r] || 0;
-            return `<span class="mini-res ${c === 0 ? 'zero' : ''}">${RES_META[r].icon}${c}</span>`;
-          }).join('')}</div>`
+            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${RES_META[r].name}"><span>${RES_META[r].icon}${RES_META[r].short}</span><span class="cnt">${c}</span></span>`;
+          }).join('')
         : '';
 
       return `
@@ -842,15 +848,14 @@
             <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</span>
           </div>
           ${vpBreakHtml}
+          <div class="player-res-row">${totalChipHtml}${resChipsHtml}</div>
           <div class="player-meta">
-            <span>🃏手札 ${p.resourceCount}枚</span>
             <span>📜発展 ${p.devCardCount}</span>
             <span>⚔️騎士 ${p.knightsPlayed}</span>
             <span>🛤️最長 ${p.longestRoadLength}</span>
             <span class="luck-tag ${lkCls}" title="勝利期待値の増減合計（運WPA）">🍀運 ${lkSign}</span>
             ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️被奪 ${p.luck.stolenFromCards}</span>` : ''}
           </div>
-          ${resHtml}
         </div>`;
     }).join('');
   }

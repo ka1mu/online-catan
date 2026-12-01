@@ -237,17 +237,31 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
+  gap: 8px;
+  padding: 6px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
-.header-left, .header-right {
+.header-top-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.header-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 .room-pill, .turn-pill {
   background: var(--surface-2);
@@ -260,10 +274,15 @@ body {
   background: rgba(245,158,11,0.16);
   border: 1px solid rgba(245,158,11,0.45);
   color: #fef3c7;
-  padding: 5px 12px;
+  padding: 5px 10px;
   border-radius: 8px;
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .status-banner.my-turn {
   background: rgba(16,185,129,0.2);
@@ -272,23 +291,30 @@ body {
 }
 
 .dice-display {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 15;
+  pointer-events: none;
   display: flex;
   align-items: center;
-  gap: 5px;
-  background: var(--bg);
-  padding: 4px 10px;
+  gap: 4px;
+  background: rgba(11, 22, 34, 0.82);
+  backdrop-filter: blur(4px);
+  padding: 4px 8px;
   border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.45);
 }
 .die {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 900;
-  font-size: 0.98rem;
+  font-size: 0.88rem;
   box-shadow: inset 0 -2px 0 rgba(0,0,0,0.28), 0 2px 6px rgba(0,0,0,0.35);
 }
 .die-red {
@@ -303,9 +329,9 @@ body {
 }
 .die-sum {
   font-weight: 900;
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   color: #fde68a;
-  margin-left: 3px;
+  margin-left: 2px;
 }
 
 /* 先手決めダイスバー */
@@ -712,12 +738,43 @@ body {
   font-size: 0.8rem;
   border: 1px solid rgba(255,255,255,0.18);
   white-space: nowrap;
+  color: #fff;
 }
 .res-chip .cnt {
   background: rgba(0,0,0,0.38);
   padding: 0px 5px;
   border-radius: 5px;
   font-size: 0.84rem;
+}
+.res-chip-total {
+  background: #334155;
+  border-color: rgba(255,255,255,0.28);
+}
+.res-chip-total.burst-warn {
+  background: #991b1b;
+  border-color: #f87171;
+  color: #fef2f2;
+}
+.res-chip-sm {
+  padding: 1px 4px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  gap: 2px;
+}
+.res-chip-sm .cnt {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+}
+.res-chip.zero {
+  opacity: 0.5;
+}
+.player-res-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 3px 0 4px;
+  align-items: center;
 }
 .dev-cards-inline {
   display: flex;
@@ -1039,19 +1096,29 @@ body {
 /* レスポンシブ（スマホ・狭い画面） */
 @media (max-width: 900px) {
   .game-screen { height: auto; min-height: 100dvh; }
-  .game-header { padding: 5px 8px; gap: 5px; }
-  .room-pill, .turn-pill { padding: 3px 7px; font-size: 0.74rem; }
-  .status-banner { font-size: 0.75rem; padding: 3px 8px; }
+  .game-header { padding: 4px 8px; gap: 4px; }
+  .header-top-meta { width: 100%; justify-content: flex-start; gap: 5px; }
+  .header-status-row { width: 100%; gap: 4px; }
+  .header-actions .btn-sm { padding: 3px 6px; font-size: 0.72rem; }
+  .room-pill, .turn-pill { padding: 2px 6px; font-size: 0.72rem; }
+  .status-banner { font-size: 0.74rem; padding: 3px 7px; }
   .game-main { grid-template-columns: 1fr; }
   .board-wrap { min-height: 330px; height: 50dvh; }
+  .dice-display { left: 6px; bottom: 6px; padding: 3px 6px; gap: 3px; }
+  .die { width: 20px; height: 20px; font-size: 0.76rem; border-radius: 5px; }
+  .die-sum { font-size: 0.78rem; }
   .hud-panel { padding: 6px 8px; gap: 5px; }
   .hand-cards { gap: 3px; }
-  .hand-total-badge { padding: 2px 5px; font-size: 0.74rem; }
   .res-chip { padding: 2px 5px; font-size: 0.74rem; gap: 2px; }
   .res-chip .cnt { padding: 0 4px; font-size: 0.76rem; }
+  .res-chip-sm { padding: 1px 4px; font-size: 0.68rem; }
+  .res-chip-sm .cnt { padding: 0 3px; font-size: 0.7rem; }
   .action-bar { gap: 4px; }
   .action-bar .btn { padding: 5px 6px; font-size: 0.74rem; border-radius: 8px; flex: 1 1 auto; }
   .btn-build small { font-size: 0.6rem; }
+  .players-panel { padding: 6px 8px; gap: 5px; }
+  .player-card { padding: 6px 8px; font-size: 0.76rem; }
+  .player-meta { gap: 5px; font-size: 0.7rem; }
   .side-column { border-left: none; border-top: 1px solid var(--border); max-height: none; }
   .game-log { max-height: 240px; }
 }
