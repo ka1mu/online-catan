@@ -21,8 +21,28 @@
     modalType: null,
     finishedShown: false,
     lastAnimatedRollSeq: 0,
+    lastAnimatedEventSeq: 0,
     stealAnimating: false,
   };
+
+  let eventFxTimer = null;
+  function triggerEventEffect(ev) {
+    if (!ev || !ev.seq || ev.seq <= state.lastAnimatedEventSeq) return;
+    state.lastAnimatedEventSeq = ev.seq;
+
+    const overlay = $('event-fx-overlay');
+    clearTimeout(eventFxTimer);
+    overlay.innerHTML = `
+      <div class="event-fx-card theme-${escapeHtml(ev.theme || 'gold')}">
+        <div class="event-fx-icon">${ev.icon}</div>
+        <div class="event-fx-title">${escapeHtml(ev.title)}</div>
+        <div class="event-fx-sub">${escapeHtml(ev.subtitle)}</div>
+      </div>`;
+    overlay.classList.remove('hidden');
+    eventFxTimer = setTimeout(() => {
+      overlay.classList.add('hidden');
+    }, 1850);
+  }
 
   // 3x3 サイコロの目配置
   const PIP_MAP = {
@@ -401,6 +421,11 @@
       $('die-1').textContent = '-';
       $('die-2').textContent = '-';
       $('die-sum').textContent = '';
+    }
+
+    // 発展カード・特別ボーナス発動カットインエフェクト
+    if (g.lastEvent) {
+      triggerEventEffect(g.lastEvent);
     }
 
     renderOrderRollBar();

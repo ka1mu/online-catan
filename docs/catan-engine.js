@@ -639,6 +639,8 @@ class CatanGame {
     this.freeRoadsToPlace = 0;
     this.lastDice = null; // { d1, d2, sum, seq, rollerName, kind }
     this.rollSeq = 0;
+    this.lastEvent = null; // { seq, kind, icon, title, subtitle, theme }
+    this.eventSeq = 0;
 
     // 7バースト待ち: { [playerId]: discardCount }
     this.pendingDiscards = {};
@@ -680,6 +682,11 @@ class CatanGame {
       text,
     });
     if (this.logs.length > 150) this.logs.shift();
+  }
+
+  _emitEvent(kind, icon, title, subtitle, theme = 'gold') {
+    this.eventSeq += 1;
+    this.lastEvent = { seq: this.eventSeq, kind, icon, title, subtitle, theme };
   }
 
   // ランダム事象の前後で勝利期待値 V(s) の差分（WPA %ポイント）を運として記録
@@ -1309,6 +1316,7 @@ class CatanGame {
     p.citiesLeft -= 1;
     p.settlementsLeft += 1; // 開拓地コマが手元に戻る
     this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
+    this._emitEvent('city', '🏰', '都市建設！', `${p.name} が都市にアップグレード（生産力2倍）`, 'gold');
 
     this.checkVictory();
   }
@@ -1364,6 +1372,7 @@ class CatanGame {
     if (card.type === 'knight') {
       p.knightsPlayed += 1;
       this.addLog(`⚔️ ${p.name} が【騎士】を使用！（累計 ${p.knightsPlayed} 枚）`);
+      this._emitEvent('knight', '⚔️', '騎士発動！', `${p.name} が騎士を出撃（累計 ${p.knightsPlayed} 枚）`, 'red');
       this.updateLargestArmy();
       this.postRobberPhase = prevPhase;
       this.phase = 'robber_move';
@@ -1381,6 +1390,7 @@ class CatanGame {
       this.postRobberPhase = prevPhase;
       this.phase = 'road_building';
       this.addLog(`🛤️ ${p.name} が【街道建設】を使用！無料で街道を ${avail} 本建設できます。`);
+      this._emitEvent('road_building', '🛤️', '街道建設発動！', `${p.name} が無料で街道を ${avail} 本建設！`, 'blue');
       return;
     }
 
@@ -1394,6 +1404,7 @@ class CatanGame {
       this.giveFromBank(p, r1, 1);
       this.giveFromBank(p, r2, 1);
       this.addLog(`🎁 ${p.name} が【収穫】を使用！${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name}を獲得。`);
+      this._emitEvent('year_of_plenty', '🎁', '収穫発動！', `${p.name} が ${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name} を獲得！`, 'emerald');
       return;
     }
 
@@ -1417,6 +1428,7 @@ class CatanGame {
         }
       }
       this.addLog(`👑 ${p.name} が【独占】を発動！全員から${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name}を計 ${totalTaken} 枚回収！`);
+      this._emitEvent('monopoly', '👑', '独占発動！！', `${p.name} が全員から ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を計 ${totalTaken} 枚回収！`, 'purple');
       return;
     }
   }
@@ -1648,6 +1660,7 @@ class CatanGame {
       if (this.longestRoadHolder !== winner.id) {
         this.longestRoadHolder = winner.id;
         this.addLog(`🛣️ ${winner.name} が【最長交易路】を獲得！（${maxLen}本 / +2 VP）`);
+        this._emitEvent('longest_road', '🛣️', '最長交易路 獲得！', `${winner.name}（${maxLen}本 / +2 勝利点）`, 'gold');
       }
       this.longestRoadBest = maxLen;
     } else {
@@ -1663,6 +1676,7 @@ class CatanGame {
       if (this.largestArmyHolder !== p.id) {
         this.largestArmyHolder = p.id;
         this.addLog(`⚔️ ${p.name} が【最大騎士力】を獲得！（騎士 ${p.knightsPlayed} 枚 / +2 VP）`);
+        this._emitEvent('largest_army', '🏆⚔️', '最大騎士力 獲得！', `${p.name}（騎士 ${p.knightsPlayed} 枚 / +2 勝利点）`, 'gold');
       }
       this.largestArmyBest = p.knightsPlayed;
     }
@@ -1760,6 +1774,7 @@ class CatanGame {
       currentPlayerId: cur.id,
       currentPlayerName: cur.name,
       lastDice: this.lastDice,
+      lastEvent: this.lastEvent,
       devCardPlayedThisTurn: this.devCardPlayedThisTurn,
       freeRoadsToPlace: this.freeRoadsToPlace,
       pendingDiscards: this.pendingDiscards,
