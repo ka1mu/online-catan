@@ -216,6 +216,19 @@ io.on('connection', (socket) => {
     scheduleBotIfNeeded(room);
   });
 
+  socket.on('return_to_lobby', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+    if (room.botTimer) {
+      clearTimeout(room.botTimer);
+      room.botTimer = null;
+    }
+    room.game = null;
+    room.previewBoard = generateBoard();
+    cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
   socket.on('game_action', (payload, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || !room.game) return cb?.({ ok: false, error: 'ゲームが開始されていません' });
@@ -243,6 +256,9 @@ io.on('connection', (socket) => {
           break;
         case 'move_robber':
           g.moveRobber(pid, payload.hexId);
+          break;
+        case 'cancel_robber_move':
+          g.cancelRobberMove(pid);
           break;
         case 'steal_from': {
           const stolenResource = g.stealFrom(pid, payload.targetId);

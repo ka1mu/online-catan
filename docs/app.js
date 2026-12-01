@@ -608,7 +608,8 @@
     if (g.phase === 'setup_road') sendAction({ type: 'place_setup_road', edgeId: eid });
     else if (g.phase === 'road_building') sendAction({ type: 'build_road', edgeId: eid });
     else if (g.phase === 'main' && state.buildMode === 'road') {
-      sendAction({ type: 'build_road', edgeId: eid }, () => { state.buildMode = null; });
+      // 連続タップでポンポン街道を置けるように buildMode は維持（資源切れ時に自動解除）
+      sendAction({ type: 'build_road', edgeId: eid });
     }
   };
 
@@ -642,13 +643,31 @@
       : unplayedDevs.map((c) => {
           const canUse = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
           return `<button class="dev-pill ${canUse ? 'playable' : ''}"
-            title="${escapeHtml(c.meta.desc)}"
-            ${canUse ? `onclick="window._playDevCard(${c.id}, '${c.type}')"` : 'disabled'}>
-            ${c.meta.icon} ${c.meta.name}${canUse ? ' (使う)' : ''}
+            onclick="window._openDevCardDetail(${c.id})">
+            ${c.meta.icon} ${c.meta.name}${canUse ? ' (使用可)' : ' (詳細)'}
           </button>`;
         }).join('');
 
+    const isFinished = g.phase === 'finished';
+    $('action-bar').classList.toggle('hidden', isFinished);
+    const finBar = $('finished-bar');
+    finBar.classList.toggle('hidden', !isFinished);
+    if (isFinished) {
+      const isHost = state.lobby.hostId === state.me.id;
+      finBar.innerHTML = `
+        <button class="btn btn-primary" onclick="window._openVictoryModal()">🏆 詳細リザルトを見る</button>
+        <button class="btn btn-amber" onclick="window._openLuckModal()">🍀 運カウンター</button>
+        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
+        ${isHost ? '<button class="btn btn-outline" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
+      `;
+    }
+
     const isMain = isMyTurn && g.phase === 'main';
+    // 街道連続建設モード中、資源や配置先が尽きたら自動で解除
+    if (state.buildMode === 'road' && !(isMain && g.validActions.roads.length > 0)) {
+      state.buildMode = null;
+    }
+
     const canRoll = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'order_roll');
     $('act-roll').disabled = !canRoll;
     $('act-roll').textContent = g.phase === 'order_roll' ? '🎲 順番決めロール' : '🎲 サイコロを振る';
@@ -668,9 +687,62 @@
     });
   }
 
-  window._playDevCard = (cardId, type) => {
+  window._openVictoryModal = () => openVictoryModal();
+  window._openLuckModal = () => openLuckModal();
+  window._returnToLobby = () => {
+    socket.emit('return_to_lobby', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || 'ロビーに戻れません');
+      else closeModal();
+    });
+  };
+  window._rematch = () => {
+    socket.emit('rematch', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '再戦できません');
+      else closeModal();
+    });
+  };
+
+  window._openDevCardDetail = (cardId) => {
+    const g = state.game;
+    const meP = getMePlayer();
+    const card = (meP?.devCards || []).find((c) => c.id === cardId && !c.played);
+    if (!card) return;
+
+    const isMyTurn = g.currentPlayerId === state.me.id;
+    const rightPhase = g.phase === 'pre_roll' || g.phase === 'main';
+    let reason = '';
+    let canUseNow = false;
+
+    if (card.type === 'vp') {
+      reason = '🏆 勝利点カードは持っているだけで自動的に勝利点（+1点）に加算されます。';
+    } else if (!isMyTurn || !rightPhase) {
+      reason = '⏳ 自分のターン（サイコロ前またはメインフェーズ）に使用できます。';
+    } else if (g.devCardPlayedThisTurn) {
+      reason = '⚠️ 同じターンに発展カードは2回使えません（1ターン1枚まで）。';
+      showToast('同じターンに発展カードは2回使えません');
+    } else if (card.boughtTurn === g.turnNumber) {
+      reason = '⏳ 購入した同じターンには使えません（次のターンから使用可能）。';
+    } else {
+      canUseNow = true;
+    }
+
+    openModal('dev_detail', `
+      <h3>${card.meta.icon} 発展カード：${escapeHtml(card.meta.name)}</h3>
+      <div class="luck-section" style="margin-bottom:10px;font-size:0.9rem;line-height:1.6">
+        <div><strong>効果：</strong>${escapeHtml(card.meta.desc)}</div>
+        <div class="muted" style="margin-top:6px;font-size:0.8rem">※公式ルール：サイコロを振る前にも使用できます（購入ターンは不可／1ターン1枚まで）</div>
+      </div>
+      ${reason ? `<div style="color:${g.devCardPlayedThisTurn ? '#fca5a5' : '#fde68a'};font-weight:700;font-size:0.86rem;margin-bottom:8px">${reason}</div>` : ''}
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+        ${canUseNow ? `<button class="btn btn-primary" onclick="window._confirmPlayDevCard(${card.id}, '${card.type}')">✨ このカードを使う</button>` : ''}
+      </div>
+    `);
+  };
+
+  window._confirmPlayDevCard = (cardId, type) => {
     if (type === 'knight' || type === 'road_building') {
-      sendAction({ type: 'play_dev_card', cardId });
+      sendAction({ type: 'play_dev_card', cardId }, closeModal);
     } else if (type === 'year_of_plenty') {
       openYearOfPlentyModal(cardId);
     } else if (type === 'monopoly') {
@@ -913,13 +985,16 @@
 
   function openDiscardModal(need) {
     const meP = getMePlayer();
+    const g = state.game;
+    const totalNow = RESOURCES.reduce((s, r) => s + (meP.resources[r] || 0), 0);
+    const roller = g.lastDice?.rollerName || g.currentPlayerName;
     const counts = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 
     const render = () => {
       const sum = RESOURCES.reduce((s, r) => s + counts[r], 0);
       openModal('discard', `
-        <h3>💥 バースト！資源を ${need} 枚捨ててください</h3>
-        <p class="muted" style="margin-bottom:10px">現在選択中：<strong>${sum} / ${need} 枚</strong></p>
+        <h3>💥 ${escapeHtml(roller)}が7を出しました！バースト破棄</h3>
+        <p class="muted" style="margin-bottom:10px">あなたの手札は <strong>${totalNow}枚</strong>（8枚以上）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
         ${RESOURCES.map((r) => `
           <div class="res-picker-row">
             <span>${RES_META[r].icon} ${RES_META[r].name}（手札 ${meP.resources[r]}）</span>
@@ -930,7 +1005,7 @@
             </div>
           </div>`).join('')}
         <div class="modal-actions">
-          <button class="btn btn-danger" ${sum !== need ? 'disabled' : ''} onclick="window._submitDiscard()">決定して破棄する</button>
+          <button class="btn btn-danger" ${sum !== need ? 'disabled' : ''} onclick="window._submitDiscard()">選んだ ${need} 枚を破棄する</button>
         </div>
       `);
     };
@@ -1000,7 +1075,15 @@
         ${tabsHtml}
         <div class="steal-fan">${fanCards.join('')}</div>
         <div class="steal-reveal-msg">${revealMsg}</div>
+        ${pickedIdx < 0 ? `<div class="modal-actions">
+          <button class="btn btn-outline" onclick="window._cancelRobberMove()">↩️ 盗賊の場所を置き直す</button>
+        </div>` : ''}
       `);
+    };
+
+    window._cancelRobberMove = () => {
+      if (pickedIdx >= 0) return;
+      sendAction({ type: 'cancel_robber_move' }, closeModal);
     };
 
     window._selectStealTarget = (tid) => {
@@ -1234,13 +1317,13 @@
     }).join('');
 
     openModal('victory', `
-      <h3>🏆🎉 優勝：${escapeHtml(winner?.name || '')}（${winner?.totalVP} VP）</h3>
+      <h3>🏆🎉 優勝：${escapeHtml(winner?.name || '')}（${winner?.totalVP} VP / 第${g.turnNumber}ターン決着）</h3>
       <div class="luck-section" style="margin-bottom:10px">
-        <h4>✨ 最終成績ハイライト ＆ AIプラス行動分析</h4>
+        <h4>✨ 詳細リザルト ＆ AIプラス行動ハイライト</h4>
         ${highlightsHtml}
       </div>
       <div class="luck-section" style="margin-bottom:10px">
-        <h4>🏅 最終運アワード</h4>
+        <h4>🏅 最終運アワード（総ロール ${g.luckStats.totalRolls}回）</h4>
         <div>🔥 <strong>一番豪運だった王</strong>：${escapeHtml(luckiest.name)}（運スコア ${luckiest.luck.luckScore >= 0 ? '+' : ''}${luckiest.luck.luckScore}）</div>
         <div>💀 <strong>一番不運だった王</strong>：${escapeHtml(unluckiest.name)}（運スコア ${unluckiest.luck.luckScore >= 0 ? '+' : ''}${unluckiest.luck.luckScore}）</div>
         <div>😭 <strong>一番被害を受けた王</strong>：${escapeHtml(mostRobbed.name)}（被強奪 ${mostRobbed.luck.stolenFromCards}枚 / バースト ${mostRobbed.luck.burstLostCards}枚）</div>
@@ -1248,15 +1331,10 @@
       ${buildLuckHtml(g)}
       <div class="modal-actions">
         <button class="btn btn-outline" onclick="window._closeModal()">盤面を見る</button>
-        ${isHost ? '<button class="btn btn-primary" onclick="window._rematch()">🔄 同じメンバーで再戦</button>' : ''}
+        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
+        ${isHost ? '<button class="btn btn-primary" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
       </div>
     `);
-    window._rematch = () => {
-      socket.emit('rematch', {}, (res) => {
-        if (!res?.ok) showToast(res?.error || '再戦できません');
-        else closeModal();
-      });
-    };
   }
 
   window._closeModal = closeModal;

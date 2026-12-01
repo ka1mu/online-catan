@@ -173,6 +173,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         case 'roll_dice': g.rollDice(pid); break;
         case 'discard_resources': g.discardResources(pid, payload.discards); break;
         case 'move_robber': g.moveRobber(pid, payload.hexId); break;
+        case 'cancel_robber_move': g.cancelRobberMove(pid); break;
         case 'steal_from': extra.stolenResource = g.stealFrom(pid, payload.targetId); break;
         case 'build_road': g.buildRoad(pid, payload.edgeId, g.phase === 'road_building'); break;
         case 'build_settlement': g.buildSettlement(pid, payload.vertexId); break;
@@ -344,6 +345,16 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
 
         if (ev === 'reroll_map') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
+          room.previewBoard = generateBoard();
+          cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'return_to_lobby') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+          if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
+          room.game = null;
           room.previewBoard = generateBoard();
           cb?.({ ok: true });
           hostBroadcastState();

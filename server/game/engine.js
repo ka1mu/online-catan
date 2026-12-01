@@ -107,6 +107,7 @@ class CatanGame {
     this.pendingDiscards = {};
     // 盗賊強奪候補プレイヤーID配列
     this.stealTargets = [];
+    this.prevRobberHexId = null;
     // 盗賊移動後の遷移先 ('main' または 'pre_roll')
     this.postRobberPhase = 'main';
 
@@ -563,6 +564,7 @@ class CatanGame {
     if (hexId < 0 || hexId >= this.board.hexes.length) throw new Error('無効なヘクスです');
     if (hexId === this.board.robberHexId) throw new Error('現在と同じ場所には置けません。別のヘクスを選んでください');
 
+    this.prevRobberHexId = this.board.robberHexId;
     this.board.robberHexId = hexId;
     const hex = this.board.hexes[hexId];
     const p = this.currentPlayer();
@@ -595,6 +597,17 @@ class CatanGame {
     }
   }
 
+  cancelRobberMove(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'robber_steal') throw new Error('今は盗賊の場所を置き直せません');
+    if (this.prevRobberHexId === null) throw new Error('戻せる場所がありません');
+    this.board.robberHexId = this.prevRobberHexId;
+    this.prevRobberHexId = null;
+    this.stealTargets = [];
+    this.phase = 'robber_move';
+    this.addLog(`↩️ ${this.currentPlayer().name} が盗賊の配置をやり直します。`);
+  }
+
   stealFrom(playerId, targetId) {
     this.assertTurn(playerId);
     if (this.phase !== 'robber_steal') throw new Error('今は強奪フェーズではありません');
@@ -604,6 +617,7 @@ class CatanGame {
     const victim = this.getPlayer(targetId);
     const stolenResource = this._executeSteal(thief, victim);
     this.stealTargets = [];
+    this.prevRobberHexId = null;
     this.phase = this.postRobberPhase;
     return stolenResource;
   }
