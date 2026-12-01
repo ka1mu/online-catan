@@ -23,6 +23,7 @@
     lastAnimatedRollSeq: 0,
     lastAnimatedEventSeq: 0,
     stealAnimating: false,
+    diceRolling: false,
   };
 
   let eventFxTimer = null;
@@ -94,6 +95,7 @@
       overlay.classList.remove('hidden');
     };
 
+    state.diceRolling = true;
     renderStage(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6), true, false);
     diceAnimTimer = setInterval(() => {
       ticks += 1;
@@ -102,9 +104,14 @@
       } else {
         clearInterval(diceAnimTimer);
         renderStage(dice.d1, dice.d2, false, true);
+        // 7が出たのをしっかり見せてからバーストモーダル等を開く
+        setTimeout(() => {
+          state.diceRolling = false;
+          if (state.game) checkAutoModals();
+        }, 550);
         diceHideTimer = setTimeout(() => {
           overlay.classList.add('hidden');
-        }, 1250);
+        }, 1300);
       }
     }, 80);
   }
@@ -998,9 +1005,10 @@
     const g = state.game;
     const isMyTurn = g.currentPlayerId === state.me.id;
 
-    // 1. 7バースト破棄
+    // 1. 7バースト破棄（サイコロが7に止まって見えるまで待ってから開く）
     const discardNeed = g.pendingDiscards[state.me.id];
     if (g.phase === 'discard' && discardNeed > 0) {
+      if (state.diceRolling) return;
       if (state.modalType !== 'discard') openDiscardModal(discardNeed);
       return;
     } else if (state.modalType === 'discard') {
