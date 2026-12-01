@@ -414,12 +414,15 @@ const DEFAULT_VALUE_WEIGHTS = {
   blockedPips: -0.09,
 };
 
-function extractPlayerFeatures(game, player) {
-  const vb = game.getVPBreakdown(player.id, true);
+function extractPlayerFeatures(game, player, observerId = null) {
+  // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
+  const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
+
+  const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
   for (const op of game.players) {
     if (op.id !== player.id) {
-      const ovp = game.calcVP(op.id, true);
+      const ovp = game.calcVP(op.id, canSeeSecret(op.id));
       if (ovp > maxOtherVP) maxOtherVP = ovp;
     }
   }
@@ -451,7 +454,10 @@ function extractPlayerFeatures(game, player) {
   const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
   const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
   const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
-  const unplayedDevs = player.devCards.filter((c) => !c.played && c.type !== 'vp').length;
+  // 相手の発展カード中身を見ない場合、未使用の総枚数だけを使う
+  const unplayedDevs = canSeeSecret(player.id)
+    ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
+    : player.devCards.filter((c) => !c.played).length;
 
   return {
     vp: vb.total,
@@ -482,7 +488,8 @@ function dot(features, weights) {
 }
 
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
-function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
+// observerId を渡すと、そのプレイヤーから見える情報のみ（相手の秘密発展カードを見ない）で計算する
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null) {
   if (game.phase === 'finished' && game.winnerId) {
     const out = {};
     for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
@@ -490,8 +497,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
   }
 
   const logits = game.players.map((p) => {
-    const f = extractPlayerFeatures(game, p);
-    // すでに10点なら確定勝利
+    const f = extractPlayerFeatures(game, p, observerId);
     if (f.vp >= 10) return { id: p.id, z: 30 };
     return { id: p.id, z: dot(f, weights) };
   });
@@ -587,9 +593,10 @@ function createPlayerLuck() {
 }
 
 class CatanGame {
-  constructor(playerDefs, customBoard = null) {
+  constructor(playerDefs, customBoard = null, options = {}) {
     // playerDefs: [{ id, name, isBot }] (3〜4人)
     this.board = customBoard ? JSON.parse(JSON.stringify(customBoard)) : generateBoard();
+    this.showWinProbInGame = !!options.showWinProbInGame;
     this.bank = {};
     RESOURCES.forEach((r) => {
       this.bank[r] = BANK_INITIAL_COUNT;
@@ -669,6 +676,7 @@ class CatanGame {
     this.totalRolls = 0;
     this.rollHistory = [];
     this.turningPoints = []; // [{ turn, category, playerId, playerName, deltaPct, desc }]
+    this.winProbHistory = []; // [{ step, turn, actor, action, probs, deltas }]
 
     this.winnerId = null;
     this.logs = [];
@@ -687,6 +695,30 @@ class CatanGame {
   _emitEvent(kind, icon, title, subtitle, theme = 'gold') {
     this.eventSeq += 1;
     this.lastEvent = { seq: this.eventSeq, kind, icon, title, subtitle, theme };
+  }
+
+  _recordProbHistory(actorName, actionLabel) {
+    const probsRaw = predictWinProbs(this, VALUE_WEIGHTS, null);
+    const probs = {};
+    const deltas = {};
+    const prev = this.winProbHistory.length > 0 ? this.winProbHistory[this.winProbHistory.length - 1].probs : null;
+    for (const p of this.players) {
+      const pct = Math.round((probsRaw[p.id] || 0) * 1000) / 10;
+      probs[p.id] = pct;
+      deltas[p.id] = prev ? Math.round((pct - (prev[p.id] || 0)) * 10) / 10 : 0;
+    }
+    this.winProbHistory.push({
+      step: this.winProbHistory.length + 1,
+      turn: this.turnNumber,
+      actor: actorName,
+      action: actionLabel,
+      probs,
+      deltas,
+    });
+    if (this.winProbHistory.length > 300) {
+      // 古い履歴を間引かず先頭と直近を保持
+      this.winProbHistory = [this.winProbHistory[0], ...this.winProbHistory.slice(-299)];
+    }
   }
 
   // ランダム事象の前後で勝利期待値 V(s) の差分（WPA %ポイント）を運として記録
@@ -994,6 +1026,7 @@ class CatanGame {
       this.turnNumber = 1;
       this.devCardPlayedThisTurn = false;
       this.addLog(`🎲 初期配置完了！第1ターン：${this.currentPlayer().name} の番です。`);
+      this._recordProbHistory('開始', '初期配置完了');
     }
     // 手番が別の人に移ったときだけ取り消し履歴をクリア（最後の人の連続2手番・先手のロール前はそのまま取り消し可！）
     if (this.currentPlayerIndex !== prevIdx) {
@@ -1120,6 +1153,7 @@ class CatanGame {
     this._recordWpaDelta(beforeProbs, 'dice', (pl, d) =>
       `第${this.turnNumber}T 出目【${sum}】：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
+    this._recordProbHistory(p.name, `🎲 出目【${sum}】`);
 
     if (gainSummary.length > 0) {
       this.addLog(`📦 資源生産：${gainSummary.join(' / ')}`);
@@ -1160,6 +1194,7 @@ class CatanGame {
     this._recordWpaDelta(beforeProbs, 'burst', (pl, d) =>
       `第${this.turnNumber}T 7バースト(${p.name}が${need}枚破棄)：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
+    this._recordProbHistory(p.name, `💥 バースト破棄(${need}枚)`);
     delete this.pendingDiscards[playerId];
     this.addLog(`🗑️ ${p.name} がバーストで ${need} 枚破棄しました。`);
 
@@ -1250,6 +1285,7 @@ class CatanGame {
     this._recordWpaDelta(beforeProbs, 'steal', (pl, d) =>
       `第${this.turnNumber}T 盗賊強奪(${thief.name}←${victim.name}・${RESOURCE_META[picked].icon})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
+    this._recordProbHistory(thief.name, `🏴‍☠️ ${victim.name}から${RESOURCE_META[picked].icon}強奪`);
     this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
     return picked;
   }
@@ -1282,6 +1318,7 @@ class CatanGame {
     this.addLog(`🛤️ ${p.name} が街道を建設しました。`);
 
     this.updateLongestRoad();
+    this._recordProbHistory(p.name, '🛤️ 街道建設');
 
     if (isFree) {
       this.freeRoadsToPlace -= 1;
@@ -1313,6 +1350,7 @@ class CatanGame {
 
     // 相手の街道を分断した可能性があるため最長交易路を再計算
     this.updateLongestRoad();
+    this._recordProbHistory(p.name, '🏠 開拓地建設');
     this.checkVictory();
   }
 
@@ -1334,6 +1372,7 @@ class CatanGame {
     p.settlementsLeft += 1; // 開拓地コマが手元に戻る
     this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
     this._emitEvent('city', '🏰', '都市建設！', `${p.name} が都市にアップグレード（生産力2倍）`, 'gold');
+    this._recordProbHistory(p.name, '🏰 都市建設');
 
     this.checkVictory();
   }
@@ -1360,6 +1399,7 @@ class CatanGame {
     this._recordWpaDelta(beforeProbs, 'dev', (pl, d) =>
       `第${this.turnNumber}T 発展カード引き(${p.name})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
+    this._recordProbHistory(p.name, '🃏 発展カード購入');
     this.addLog(`🃏 ${p.name} が発展カードを1枚購入しました（残り山札: ${this.devDeck.length}枚）。`);
     this.checkVictory();
   }
@@ -1581,6 +1621,7 @@ class CatanGame {
       proposer.resources[r] += this.activeTrade.want[r];
     }
     this.addLog(`✅ 交換成立！ ${proposer.name} ⇄ ${partner.name}`);
+    this._recordProbHistory(proposer.name, `🤝 ${partner.name}と交換成立`);
     this.activeTrade = null;
   }
 
@@ -1735,6 +1776,7 @@ class CatanGame {
       this.activeTrade = null;
       this._clearUndo();
       this.addLog(`🏆🎉 ${p.name} が勝利点 ${totalVP} 点に到達し、カタン島を制覇しました！！`);
+      this._recordProbHistory(p.name, '🏆 優勝！');
     }
   }
 
@@ -1800,11 +1842,12 @@ class CatanGame {
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
+      showWinProbInGame: this.showWinProbInGame,
       canUndo: isViewerTurn && this._isUndoablePhase() && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
       myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
-      // 運カウンター用データ（勝利期待値差分 WPA + サイコロ出目分布 + 名場面）
+      // 運カウンター用データ（勝利期待値差分 WPA + サイコロ出目分布 + 名場面 + 勝率推移）
       luckStats: {
         totalRolls: this.totalRolls,
         diceCounts: this.diceCounts,
@@ -1812,9 +1855,13 @@ class CatanGame {
         turningPoints: [...this.turningPoints]
           .sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct))
           .slice(0, 8),
+        winProbHistory: (isFinished || this.showWinProbInGame) ? this.winProbHistory : [],
       },
       players: (() => {
-        const winProbs = predictWinProbs(this, VALUE_WEIGHTS);
+        // 試合中は observerId = viewerId（相手の秘密発展カードを見ない不完全情報で勝率算出）
+        const winProbs = (isFinished || this.showWinProbInGame)
+          ? predictWinProbs(this, VALUE_WEIGHTS, isFinished ? null : viewerId)
+          : null;
         return this.players.map((p) => {
           const isSelf = p.id === viewerId;
           const publicVP = this.calcVP(p.id, isFinished);
@@ -1843,7 +1890,7 @@ class CatanGame {
             publicVP,
             totalVP: selfVP,
             vpBreakdown: this.getVPBreakdown(p.id, isSelf || isFinished),
-            winProbPct: Math.round((winProbs[p.id] || 0) * 1000) / 10,
+            winProbPct: winProbs ? Math.round((winProbs[p.id] || 0) * 1000) / 10 : null,
             hasLongestRoad: this.longestRoadHolder === p.id,
             hasLargestArmy: this.largestArmyHolder === p.id,
             luck: p.luck,
@@ -2012,9 +2059,10 @@ function countImmediateBuilds(game, player) {
   return score;
 }
 
-function evaluateWinWinTrade(game, proposer, partner, give, want) {
+function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = null) {
   const vw = LEARNED.valueWeights || DEFAULT_VALUE_WEIGHTS;
-  const beforeProbs = predictWinProbs(game, vw);
+  // observerId（判断するボット自身）から見える情報のみで勝率を算出（敵の秘密発展カードは見ない！）
+  const beforeProbs = predictWinProbs(game, vw, observerId);
   const propBuildBefore = countImmediateBuilds(game, proposer);
   const partBuildBefore = countImmediateBuilds(game, partner);
 
@@ -2030,7 +2078,7 @@ function evaluateWinWinTrade(game, proposer, partner, give, want) {
   let propBuildAfter;
   let partBuildAfter;
   try {
-    afterProbs = predictWinProbs(game, vw);
+    afterProbs = predictWinProbs(game, vw, observerId);
     propBuildAfter = countImmediateBuilds(game, proposer);
     partBuildAfter = countImmediateBuilds(game, partner);
   } finally {
@@ -2100,7 +2148,7 @@ function stepBot(game, weightsByPlayerId = null) {
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
         let accept = false;
         if (canAccept && proposer && proposerVP < 9) {
-          const ev = evaluateWinWinTrade(game, proposer, p, game.activeTrade.give, game.activeTrade.want);
+          const ev = evaluateWinWinTrade(game, proposer, p, game.activeTrade.give, game.activeTrade.want, p.id);
           accept = ev.isWinWin;
         }
         game.respondTrade(pid, accept);
@@ -2290,10 +2338,10 @@ function stepBot(game, weightsByPlayerId = null) {
           const wantRes = missing[0];
           const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
           if (giveRes) {
-            // 互いに Win-Win（V(s)勝率が両方プラス）になる相手ボットを探して1:1提案
+            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手ボットを探して1:1提案
             const partner = game.players.find((op) => {
               if (op.id === cur.id || !op.isBot || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
-              const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 });
+              const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 }, cur.id);
               return ev.isWinWin;
             });
             if (partner) {

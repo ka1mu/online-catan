@@ -160,9 +160,10 @@ function countImmediateBuilds(game, player) {
   return score;
 }
 
-function evaluateWinWinTrade(game, proposer, partner, give, want) {
+function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = null) {
   const vw = LEARNED.valueWeights || DEFAULT_VALUE_WEIGHTS;
-  const beforeProbs = predictWinProbs(game, vw);
+  // observerId（判断するボット自身）から見える情報のみで勝率を算出（敵の秘密発展カードは見ない！）
+  const beforeProbs = predictWinProbs(game, vw, observerId);
   const propBuildBefore = countImmediateBuilds(game, proposer);
   const partBuildBefore = countImmediateBuilds(game, partner);
 
@@ -178,7 +179,7 @@ function evaluateWinWinTrade(game, proposer, partner, give, want) {
   let propBuildAfter;
   let partBuildAfter;
   try {
-    afterProbs = predictWinProbs(game, vw);
+    afterProbs = predictWinProbs(game, vw, observerId);
     propBuildAfter = countImmediateBuilds(game, proposer);
     partBuildAfter = countImmediateBuilds(game, partner);
   } finally {
@@ -248,7 +249,7 @@ function stepBot(game, weightsByPlayerId = null) {
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
         let accept = false;
         if (canAccept && proposer && proposerVP < 9) {
-          const ev = evaluateWinWinTrade(game, proposer, p, game.activeTrade.give, game.activeTrade.want);
+          const ev = evaluateWinWinTrade(game, proposer, p, game.activeTrade.give, game.activeTrade.want, p.id);
           accept = ev.isWinWin;
         }
         game.respondTrade(pid, accept);
@@ -438,10 +439,10 @@ function stepBot(game, weightsByPlayerId = null) {
           const wantRes = missing[0];
           const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
           if (giveRes) {
-            // 互いに Win-Win（V(s)勝率が両方プラス）になる相手ボットを探して1:1提案
+            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手ボットを探して1:1提案
             const partner = game.players.find((op) => {
               if (op.id === cur.id || !op.isBot || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
-              const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 });
+              const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 }, cur.id);
               return ev.isWinWin;
             });
             if (partner) {

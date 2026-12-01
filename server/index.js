@@ -36,6 +36,7 @@ function broadcastRoom(room) {
     code: room.code,
     hostId: room.hostId,
     started: !!room.game,
+    showWinProbInGame: !!room.showWinProbInGame,
     previewBoard: room.game ? null : room.previewBoard,
     players: room.players.map((p) => ({
       id: p.id,
@@ -91,6 +92,7 @@ io.on('connection', (socket) => {
       hostId: playerId,
       players: [{ id: playerId, name: cleanName, isBot: false, socketId: socket.id }],
       previewBoard: generateBoard(),
+      showWinProbInGame: false,
       game: null,
       botTimer: null,
       createdAt: Date.now(),
@@ -191,13 +193,22 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('toggle_win_prob', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
+    room.showWinProbInGame = !room.showWinProbInGame;
+    cb?.({ ok: true, showWinProbInGame: room.showWinProbInGame });
+    broadcastRoom(room);
+  });
+
   socket.on('start_game', (_, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ開始できます' });
     if (room.players.length < 3 || room.players.length > 4) {
       return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
     }
-    room.game = new CatanGame(room.players, room.previewBoard);
+    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -210,7 +221,7 @@ io.on('connection', (socket) => {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
-    room.game = new CatanGame(room.players);
+    room.game = new CatanGame(room.players, null, { showWinProbInGame: room.showWinProbInGame });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);

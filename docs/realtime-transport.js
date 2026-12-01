@@ -49,6 +49,7 @@
         code: room.code,
         hostId: room.hostId,
         started: !!room.game,
+        showWinProbInGame: !!room.showWinProbInGame,
         previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
@@ -228,6 +229,7 @@
             hostId: myId,
             players: [{ id: myId, name: cleanName, isBot: false }],
             previewBoard: generateBoard(),
+            showWinProbInGame: false,
             game: null,
             botTimer: null,
           };
@@ -289,6 +291,14 @@
           return;
         }
 
+        if (ev === 'toggle_win_prob') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.showWinProbInGame = !room.showWinProbInGame;
+          cb?.({ ok: true, showWinProbInGame: room.showWinProbInGame });
+          hostBroadcastState();
+          return;
+        }
+
         if (ev === 'start_game' || ev === 'rematch') {
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.players.length < 3 || room.players.length > 4) {
@@ -296,7 +306,7 @@
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
           const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard();
-          room.game = new CatanGame(room.players, boardToUse);
+          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();

@@ -65,9 +65,13 @@
       </div>
 
       <div id="lobby-host-controls" class="lobby-controls hidden">
-        <button id="btn-add-bot" class="btn btn-outline">🤖 CPUを追加</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-add-bot" class="btn btn-outline" style="flex:1">🤖 CPUを追加</button>
+          <button id="btn-toggle-winprob" class="btn btn-outline" style="flex:1">📊 試合中勝率：OFF（終了後公開）</button>
+        </div>
         <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>🎲 このマップでゲーム開始（3人以上必要）</button>
       </div>
+      <p id="lobby-winprob-note" class="muted" style="margin-top:8px;font-size:0.78rem"></p>
       <p id="lobby-guest-wait" class="muted hidden">ホストがゲームを開始するのを待っています...</p>
     </div>
   </section>

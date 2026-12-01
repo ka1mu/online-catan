@@ -41,12 +41,15 @@ const DEFAULT_VALUE_WEIGHTS = {
   blockedPips: -0.09,
 };
 
-function extractPlayerFeatures(game, player) {
-  const vb = game.getVPBreakdown(player.id, true);
+function extractPlayerFeatures(game, player, observerId = null) {
+  // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
+  const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
+
+  const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
   for (const op of game.players) {
     if (op.id !== player.id) {
-      const ovp = game.calcVP(op.id, true);
+      const ovp = game.calcVP(op.id, canSeeSecret(op.id));
       if (ovp > maxOtherVP) maxOtherVP = ovp;
     }
   }
@@ -78,7 +81,10 @@ function extractPlayerFeatures(game, player) {
   const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
   const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
   const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
-  const unplayedDevs = player.devCards.filter((c) => !c.played && c.type !== 'vp').length;
+  // 相手の発展カード中身を見ない場合、未使用の総枚数だけを使う
+  const unplayedDevs = canSeeSecret(player.id)
+    ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
+    : player.devCards.filter((c) => !c.played).length;
 
   return {
     vp: vb.total,
@@ -109,7 +115,8 @@ function dot(features, weights) {
 }
 
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
-function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
+// observerId を渡すと、そのプレイヤーから見える情報のみ（相手の秘密発展カードを見ない）で計算する
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null) {
   if (game.phase === 'finished' && game.winnerId) {
     const out = {};
     for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
@@ -117,8 +124,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
   }
 
   const logits = game.players.map((p) => {
-    const f = extractPlayerFeatures(game, p);
-    // すでに10点なら確定勝利
+    const f = extractPlayerFeatures(game, p, observerId);
     if (f.vp >= 10) return { id: p.id, z: 30 };
     return { id: p.id, z: dot(f, weights) };
   });

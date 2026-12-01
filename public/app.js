@@ -221,6 +221,12 @@
     });
   });
 
+  $('btn-toggle-winprob').addEventListener('click', () => {
+    socket.emit('toggle_win_prob', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '変更できません');
+    });
+  });
+
   $('btn-start-game').addEventListener('click', () => {
     socket.emit('start_game', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '開始できません');
@@ -321,6 +327,19 @@
     $('lobby-host-controls').classList.toggle('hidden', !isHost);
     $('btn-reroll-map').classList.toggle('hidden', !isHost);
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
+
+    const wpOn = !!lobby.showWinProbInGame;
+    const wpBtn = $('btn-toggle-winprob');
+    if (wpBtn) {
+      wpBtn.textContent = wpOn ? '📊 試合中勝率：ON（常時表示）' : '📊 試合中勝率：OFF（終了後公開）';
+      wpBtn.className = 'btn ' + (wpOn ? 'btn-emerald' : 'btn-outline');
+    }
+    const wpNote = $('lobby-winprob-note');
+    if (wpNote) {
+      wpNote.textContent = wpOn
+        ? '📊 試合中も各プレイヤーの勝利確率＆推移グラフを表示します（相手の秘密カードは非公開で計算）'
+        : '🔒 試合中は勝利確率を非表示にし、終了後の詳細リザルトで全ターンの勝率推移グラフを公開します';
+    }
 
     if (lobby.previewBoard) {
       renderLobbyPreviewBoard(lobby.previewBoard);
@@ -820,7 +839,7 @@
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
             <span>${escapeHtml(p.name)}${isSelf ? ' (あなた)' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
-            <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点 <small style="opacity:0.8">(${p.winProbPct ?? 25}%)</small></span>
+            <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</span>
           </div>
           ${vpBreakHtml}
           <div class="player-meta">
@@ -898,6 +917,76 @@
   // =========================================================================
   // 🍀 運カウンター HTML ビルダー（サイドバー ＆ モーダル共通）
   // =========================================================================
+  function buildWinProbChartHtml(g) {
+    const hist = g.luckStats?.winProbHistory || [];
+    if (hist.length < 2) {
+      if (g.phase !== 'finished' && !g.showWinProbInGame) {
+        return `<div class="luck-section"><h4>📈 勝利確率の推移グラフ</h4><p class="muted" style="font-size:0.78rem">🔒 試合中の勝率表示はOFFです。ゲーム終了後の詳細リザルトで全ターンの推移グラフと行動別変化を公開します。</p></div>`;
+      }
+      return '';
+    }
+
+    const W = 440, H = 165, padL = 32, padR = 12, padT = 12, padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = hist.length;
+
+    let grid = '';
+    for (const pct of [0, 25, 50, 75, 100]) {
+      const y = padT + plotH * (1 - pct / 100);
+      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#2a4361" stroke-width="1" stroke-dasharray="3 3" />`;
+      grid += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="9" fill="#94a3b8">${pct}%</text>`;
+    }
+
+    let lines = '';
+    for (const p of g.players) {
+      const pts = hist.map((pt, i) => {
+        const x = padL + (i / (n - 1)) * plotW;
+        const val = pt.probs[p.id] ?? 25;
+        const y = padT + plotH * (1 - Math.max(0, Math.min(100, val)) / 100);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      lines += `<polyline fill="none" stroke="${p.color.hex}" stroke-width="2.4" stroke-linejoin="round" points="${pts}" />`;
+    }
+
+    const legend = g.players.map((p) =>
+      `<span style="display:inline-flex;align-items:center;gap:4px;font-size:0.74rem;font-weight:700">
+        <span style="width:10px;height:10px;border-radius:3px;background:${p.color.hex};display:inline-block;border:1px solid #475569"></span>
+        ${escapeHtml(p.name)}
+      </span>`
+    ).join(' ');
+
+    // 行動ごとの大きな勝率変動ログ（直近/重要行動）
+    const actionRows = hist.slice(1).map((pt) => {
+      const summary = g.players.map((p) => {
+        const d = pt.deltas?.[p.id] || 0;
+        const val = pt.probs[p.id] ?? 0;
+        const col = d >= 3 ? '#6ee7b7' : (d <= -3 ? '#fca5a5' : '#cbd5e1');
+        return `<span style="color:${col}">${escapeHtml(p.name)}:${val}%${d !== 0 ? `(${d > 0 ? '+' : ''}${d})` : ''}</span>`;
+      }).join(' / ');
+      return `<div style="font-size:0.72rem;padding:4px 6px;background:rgba(15,23,42,0.55);border-radius:6px;margin-bottom:3px">
+        <strong>第${pt.turn}T</strong> ${escapeHtml(pt.actor)} ${escapeHtml(pt.action)}<br />
+        <span style="opacity:0.9">${summary}</span>
+      </div>`;
+    }).reverse().slice(0, 40).join('');
+
+    return `
+      <div class="luck-section">
+        <h4>📈 各ターンの行動による勝利確率の推移</h4>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">${legend}</div>
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#0b1622;border-radius:10px;border:1px solid #2a4361">
+          ${grid}
+          ${lines}
+          <text x="${padL}" y="${H - 5}" font-size="9" fill="#94a3b8">開始</text>
+          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9" fill="#94a3b8">現在 / 決着 (計${n}手)</text>
+        </svg>
+        <details style="margin-top:8px" ${g.phase === 'finished' ? 'open' : ''}>
+          <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:#fde68a">📋 行動ごとの勝利確率ログ（最新${Math.min(40, n - 1)}件）</summary>
+          <div style="max-height:200px;overflow-y:auto;margin-top:6px">${actionRows}</div>
+        </details>
+      </div>`;
+  }
+
   function buildLuckHtml(g) {
     const ls = g.luckStats;
     const maxCnt = Math.max(1, ...Object.values(ls.diceCounts), Math.ceil(ls.totalRolls * (6 / 36)));
@@ -930,7 +1019,7 @@
       return `
         <div class="luck-player-row" style="border-left:4px solid ${p.color.hex}">
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>#${idx + 1} ${escapeHtml(p.name)} <small class="muted">(現在勝率 ${p.winProbPct ?? 25}%)</small></strong>
+            <strong>#${idx + 1} ${escapeHtml(p.name)}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small class="muted">(現在勝率 ${p.winProbPct}%)</small>` : ''}</strong>
             <span class="luck-tag ${cls}">${judge} (${fmtPct(wpa)})</span>
           </div>
           <div class="luck-grid">
@@ -964,7 +1053,8 @@
         <p class="muted" style="font-size:0.74rem;margin-bottom:6px">学習済み勝率予測モデル V(s) による、サイコロ・強奪・バースト・カード引きでの勝率変動の合計</p>
         ${playersHtml}
       </div>
-      ${tpHtml}`;
+      ${tpHtml}
+      ${buildWinProbChartHtml(g)}`;
   }
 
   function openLuckModal() {
