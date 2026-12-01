@@ -91,8 +91,8 @@
           <span class="die die-yellow" id="die-2">-</span>
           <span class="die-sum" id="die-sum"></span>
         </div>
-        <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運カウンター</button>
-        <button id="btn-open-rules" class="btn btn-outline btn-sm">📖 コスト表</button>
+        <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運</button>
+        <button id="btn-open-rules" class="btn btn-outline btn-sm">📖 表</button>
       </div>
     </header>
 
@@ -104,11 +104,12 @@
         <div id="order-roll-bar" class="order-roll-bar hidden"></div>
         <!-- 進行中のプレイヤー間交渉バナー -->
         <div id="trade-banner" class="trade-banner hidden"></div>
+        <!-- 盤面操作ヒント（盤面と被らないよう上に配置） -->
+        <div id="board-hint" class="board-hint hidden"></div>
 
         <!-- 盤面SVG -->
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
-          <div id="board-hint" class="board-hint hidden"></div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
           <!-- 発展カード・特別ボーナス発動カットインエフェクト -->
@@ -122,15 +123,15 @@
             <div class="dev-cards-inline" id="my-dev-cards"></div>
           </div>
           <div class="action-bar" id="action-bar">
-            <button id="act-roll" class="btn btn-primary">🎲 サイコロを振る</button>
-            <button id="act-road" class="btn btn-build" data-mode="road">🛤️ 街道 <small>木1 煉1</small></button>
-            <button id="act-settlement" class="btn btn-build" data-mode="settlement">🏠 開拓地 <small>木1 煉1 羊1 麦1</small></button>
-            <button id="act-city" class="btn btn-build" data-mode="city">🏰 都市 <small>麦2 鉄3</small></button>
-            <button id="act-buy-dev" class="btn btn-purple">🃏 発展カード <small>羊1 麦1 鉄1</small></button>
-            <button id="act-bank-trade" class="btn btn-teal">⚓ 銀行/港貿易</button>
+            <button id="act-roll" class="btn btn-primary">🎲 振る</button>
+            <button id="act-road" class="btn btn-build" data-mode="road">🛤️ 街道 <small>木煉</small></button>
+            <button id="act-settlement" class="btn btn-build" data-mode="settlement">🏠 開拓 <small>木煉羊麦</small></button>
+            <button id="act-city" class="btn btn-build" data-mode="city">🏰 都市 <small>麦2鉄3</small></button>
+            <button id="act-buy-dev" class="btn btn-build btn-purple">🃏 発展 <small>羊麦鉄</small></button>
+            <button id="act-bank-trade" class="btn btn-teal">⚓ 貿易</button>
             <button id="act-player-trade" class="btn btn-outline">🤝 交渉</button>
-            <button id="act-undo" class="btn btn-outline" disabled title="交渉やカード購入前の建設・銀行貿易を取り消せます">↩️ 取り消し</button>
-            <button id="act-end-turn" class="btn btn-emerald">⏭️ ターン終了</button>
+            <button id="act-undo" class="btn btn-outline" disabled title="直前の操作を取り消せます">↩️ 取消</button>
+            <button id="act-end-turn" class="btn btn-emerald">⏭️ 終了</button>
           </div>
           <div class="action-bar hidden" id="finished-bar"></div>
         </div>

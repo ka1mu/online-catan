@@ -4,12 +4,12 @@
 
   const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
   const RES_META = {
-    wood:   { name: '木材', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
-    brick:  { name: 'レンガ', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
-    sheep:  { name: '羊毛', icon: '🐑', color: '#52b788', hexFill: '#7bc47f' },
-    wheat:  { name: '小麦', icon: '🌾', color: '#d4a017', hexFill: '#e9c46a' },
-    ore:    { name: '鉄鉱石', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
-    desert: { name: '砂漠', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
+    wood:   { name: '木材', short: '木', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
+    brick:  { name: 'レンガ', short: '煉', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
+    sheep:  { name: '羊毛', short: '羊', icon: '🐑', color: '#52b788', hexFill: '#7bc47f' },
+    wheat:  { name: '小麦', short: '麦', icon: '🌾', color: '#d4a017', hexFill: '#e9c46a' },
+    ore:    { name: '鉄鉱石', short: '鉄', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
+    desert: { name: '砂漠', short: '砂', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
   };
   const DICE_PIPS = { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:5, 9:4, 10:3, 11:2, 12:1 };
 
@@ -630,17 +630,17 @@
 
     svg.innerHTML = html;
 
-    // 盤面ヒント表示
+    // 盤面ヒント表示（盤面の上に1行でコンパクト表示）
     const hintEl = $('board-hint');
     let hint = '';
     if (isMyTurn) {
-      if (g.phase === 'setup_settlement') hint = '✨ 光っている交差点をクリックして開拓地を配置';
-      else if (g.phase === 'setup_road') hint = '✨ 光っている辺をクリックして街道を配置';
-      else if (g.phase === 'robber_move') hint = '🏴‍☠️ 盗賊を移動させる地形タイルをクリック';
-      else if (g.phase === 'road_building') hint = `🛤️ 無料街道を配置してください（残り${g.freeRoadsToPlace}本）`;
-      else if (state.buildMode === 'road') hint = '🛤️ 街道を建てる辺をクリック（もう一度ボタンで解除）';
-      else if (state.buildMode === 'settlement') hint = '🏠 開拓地を建てる交差点をクリック';
-      else if (state.buildMode === 'city') hint = '🏰 都市にアップグレードする自分の開拓地をクリック';
+      if (g.phase === 'setup_settlement') hint = '✨ 光る交差点をタップして開拓地を配置';
+      else if (g.phase === 'setup_road') hint = '✨ 光る辺をタップして街道を配置';
+      else if (g.phase === 'robber_move') hint = '🏴‍☠️ 盗賊を置くタイルをタップ';
+      else if (g.phase === 'road_building') hint = `🛤️ 無料街道を配置（残り${g.freeRoadsToPlace}本）`;
+      else if (state.buildMode === 'road') hint = '🛤️ 街道を置く辺をタップ（連続配置可）';
+      else if (state.buildMode === 'settlement') hint = '🏠 開拓地を置く交差点をタップ';
+      else if (state.buildMode === 'city') hint = '🏰 都市にする自分の開拓地をタップ';
     }
     hintEl.textContent = hint;
     hintEl.classList.toggle('hidden', !hint);
@@ -683,10 +683,10 @@
 
     $('my-hand').innerHTML = `
       <div class="hand-total-badge ${burstWarn ? 'burst-warn' : ''}" title="${burstWarn ? '7が出ると半分バーストします！' : '現在の手札合計'}">
-        🃏 合計 <strong>${totalHand}</strong>枚${burstWarn ? ' ⚠️' : ''}
+        🃏計<strong>${totalHand}</strong>${burstWarn ? '⚠️' : ''}
       </div>` + RESOURCES.map((r) => `
-      <div class="res-chip" style="background:${RES_META[r].color}">
-        <span>${RES_META[r].icon} ${RES_META[r].name}</span>
+      <div class="res-chip" style="background:${RES_META[r].color}" title="${RES_META[r].name}">
+        <span>${RES_META[r].icon}${RES_META[r].short}</span>
         <span class="cnt">${hand[r]}</span>
       </div>`).join('');
 
@@ -723,7 +723,7 @@
 
     const canRoll = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'order_roll');
     $('act-roll').disabled = !canRoll;
-    $('act-roll').textContent = g.phase === 'order_roll' ? '🎲 順番決めロール' : '🎲 サイコロを振る';
+    $('act-roll').textContent = g.phase === 'order_roll' ? '🎲 順番' : '🎲 振る';
     $('act-road').disabled = !(isMain && g.validActions.roads.length > 0);
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
@@ -732,7 +732,7 @@
     $('act-player-trade').disabled = !isMain;
     const undoBtn = $('act-undo');
     undoBtn.disabled = !g.canUndo;
-    undoBtn.textContent = g.canUndo && g.lastUndoLabel ? `↩️ 取消(${g.lastUndoLabel})` : '↩️ 取り消し';
+    undoBtn.textContent = g.canUndo ? '↩️ 取消' : '↩️ 取消';
     $('act-end-turn').disabled = !isMain;
 
     document.querySelectorAll('.btn-build').forEach((btn) => {

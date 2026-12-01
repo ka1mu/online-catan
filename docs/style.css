@@ -646,18 +646,13 @@ body {
   user-select: none;
 }
 .board-hint {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.9);
-  border: 1.5px solid #fbbf24;
+  background: rgba(15, 23, 42, 0.94);
+  border-bottom: 1.5px solid #fbbf24;
   color: #fef3c7;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 0.85rem;
+  padding: 4px 10px;
+  font-size: 0.78rem;
   font-weight: 700;
-  pointer-events: none;
+  text-align: center;
 }
 
 /* SVG 盤面インタラクション */
@@ -703,24 +698,26 @@ body {
 }
 .hand-cards {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
+  align-items: center;
 }
 .res-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 10px;
-  font-weight: 700;
-  font-size: 0.88rem;
-  border: 1.5px solid rgba(255,255,255,0.16);
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 0.8rem;
+  border: 1px solid rgba(255,255,255,0.18);
+  white-space: nowrap;
 }
 .res-chip .cnt {
-  background: rgba(0,0,0,0.35);
-  padding: 1px 7px;
-  border-radius: 6px;
-  font-size: 0.95rem;
+  background: rgba(0,0,0,0.38);
+  padding: 0px 5px;
+  border-radius: 5px;
+  font-size: 0.84rem;
 }
 .dev-cards-inline {
   display: flex;
@@ -1008,14 +1005,15 @@ body {
 .hand-total-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: 10px;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 8px;
   font-weight: 800;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   background: #1e293b;
   border: 1.5px solid #475569;
   color: #f8fafc;
+  white-space: nowrap;
 }
 .hand-total-badge.burst-warn {
   background: rgba(220, 38, 38, 0.28);
@@ -1041,14 +1039,19 @@ body {
 /* レスポンシブ（スマホ・狭い画面） */
 @media (max-width: 900px) {
   .game-screen { height: auto; min-height: 100dvh; }
-  .game-header { padding: 6px 10px; gap: 6px; }
-  .status-banner { font-size: 0.8rem; padding: 4px 9px; }
+  .game-header { padding: 5px 8px; gap: 5px; }
+  .room-pill, .turn-pill { padding: 3px 7px; font-size: 0.74rem; }
+  .status-banner { font-size: 0.75rem; padding: 3px 8px; }
   .game-main { grid-template-columns: 1fr; }
-  .board-wrap { min-height: 340px; height: 50dvh; }
-  .hud-panel { padding: 8px; }
-  .res-chip { padding: 4px 7px; font-size: 0.8rem; }
-  .action-bar { gap: 5px; }
-  .action-bar .btn { padding: 8px 10px; font-size: 0.82rem; flex: 1 1 auto; }
+  .board-wrap { min-height: 330px; height: 50dvh; }
+  .hud-panel { padding: 6px 8px; gap: 5px; }
+  .hand-cards { gap: 3px; }
+  .hand-total-badge { padding: 2px 5px; font-size: 0.74rem; }
+  .res-chip { padding: 2px 5px; font-size: 0.74rem; gap: 2px; }
+  .res-chip .cnt { padding: 0 4px; font-size: 0.76rem; }
+  .action-bar { gap: 4px; }
+  .action-bar .btn { padding: 5px 6px; font-size: 0.74rem; border-radius: 8px; flex: 1 1 auto; }
+  .btn-build small { font-size: 0.6rem; }
   .side-column { border-left: none; border-top: 1px solid var(--border); max-height: none; }
   .game-log { max-height: 240px; }
 }
