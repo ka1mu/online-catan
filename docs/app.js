@@ -21,6 +21,7 @@
     modalType: null,
     finishedShown: false,
     lastAnimatedRollSeq: 0,
+    diceLandedSeq: 0,
     lastAnimatedEventSeq: 0,
     stealAnimating: false,
     diceRolling: false,
@@ -105,6 +106,14 @@
       } else {
         clearInterval(diceAnimTimer);
         renderStage(dice.d1, dice.d2, false, true);
+        state.diceLandedSeq = dice.seq;
+        if (state.game) {
+          $('die-1').textContent = dice.d1;
+          $('die-2').textContent = dice.d2;
+          $('die-sum').textContent = `= ${dice.sum}`;
+          $('dice-display').classList.remove('hidden');
+          renderBoard();
+        }
         // 7が出たのをしっかり見せてからバーストモーダル等を開く
         setTimeout(() => {
           state.diceRolling = false;
@@ -430,14 +439,16 @@
     statusEl.className = 'status-banner' + (isMyTurn ? ' my-turn' : '');
     statusEl.textContent = getPhaseText(g, isMyTurn);
 
-    // サイコロ表示（赤・黄）＋転がりエフェクト（まだ振られていない時は非表示）
+    // サイコロ表示（赤・黄）＋転がりエフェクト（まだ振られていない時は非表示、転がり中はネタバレ防止）
     const diceDisp = $('dice-display');
     if (g.lastDice) {
-      diceDisp.classList.remove('hidden');
-      $('die-1').textContent = g.lastDice.d1;
-      $('die-2').textContent = g.lastDice.d2;
-      $('die-sum').textContent = `= ${g.lastDice.sum}`;
       triggerDiceEffect(g.lastDice);
+      if (g.lastDice.seq <= state.diceLandedSeq) {
+        diceDisp.classList.remove('hidden');
+        $('die-1').textContent = g.lastDice.d1;
+        $('die-2').textContent = g.lastDice.d2;
+        $('die-sum').textContent = `= ${g.lastDice.sum}`;
+      }
     } else {
       diceDisp.classList.add('hidden');
       $('die-1').textContent = '-';
@@ -525,7 +536,7 @@
 
     // 2. 19枚のヘクス
     const robberClickSet = new Set(isMyTurn && g.phase === 'robber_move' ? va.robberHexes : []);
-    const showRolledGlow = g.lastDice && !['order_roll', 'setup_settlement', 'setup_road', 'pre_roll'].includes(g.phase);
+    const showRolledGlow = g.lastDice && g.lastDice.seq <= state.diceLandedSeq && !['order_roll', 'setup_settlement', 'setup_road', 'pre_roll'].includes(g.phase);
     const rolledHexPolys = [];
     for (const hex of b.hexes) {
       const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
@@ -807,7 +818,7 @@
       return `
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
-            <span>${escapeHtml(p.name)}${isSelf ? ' (あなた)' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
+            <span>${escapeHtml(p.name)}${isSelf ? ' ⭐️' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
             <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')" title="タップで勝利点の内訳を表示">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
           </div>
           ${vpBreakHtml}

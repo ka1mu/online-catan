@@ -17,7 +17,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ルーム管理: code (6桁文字列) -> room
 const rooms = new Map();
-const BOT_NAMES = ['ボット・レオン', 'ボット・ソフィア', 'ボット・ケンジ', 'ボット・エマ'];
+const BOT_NAMES = ['kozy', '藤川天', 'りっこ28', 'CPU4'];
 
 function generateRoomCode() {
   for (let i = 0; i < 1000; i++) {

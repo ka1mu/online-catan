@@ -937,10 +937,10 @@ body {
 
 .hex-rolled-glow {
   stroke: #38bdf8;
-  stroke-width: 5.5;
+  stroke-width: 3.8;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 7px #22d3ee) drop-shadow(0 0 14px rgba(56, 189, 248, 0.85));
-  animation: rolledCyanGlow 1.5s ease-in-out infinite;
+  filter: drop-shadow(0 0 3px rgba(56, 189, 248, 0.5));
+  animation: rolledCyanGlow 1.8s ease-in-out infinite;
 }
 
 @keyframes rolledCyanGlow {
@@ -948,12 +948,12 @@ body {
   0%,
   100% {
     stroke: #38bdf8;
-    stroke-opacity: 0.88;
+    stroke-opacity: 0.55;
   }
 
   50% {
     stroke: #7dd3fc;
-    stroke-opacity: 1;
+    stroke-opacity: 0.85;
   }
 }
 

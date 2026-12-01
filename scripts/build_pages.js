@@ -82,7 +82,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
 (function(global) {
   const SUPABASE_URL = 'https://jpggxosenzbbxvtwtgrj.supabase.co';
   const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2d4b3NlbnpiYnh2dHd0Z3JqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDk4NDIsImV4cCI6MjEwODg4NTg0Mn0.8xSevsRv0u42rgyY3mKjHpb5khXeoy6RRwQTvURAH0A';
-  const BOT_NAMES = ['最強ボット・レオン', '最強ボット・ソフィア', '最強ボット・ケンジ', '最強ボット・エマ'];
+  const BOT_NAMES = ['kozy', '藤川天', 'りっこ28', 'CPU4'];
 
   function makeId() {
     return 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
