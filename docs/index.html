@@ -54,9 +54,19 @@
 
       <div id="lobby-players" class="lobby-players"></div>
 
+      <div class="lobby-map-section">
+        <div class="lobby-map-header">
+          <span>🗺️ マッププレビュー（この盤面で開始します）</span>
+          <button id="btn-reroll-map" class="btn btn-sm btn-amber hidden">🔀 マップを作り直す</button>
+        </div>
+        <div class="lobby-map-box">
+          <svg id="lobby-map-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </div>
+
       <div id="lobby-host-controls" class="lobby-controls hidden">
         <button id="btn-add-bot" class="btn btn-outline">🤖 CPUを追加</button>
-        <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>🎲 ゲーム開始（3人以上必要）</button>
+        <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>🎲 このマップでゲーム開始（3人以上必要）</button>
       </div>
       <p id="lobby-guest-wait" class="muted hidden">ホストがゲームを開始するのを待っています...</p>
     </div>

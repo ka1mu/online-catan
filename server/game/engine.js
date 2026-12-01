@@ -50,9 +50,9 @@ function createPlayerLuck() {
 }
 
 class CatanGame {
-  constructor(playerDefs) {
+  constructor(playerDefs, customBoard = null) {
     // playerDefs: [{ id, name, isBot }] (3〜4人)
-    this.board = generateBoard();
+    this.board = customBoard ? JSON.parse(JSON.stringify(customBoard)) : generateBoard();
     this.bank = {};
     RESOURCES.forEach((r) => {
       this.bank[r] = BANK_INITIAL_COUNT;

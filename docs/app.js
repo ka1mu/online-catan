@@ -187,6 +187,13 @@
     });
   });
 
+  $('btn-reroll-map').addEventListener('click', () => {
+    socket.emit('reroll_map', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || 'マップを作り直せません');
+      else showToast('🗺️ 新しいランダムマップを生成しました！', true);
+    });
+  });
+
   $('btn-start-game').addEventListener('click', () => {
     socket.emit('start_game', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '開始できません');
@@ -285,7 +292,12 @@
     $('lobby-code').textContent = lobby.code;
     const isHost = lobby.hostId === me.id;
     $('lobby-host-controls').classList.toggle('hidden', !isHost);
+    $('btn-reroll-map').classList.toggle('hidden', !isHost);
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
+
+    if (lobby.previewBoard) {
+      renderLobbyPreviewBoard(lobby.previewBoard);
+    }
 
     const listEl = $('lobby-players');
     listEl.innerHTML = lobby.players
@@ -306,9 +318,53 @@
     const startBtn = $('btn-start-game');
     startBtn.disabled = !canStart;
     startBtn.textContent = canStart
-      ? `🎲 ゲーム開始（${lobby.players.length}人）`
+      ? `🎲 このマップでゲーム開始（${lobby.players.length}人）`
       : `🎲 ゲーム開始（あと${3 - lobby.players.length}人必要）`;
     $('btn-add-bot').disabled = lobby.players.length >= 4;
+  }
+
+  function renderLobbyPreviewBoard(b) {
+    const svg = $('lobby-map-svg');
+    if (!svg || !b) return;
+    let html = '';
+    for (const h of b.harbors) {
+      const v1 = b.vertices[h.v1];
+      const v2 = b.vertices[h.v2];
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
+      const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
+      const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
+      html += `
+        <g transform="translate(${h.x},${h.y})">
+          <circle r="18" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
+          <text y="-2" text-anchor="middle" font-size="12">${icon}</text>
+          <text y="12" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${h.ratio}:1</text>
+        </g>`;
+    }
+    for (const hex of b.hexes) {
+      const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
+      const meta = RES_META[hex.terrain];
+      html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly" />`;
+      html += `<text x="${hex.x}" y="${hex.y - 16}" text-anchor="middle" font-size="20">${meta.icon}</text>`;
+      if (hex.number) {
+        const isRed = hex.number === 6 || hex.number === 8;
+        const pips = '•'.repeat(DICE_PIPS[hex.number] || 0);
+        html += `
+          <g transform="translate(${hex.x},${hex.y + 12})">
+            <circle r="17" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2" />
+            <text y="3" text-anchor="middle" font-size="14" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
+            <text y="12" text-anchor="middle" font-size="8" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
+          </g>`;
+      }
+      if (hex.id === b.robberHexId) {
+        html += `
+          <g transform="translate(${hex.x + 24},${hex.y - 20})">
+            <circle r="14" fill="#0f172a" stroke="#ef4444" stroke-width="2.5" />
+            <text y="5" text-anchor="middle" font-size="15">🏴‍☠️</text>
+          </g>`;
+      }
+    }
+    svg.innerHTML = html;
   }
 
   window._removeBot = (botId) => {

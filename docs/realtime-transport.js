@@ -23,6 +23,7 @@
 
   global.io = function createBrowserCatanSocket() {
     const { CatanGame } = global.CatanEngine.engine;
+    const { generateBoard } = global.CatanEngine.board;
     const { stepBot } = global.CatanEngine.bot;
 
     const listeners = {};
@@ -48,6 +49,7 @@
         code: room.code,
         hostId: room.hostId,
         started: !!room.game,
+        previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
           name: p.name,
@@ -224,6 +226,7 @@
             code,
             hostId: myId,
             players: [{ id: myId, name: cleanName, isBot: false }],
+            previewBoard: generateBoard(),
             game: null,
             botTimer: null,
           };
@@ -267,13 +270,22 @@
           return;
         }
 
+        if (ev === 'reroll_map') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
+          room.previewBoard = generateBoard();
+          cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
         if (ev === 'start_game' || ev === 'rematch') {
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.players.length < 3 || room.players.length > 4) {
             return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
-          room.game = new CatanGame(room.players);
+          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard();
+          room.game = new CatanGame(room.players, boardToUse);
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();

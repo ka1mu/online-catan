@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const { CatanGame } = require('./game/engine');
+const { generateBoard } = require('./game/board');
 const { stepBot } = require('./game/bot');
 
 const PORT = process.env.PORT || 3000;
@@ -35,6 +36,7 @@ function broadcastRoom(room) {
     code: room.code,
     hostId: room.hostId,
     started: !!room.game,
+    previewBoard: room.game ? null : room.previewBoard,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -88,6 +90,7 @@ io.on('connection', (socket) => {
       code,
       hostId: playerId,
       players: [{ id: playerId, name: cleanName, isBot: false, socketId: socket.id }],
+      previewBoard: generateBoard(),
       game: null,
       botTimer: null,
       createdAt: Date.now(),
@@ -179,13 +182,22 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('reroll_map', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
+    room.previewBoard = generateBoard();
+    cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
   socket.on('start_game', (_, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ開始できます' });
     if (room.players.length < 3 || room.players.length > 4) {
       return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
     }
-    room.game = new CatanGame(room.players);
+    room.game = new CatanGame(room.players, room.previewBoard);
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
