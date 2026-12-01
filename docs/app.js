@@ -690,12 +690,12 @@
 
     const unplayedDevs = (meP?.devCards || []).filter((c) => !c.played);
     $('my-dev-cards').innerHTML = unplayedDevs.length === 0
-      ? '<span class="muted" style="font-size:0.78rem">発展カードなし</span>'
+      ? '<span class="muted dev-empty-label" style="font-size:0.74rem">発展なし</span>'
       : unplayedDevs.map((c) => {
           const canUse = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
           return `<button class="dev-pill ${canUse ? 'playable' : ''}"
             onclick="window._openDevCardDetail(${c.id})">
-            ${c.meta.icon} ${c.meta.name}${canUse ? ' (使用可)' : ' (詳細)'}
+            ${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}
           </button>`;
         }).join('');
 

@@ -293,7 +293,7 @@ body {
 .dice-display {
   position: absolute;
   left: 10px;
-  bottom: 10px;
+  top: 10px;
   z-index: 15;
   pointer-events: none;
   display: flex;
@@ -647,6 +647,7 @@ body {
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   background: radial-gradient(circle at center, var(--ocean-1) 0%, var(--ocean-2) 80%);
@@ -655,9 +656,18 @@ body {
 }
 #catan-svg {
   width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   max-height: 100%;
   user-select: none;
+}
+.board-wrap > .hand-row {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(4px);
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  padding: 5px 10px;
+  z-index: 12;
 }
 .board-hint {
   background: rgba(15, 23, 42, 0.94);
@@ -1109,24 +1119,76 @@ body {
   .header-actions .btn-sm { padding: 3px 6px; font-size: 0.7rem; }
   .room-pill, .turn-pill { padding: 2px 5px; font-size: 0.7rem; }
   .status-banner { font-size: 0.74rem; padding: 3px 6px; text-align: center; }
-  .game-main { grid-template-columns: 1fr; }
-  .board-wrap { min-height: 240px; height: auto; aspect-ratio: 660 / 565; max-height: 42dvh; }
-  .dice-display { left: 6px; bottom: 6px; padding: 3px 5px; gap: 2px; }
+
+  /* スマホ版は 盤面(内にサイコロ＆手札) → 他人のアイテム → 行動ボタン → ログ の順 */
+  .game-main {
+    display: flex;
+    flex-direction: column;
+  }
+  .board-column, .side-column {
+    display: contents;
+  }
+  .order-roll-bar { order: 1; }
+  .trade-banner { order: 2; }
+  .board-hint { order: 3; }
+  .board-wrap {
+    order: 4;
+    flex: none;
+    height: auto;
+    min-height: 260px;
+  }
+  #catan-svg {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 660 / 540;
+    max-height: 39dvh;
+    flex: none;
+  }
+  .board-wrap > .hand-row {
+    padding: 4px 6px;
+    gap: 4px;
+    background: rgba(11, 22, 34, 0.78);
+    border-top: 1px solid rgba(148, 163, 184, 0.22);
+  }
+  .dev-empty-label { display: none; }
+  .dev-pill { padding: 2px 6px; font-size: 0.7rem; border-radius: 6px; }
+  .dice-display { left: 6px; top: 6px; padding: 3px 5px; gap: 2px; }
   .dice-pair-mini { gap: 3px; }
   .die { width: 20px; height: 20px; font-size: 0.76rem; border-radius: 5px; }
   .die-sum { font-size: 0.76rem; }
-  .hud-panel { padding: 6px 8px; gap: 5px; }
+
+  .players-panel {
+    order: 5;
+    padding: 6px 8px;
+    gap: 5px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  .hud-panel {
+    order: 6;
+    padding: 6px 8px;
+    gap: 5px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .side-tabs {
+    order: 7;
+    background: var(--surface);
+  }
+  .tab-content {
+    order: 8;
+    background: var(--surface);
+  }
+
   .hand-cards { gap: 3px; }
-  .res-chip { padding: 2px 5px; font-size: 0.74rem; gap: 2px; }
-  .res-chip .cnt { padding: 0 4px; font-size: 0.76rem; }
+  .res-chip { padding: 2px 5px; font-size: 0.72rem; gap: 2px; }
+  .res-chip .cnt { padding: 0 4px; font-size: 0.74rem; }
   .res-chip-sm { padding: 1px 4px; font-size: 0.68rem; }
   .res-chip-sm .cnt { padding: 0 3px; font-size: 0.7rem; }
   .action-bar { gap: 4px; }
   .action-bar .btn { padding: 5px 6px; font-size: 0.74rem; border-radius: 8px; flex: 1 1 auto; }
   .btn-build small { font-size: 0.6rem; }
-  .players-panel { padding: 6px 8px; gap: 5px; }
   .player-card { padding: 6px 8px; font-size: 0.76rem; }
   .player-meta { gap: 5px; font-size: 0.7rem; }
-  .side-column { border-left: none; border-top: 1px solid var(--border); max-height: none; }
   .game-log { max-height: 240px; }
 }

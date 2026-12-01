@@ -107,7 +107,7 @@
         <!-- 盤面SVG -->
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
-          <!-- マップ内 サイコロ出目表示（左下海エリア） -->
+          <!-- マップ内 サイコロ出目表示（左上海エリア） -->
           <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
             <div class="dice-pair-mini">
               <span class="die die-red" id="die-1">-</span>
@@ -115,18 +115,19 @@
             </div>
             <span class="die-sum" id="die-sum"></span>
           </div>
+          <!-- 自分の手札＆発展カード（スマホ版はマップ内下部に配置） -->
+          <div class="hand-row" id="my-hand-row">
+            <div class="hand-cards" id="my-hand"></div>
+            <div class="dev-cards-inline" id="my-dev-cards"></div>
+          </div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
           <!-- 発展カード・特別ボーナス発動カットインエフェクト -->
           <div id="event-fx-overlay" class="event-fx-overlay hidden"></div>
         </div>
 
-        <!-- 自分の手札＆アクションバー -->
+        <!-- アクションバー（スマホ版はプレイヤー欄の下に配置） -->
         <div class="hud-panel">
-          <div class="hand-row">
-            <div class="hand-cards" id="my-hand"></div>
-            <div class="dev-cards-inline" id="my-dev-cards"></div>
-          </div>
           <div class="action-bar" id="action-bar">
             <button id="act-roll" class="btn btn-primary">🎲 振る</button>
             <button id="act-road" class="btn btn-build" data-mode="road">🛤️ 街道 <small>木煉</small></button>
