@@ -62,6 +62,12 @@ function stepBot(game) {
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
 
+  // 2.5 先手決めサイコロ
+  if (game.phase === 'order_roll') {
+    game.rollForOrder(cur.id);
+    return true;
+  }
+
   // 3. 初期配置
   if (game.phase === 'setup_settlement') {
     const valid = game.getValidSetupSettlements();

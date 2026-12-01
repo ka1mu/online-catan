@@ -20,7 +20,74 @@
     buildMode: null, // 'road' | 'settlement' | 'city' | null
     modalType: null,
     finishedShown: false,
+    lastAnimatedRollSeq: 0,
+    stealAnimating: false,
   };
+
+  // 3x3 サイコロの目配置
+  const PIP_MAP = {
+    1: [4],
+    2: [2, 6],
+    3: [2, 4, 6],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8],
+  };
+
+  let diceAnimTimer = null;
+  let diceHideTimer = null;
+
+  function renderBigDieHtml(val, colorClass, rolling) {
+    const onSet = new Set(PIP_MAP[val] || []);
+    let pips = '';
+    for (let i = 0; i < 9; i++) {
+      pips += `<span class="pip ${onSet.has(i) ? 'on' : ''}"></span>`;
+    }
+    return `<div class="big-die ${colorClass} ${rolling ? 'rolling' : ''}">${pips}</div>`;
+  }
+
+  function triggerDiceEffect(dice) {
+    if (!dice || !dice.seq || dice.seq <= state.lastAnimatedRollSeq) return;
+    state.lastAnimatedRollSeq = dice.seq;
+
+    const overlay = $('dice-overlay');
+    clearInterval(diceAnimTimer);
+    clearTimeout(diceHideTimer);
+
+    const title = dice.kind === 'order'
+      ? `🎲 順番決め：${escapeHtml(dice.rollerName)}`
+      : `🎲 ${escapeHtml(dice.rollerName)} のロール`;
+
+    let ticks = 0;
+    const renderStage = (v1, v2, rolling, done) => {
+      const sum = v1 + v2;
+      const isSeven = done && dice.kind !== 'order' && sum === 7;
+      overlay.innerHTML = `
+        <div class="dice-stage ${isSeven ? 'seven-hit' : ''}">
+          <div class="dice-roller-label">${title}</div>
+          <div class="dice-pair-big">
+            ${renderBigDieHtml(v1, 'red', rolling)}
+            ${renderBigDieHtml(v2, 'yellow', rolling)}
+          </div>
+          <div class="dice-total-big">${done ? (isSeven ? `💥 合計 7（盗賊発動！）` : `合計 ${sum}`) : '・・・'}</div>
+        </div>`;
+      overlay.classList.remove('hidden');
+    };
+
+    renderStage(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6), true, false);
+    diceAnimTimer = setInterval(() => {
+      ticks += 1;
+      if (ticks < 8) {
+        renderStage(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6), true, false);
+      } else {
+        clearInterval(diceAnimTimer);
+        renderStage(dice.d1, dice.d2, false, true);
+        diceHideTimer = setTimeout(() => {
+          overlay.classList.add('hidden');
+        }, 1250);
+      }
+    }, 80);
+  }
 
   // DOM 参照
   const $ = (id) => document.getElementById(id);
@@ -134,12 +201,19 @@
       if (!res?.ok) {
         showToast(res?.error || '操作できませんでした');
       } else {
-        onSuccess?.();
+        onSuccess?.(res);
       }
     });
   }
 
-  $('act-roll').addEventListener('click', () => sendAction({ type: 'roll_dice' }));
+  $('act-roll').addEventListener('click', () => {
+    if (!state.game) return;
+    if (state.game.phase === 'order_roll') {
+      sendAction({ type: 'roll_for_order' });
+    } else {
+      sendAction({ type: 'roll_dice' });
+    }
+  });
   $('act-buy-dev').addEventListener('click', () => sendAction({ type: 'buy_dev_card' }));
   $('act-end-turn').addEventListener('click', () => {
     state.buildMode = null;
@@ -257,17 +331,19 @@
     statusEl.className = 'status-banner' + (isMyTurn ? ' my-turn' : '');
     statusEl.textContent = getPhaseText(g, isMyTurn);
 
-    // サイコロ表示
+    // サイコロ表示（赤・黄）＋転がりエフェクト
     if (g.lastDice) {
       $('die-1').textContent = g.lastDice.d1;
       $('die-2').textContent = g.lastDice.d2;
       $('die-sum').textContent = `= ${g.lastDice.sum}`;
+      triggerDiceEffect(g.lastDice);
     } else {
       $('die-1').textContent = '-';
       $('die-2').textContent = '-';
       $('die-sum').textContent = '';
     }
 
+    renderOrderRollBar();
     renderTradeBanner();
     renderBoard();
     renderHandAndActions(meP, isMyTurn);
@@ -276,9 +352,34 @@
     $('luck-inline').innerHTML = buildLuckHtml(g);
   }
 
+  function renderOrderRollBar() {
+    const bar = $('order-roll-bar');
+    const g = state.game;
+    if (g.phase !== 'order_roll') {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    const isMyTurn = g.currentPlayerId === state.me.id;
+    const chips = g.orderRollCandidates.map((cid) => {
+      const p = g.players.find((pl) => pl.id === cid);
+      const r = g.orderRolls[cid];
+      const active = cid === g.currentPlayerId;
+      return `<span class="order-chip ${active ? 'active' : ''}" style="border-left:4px solid ${p.color.hex}">
+        ${escapeHtml(p.name)}: ${r ? `🔴${r.d1}＋🟡${r.d2}＝<strong>${r.sum}</strong>` : (active ? '🎲ロール待ち' : '待機')}
+      </span>`;
+    }).join('');
+    bar.innerHTML = `
+      <div><strong>👑 先手決めサイコロ${g.orderRollRound > 1 ? `（同点決戦 第${g.orderRollRound}戦）` : ''}</strong></div>
+      <div class="order-roll-chips">${chips}</div>
+      ${isMyTurn ? '<button class="btn btn-sm btn-primary" onclick="window._rollForOrder()">🎲 サイコロを振る</button>' : ''}`;
+  }
+  window._rollForOrder = () => sendAction({ type: 'roll_for_order' });
+
   function getPhaseText(g, isMyTurn) {
     const who = isMyTurn ? 'あなた' : g.currentPlayerName;
     switch (g.phase) {
+      case 'order_roll': return `👑 先手決め：${who} がサイコロを振ってください`;
       case 'setup_settlement': return `🏠 初期配置：${who} が開拓地を配置`;
       case 'setup_road': return `🛤️ 初期配置：${who} が街道を配置`;
       case 'pre_roll': return `🎲 ${who} の番：サイコロを振ってください`;
@@ -483,7 +584,9 @@
         }).join('');
 
     const isMain = isMyTurn && g.phase === 'main';
-    $('act-roll').disabled = !(isMyTurn && g.phase === 'pre_roll');
+    const canRoll = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'order_roll');
+    $('act-roll').disabled = !canRoll;
+    $('act-roll').textContent = g.phase === 'order_roll' ? '🎲 順番決めロール' : '🎲 サイコロを振る';
     $('act-road').disabled = !(isMain && g.validActions.roads.length > 0);
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
@@ -523,6 +626,13 @@
         p.hasLargestArmy ? '⚔️最大+2' : '',
       ].filter(Boolean).join(' ');
 
+      const resHtml = p.resources
+        ? `<div class="player-res-row">${RESOURCES.map((r) => {
+            const c = p.resources[r] || 0;
+            return `<span class="mini-res ${c === 0 ? 'zero' : ''}">${RES_META[r].icon}${c}</span>`;
+          }).join('')}</div>`
+        : '';
+
       return `
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
@@ -537,6 +647,7 @@
             <span class="luck-tag ${lkCls}">🍀運 ${lkSign}</span>
             ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️被奪 ${p.luck.stolenFromCards}</span>` : ''}
           </div>
+          ${resHtml}
         </div>`;
     }).join('');
   }
@@ -561,8 +672,13 @@
     const giveStr = RESOURCES.filter((r) => tr.give[r] > 0).map((r) => `${RES_META[r].icon}×${tr.give[r]}`).join(' ');
     const wantStr = RESOURCES.filter((r) => tr.want[r] > 0).map((r) => `${RES_META[r].icon}×${tr.want[r]}`).join(' ');
 
+    const targetLabel = tr.targetName ? `（${escapeHtml(tr.targetName)} 宛）` : '（誰でもOK）';
+
     if (tr.fromId === state.me.id) {
-      const partners = state.game.players.filter((p) => p.id !== state.me.id).map((p) => {
+      const targetPlayers = tr.targetId
+        ? state.game.players.filter((p) => p.id === tr.targetId)
+        : state.game.players.filter((p) => p.id !== state.me.id);
+      const partners = targetPlayers.map((p) => {
         const st = tr.responses[p.id];
         if (st === 'accepted') {
           return `<button class="btn btn-sm btn-emerald" onclick="window._confirmTrade('${p.id}')">✅ ${escapeHtml(p.name)}と交換</button>`;
@@ -570,11 +686,15 @@
         return `<span class="muted">${escapeHtml(p.name)}: ${st === 'declined' ? '❌辞退' : '⏳待機'}</span>`;
       }).join(' ');
       banner.innerHTML = `
-        <div>🤝 <strong>あなたの交渉</strong>：【出す】${giveStr} ⇄ 【希望】${wantStr}</div>
+        <div>🤝 <strong>あなたの交渉${targetLabel}</strong>：【出す】${giveStr} ⇄ 【希望】${wantStr}</div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           ${partners}
           <button class="btn btn-sm btn-danger" onclick="window._cancelTrade()">取消</button>
         </div>`;
+    } else if (tr.targetId && tr.targetId !== state.me.id) {
+      banner.innerHTML = `
+        <div>🤝 <strong>${escapeHtml(tr.fromName)} → ${escapeHtml(tr.targetName)} 宛の交渉</strong>：【出す】${giveStr} ⇄ 【希望】${wantStr}</div>
+        <span class="muted">（別のプレイヤー宛の提案）</span>`;
     } else {
       const myResp = tr.responses[state.me.id];
       const btns = myResp === 'pending'
@@ -582,7 +702,7 @@
            <button class="btn btn-sm btn-danger" onclick="window._respondTrade(false)">辞退</button>`
         : `<span>${myResp === 'accepted' ? '✅ 承諾済み（提案者の確定待ち）' : '❌ 辞退済み'}</span>`;
       banner.innerHTML = `
-        <div>🤝 <strong>${escapeHtml(tr.fromName)}からの提案</strong>：【相手が出す】${giveStr} ⇄ 【あなたが渡す】${wantStr}</div>
+        <div>🤝 <strong>${escapeHtml(tr.fromName)}からの提案${targetLabel}</strong>：【相手が出す】${giveStr} ⇄ 【あなたが渡す】${wantStr}</div>
         <div style="display:flex;gap:6px">${btns}</div>`;
     }
   }
@@ -698,11 +818,11 @@
       closeModal();
     }
 
-    // 2. 盗賊強奪相手選択
+    // 2. 盗賊強奪相手・カード選択
     if (g.phase === 'robber_steal' && isMyTurn && g.stealTargets.length > 0) {
       if (state.modalType !== 'steal') openStealModal(g.stealTargets);
       return;
-    } else if (state.modalType === 'steal') {
+    } else if (state.modalType === 'steal' && !state.stealAnimating) {
       closeModal();
     }
 
@@ -751,18 +871,79 @@
 
   function openStealModal(targetIds) {
     const g = state.game;
-    const btns = targetIds.map((tid) => {
-      const p = g.players.find((pl) => pl.id === tid);
-      return `<button class="btn btn-primary btn-lg" style="margin-bottom:8px" onclick="window._doSteal('${tid}')">
-        💰 ${escapeHtml(p.name)} から1枚奪う（手札 ${p.resourceCount}枚）
-      </button>`;
-    }).join('');
-    openModal('steal', `
-      <h3>🏴‍☠️ 資源を奪う相手を選んでください</h3>
-      <p class="muted" style="margin-bottom:12px">選んだ相手の手札からランダムで1枚奪います。</p>
-      ${btns}
-    `);
-    window._doSteal = (tid) => sendAction({ type: 'steal_from', targetId: tid }, closeModal);
+    let selectedTargetId = targetIds[0];
+    let pickedIdx = -1;
+    let revealedRes = null;
+
+    const render = () => {
+      const target = g.players.find((pl) => pl.id === selectedTargetId);
+      const cardCount = Math.min(target?.resourceCount || 1, 12);
+      const tabsHtml = targetIds.length > 1
+        ? `<div class="steal-target-tabs">
+            ${targetIds.map((tid) => {
+              const p = g.players.find((pl) => pl.id === tid);
+              return `<button class="btn btn-sm ${tid === selectedTargetId ? 'btn-primary' : 'btn-outline'}"
+                ${pickedIdx >= 0 ? 'disabled' : ''}
+                onclick="window._selectStealTarget('${tid}')">
+                👤 ${escapeHtml(p.name)}（${p.resourceCount}枚）
+              </button>`;
+            }).join('')}
+          </div>`
+        : `<p class="muted" style="margin-bottom:6px">対象：<strong>${escapeHtml(target?.name || '')}</strong>（手札 ${target?.resourceCount || 0}枚）</p>`;
+
+      const fanCards = [];
+      for (let i = 0; i < cardCount; i++) {
+        const isPicked = i === pickedIdx;
+        const angle = cardCount > 1 ? ((i / (cardCount - 1)) - 0.5) * Math.min(28, cardCount * 5) : 0;
+        const meta = revealedRes ? RES_META[revealedRes] : null;
+        fanCards.push(`
+          <div class="steal-card ${isPicked ? 'picked flipped' : ''} ${pickedIdx >= 0 && !isPicked ? 'disabled' : ''}"
+               style="transform:rotate(${isPicked ? 0 : angle}deg)"
+               onclick="window._pickStealCard(${i})">
+            <div class="steal-card-inner">
+              <div class="steal-card-face steal-card-back">
+                <span>🃏</span>
+                <small>引く</small>
+              </div>
+              <div class="steal-card-face steal-card-front" style="background:${meta ? meta.color : '#334155'}">
+                <span class="big-ico">${meta ? meta.icon : '❓'}</span>
+                <span class="res-lbl">${meta ? meta.name : ''}</span>
+              </div>
+            </div>
+          </div>`);
+      }
+
+      const revealMsg = revealedRes
+        ? `🎉 ${escapeHtml(target?.name || '')} から【${RES_META[revealedRes].icon} ${RES_META[revealedRes].name}】を奪いました！`
+        : '👆 裏向きのカードから1枚クリックして引き抜いてください';
+
+      openModal('steal', `
+        <h3>🏴‍☠️ 盗賊で資源を1枚奪う</h3>
+        ${tabsHtml}
+        <div class="steal-fan">${fanCards.join('')}</div>
+        <div class="steal-reveal-msg">${revealMsg}</div>
+      `);
+    };
+
+    window._selectStealTarget = (tid) => {
+      if (pickedIdx >= 0) return;
+      selectedTargetId = tid;
+      render();
+    };
+    window._pickStealCard = (idx) => {
+      if (pickedIdx >= 0) return;
+      pickedIdx = idx;
+      state.stealAnimating = true;
+      sendAction({ type: 'steal_from', targetId: selectedTargetId }, (res) => {
+        revealedRes = res?.stolenResource || 'wood';
+        render();
+        setTimeout(() => {
+          state.stealAnimating = false;
+          closeModal();
+        }, 1200);
+      });
+    };
+    render();
   }
 
   function openBankTradeModal() {
@@ -810,6 +991,8 @@
 
   function openPlayerTradeModal() {
     const meP = getMePlayer();
+    const opponents = state.game.players.filter((p) => p.id !== state.me.id);
+    let targetId = null; // null = 誰でもいい（全員）
     const give = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
     const want = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 
@@ -818,6 +1001,18 @@
       const wSum = RESOURCES.reduce((s, r) => s + want[r], 0);
       openModal('player_trade', `
         <h3>🤝 プレイヤー間交渉を提案</h3>
+        <div style="margin-bottom:12px">
+          <div style="font-weight:700;margin-bottom:6px;font-size:0.86rem">提案する相手</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm ${targetId === null ? 'btn-primary' : 'btn-outline'}" onclick="window._setTradeTarget(null)">
+              🌐 誰でもいい（全員）
+            </button>
+            ${opponents.map((op) => `
+              <button class="btn btn-sm ${targetId === op.id ? 'btn-primary' : 'btn-outline'}" onclick="window._setTradeTarget('${op.id}')">
+                👤 ${escapeHtml(op.name)} を指定
+              </button>`).join('')}
+          </div>
+        </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div>
             <div style="font-weight:700;margin-bottom:6px;color:#fca5a5">あなたが出す</div>
@@ -851,6 +1046,7 @@
       `);
     };
 
+    window._setTradeTarget = (tid) => { targetId = tid; render(); };
     window._stepTrade = (side, r, d) => {
       if (side === 'g') {
         const next = give[r] + d;
@@ -863,7 +1059,7 @@
       }
       render();
     };
-    window._submitTrade = () => sendAction({ type: 'propose_trade', give, want }, closeModal);
+    window._submitTrade = () => sendAction({ type: 'propose_trade', give, want, targetId }, closeModal);
     render();
   }
 

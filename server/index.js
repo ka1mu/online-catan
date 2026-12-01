@@ -212,7 +212,11 @@ io.on('connection', (socket) => {
     const pid = currentPlayerId;
 
     try {
+      let extra = {};
       switch (payload.type) {
+        case 'roll_for_order':
+          g.rollForOrder(pid);
+          break;
         case 'place_setup_settlement':
           g.placeSetupSettlement(pid, payload.vertexId);
           break;
@@ -228,9 +232,11 @@ io.on('connection', (socket) => {
         case 'move_robber':
           g.moveRobber(pid, payload.hexId);
           break;
-        case 'steal_from':
-          g.stealFrom(pid, payload.targetId);
+        case 'steal_from': {
+          const stolenResource = g.stealFrom(pid, payload.targetId);
+          extra.stolenResource = stolenResource;
           break;
+        }
         case 'build_road':
           g.buildRoad(pid, payload.edgeId, g.phase === 'road_building');
           break;
@@ -250,7 +256,7 @@ io.on('connection', (socket) => {
           g.bankTrade(pid, payload.give, payload.want);
           break;
         case 'propose_trade':
-          g.proposeTrade(pid, payload.give, payload.want);
+          g.proposeTrade(pid, payload.give, payload.want, payload.targetId || null);
           break;
         case 'respond_trade':
           g.respondTrade(pid, !!payload.accept);
@@ -267,7 +273,7 @@ io.on('connection', (socket) => {
         default:
           throw new Error('不明なアクションです');
       }
-      cb?.({ ok: true });
+      cb?.({ ok: true, ...extra });
       broadcastRoom(room);
       scheduleBotIfNeeded(room);
     } catch (err) {

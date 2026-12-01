@@ -72,9 +72,9 @@
         <div id="hdr-status" class="status-banner">準備中...</div>
       </div>
       <div class="header-right">
-        <div id="dice-display" class="dice-display" title="直前のサイコロ出目">
-          <span class="die" id="die-1">-</span>
-          <span class="die" id="die-2">-</span>
+        <div id="dice-display" class="dice-display" title="直前のサイコロ出目（赤・黄）">
+          <span class="die die-red" id="die-1">-</span>
+          <span class="die die-yellow" id="die-2">-</span>
           <span class="die-sum" id="die-sum"></span>
         </div>
         <button id="btn-open-luck" class="btn btn-amber btn-sm">🍀 運カウンター</button>
@@ -86,6 +86,8 @@
     <main class="game-main">
       <!-- 左：SVG盤面＋交渉バナー＋下部の手札/アクションバー -->
       <div class="board-column">
+        <!-- 先手決めダイスロール状況バー -->
+        <div id="order-roll-bar" class="order-roll-bar hidden"></div>
         <!-- 進行中のプレイヤー間交渉バナー -->
         <div id="trade-banner" class="trade-banner hidden"></div>
 
@@ -93,6 +95,8 @@
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
           <div id="board-hint" class="board-hint hidden"></div>
+          <!-- 赤＆黄色サイコロ転がりエフェクト -->
+          <div id="dice-overlay" class="dice-overlay hidden"></div>
         </div>
 
         <!-- 自分の手札＆アクションバー -->

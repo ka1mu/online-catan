@@ -81,11 +81,16 @@ class CatanGame {
     this.currentPlayerIndex = 0;
 
     // フェーズ管理:
+    // 'order_roll' (先手決めサイコロ)
     // 'setup_settlement' -> 'setup_road' (スネーク順)
     // 'pre_roll' -> 'discard' / 'robber_move' / 'robber_steal' -> 'main'
     // 'road_building' (街道建設カードで2本配置中)
     // 'finished'
-    this.phase = 'setup_settlement';
+    this.phase = 'order_roll';
+    this.orderRollCandidates = this.players.map((p) => p.id);
+    this.orderRolls = {}; // { [playerId]: { d1, d2, sum } }
+    this.orderRollRound = 1;
+
     this.setupOrder = [
       ...this.players.map((_, i) => i),
       ...this.players.map((_, i) => i).reverse(),
@@ -95,7 +100,8 @@ class CatanGame {
 
     this.devCardPlayedThisTurn = false;
     this.freeRoadsToPlace = 0;
-    this.lastDice = null; // { d1, d2, sum }
+    this.lastDice = null; // { d1, d2, sum, seq, rollerName, kind }
+    this.rollSeq = 0;
 
     // 7バースト待ち: { [playerId]: discardCount }
     this.pendingDiscards = {};
@@ -111,7 +117,7 @@ class CatanGame {
     this.largestArmyBest = 2; // 3枚以上で獲得
 
     // プレイヤー間貿易オファー
-    this.activeTrade = null; // { id, fromId, give, want, responses: { [pid]: 'accepted'|'declined'|'pending' } }
+    this.activeTrade = null; // { id, fromId, fromName, targetId, targetName, give, want, responses }
     this.tradeSeq = 1;
 
     // 全体運統計（サイコロ出目分布）
@@ -122,7 +128,7 @@ class CatanGame {
 
     this.winnerId = null;
     this.logs = [];
-    this.addLog(`🏝️ カタン開拓スタート！ ${this.currentPlayer().name} から初期配置を始めます。`);
+    this.addLog(`🏝️ カタン開拓スタート！まずはサイコロを振って順番を決めます（${this.currentPlayer().name} の番）。`);
   }
 
   addLog(text) {
@@ -232,6 +238,67 @@ class CatanGame {
   }
 
   // ---------------------------------------------------------------------------
+  // 先手決めサイコロ（公式ルール：最も大きい出目の人から時計回り）
+  // ---------------------------------------------------------------------------
+  rollForOrder(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'order_roll') throw new Error('今は順番決めフェーズではありません');
+
+    const p = this.currentPlayer();
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    const sum = d1 + d2;
+    this.rollSeq += 1;
+    this.lastDice = { d1, d2, sum, seq: this.rollSeq, rollerName: p.name, kind: 'order' };
+    this.orderRolls[p.id] = { d1, d2, sum };
+    this.addLog(`🎲【順番決め】${p.name}：${d1} ＋ ${d2} ＝ 【${sum}】`);
+
+    // 次の未ロール候補を探す
+    const nextCandidateId = this.orderRollCandidates.find((cid) => !this.orderRolls[cid]);
+    if (nextCandidateId) {
+      this.currentPlayerIndex = this.players.findIndex((pl) => pl.id === nextCandidateId);
+      return this.lastDice;
+    }
+
+    // 候補全員が振り終わった ➔ 最高出目を判定
+    let maxSum = -1;
+    for (const cid of this.orderRollCandidates) {
+      if (this.orderRolls[cid].sum > maxSum) maxSum = this.orderRolls[cid].sum;
+    }
+    const winners = this.orderRollCandidates.filter((cid) => this.orderRolls[cid].sum === maxSum);
+
+    if (winners.length > 1) {
+      // 同点決戦（再ロール）
+      const names = winners.map((id) => this.getPlayer(id).name).join('・');
+      this.orderRollRound += 1;
+      this.orderRollCandidates = winners;
+      this.orderRolls = {};
+      this.currentPlayerIndex = this.players.findIndex((pl) => pl.id === winners[0]);
+      this.addLog(`⚡ 最高出目【${maxSum}】で同点！${names} で決戦ロールを行います！`);
+      return this.lastDice;
+    }
+
+    // 先手決定！その人を先頭に席順を回転（時計回り）
+    const firstId = winners[0];
+    const startIdx = this.players.findIndex((pl) => pl.id === firstId);
+    this.players = [
+      ...this.players.slice(startIdx),
+      ...this.players.slice(0, startIdx),
+    ];
+    this.players.forEach((pl, i) => { pl.seatIndex = i; });
+    this.setupOrder = [
+      ...this.players.map((_, i) => i),
+      ...this.players.map((_, i) => i).reverse(),
+    ];
+    this.setupStep = 0;
+    this.currentPlayerIndex = 0;
+    this.phase = 'setup_settlement';
+    const orderStr = this.players.map((pl, i) => `${i + 1}.${pl.name}`).join(' → ');
+    this.addLog(`👑 先手決定！順番：${orderStr}。${this.players[0].name} から初期開拓地を配置します！`);
+    return this.lastDice;
+  }
+
+  // ---------------------------------------------------------------------------
   // 初期配置（スネーク順）
   // ---------------------------------------------------------------------------
   placeSetupSettlement(playerId, vertexId) {
@@ -302,11 +369,12 @@ class CatanGame {
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
     const sum = d1 + d2;
-    this.lastDice = { d1, d2, sum };
+    this.rollSeq += 1;
+    const p = this.currentPlayer();
+    this.lastDice = { d1, d2, sum, seq: this.rollSeq, rollerName: p.name, kind: 'turn' };
     this.totalRolls += 1;
     this.diceCounts[sum] += 1;
 
-    const p = this.currentPlayer();
     this.rollHistory.push({ turn: this.turnNumber, roller: p.name, d1, d2, sum });
     if (this.rollHistory.length > 50) this.rollHistory.shift();
 
@@ -475,14 +543,14 @@ class CatanGame {
     const targets = [...adjOwners];
     if (targets.length === 0) {
       this.phase = this.postRobberPhase;
-    } else if (targets.length === 1) {
-      // 対象が1人だけなら自動で強奪
+    } else if (targets.length === 1 && p.isBot) {
+      // Bot の場合のみ対象1人なら即強奪（人間はカード選択エフェクトで選ぶ）
       this._executeSteal(p, this.getPlayer(targets[0]));
       this.phase = this.postRobberPhase;
     } else {
       this.stealTargets = targets;
       this.phase = 'robber_steal';
-      this.addLog(`👉 ${p.name} は資源を奪う相手を選んでください。`);
+      this.addLog(`👉 ${p.name} は奪う相手・カードを選んでください。`);
     }
   }
 
@@ -493,9 +561,10 @@ class CatanGame {
 
     const thief = this.currentPlayer();
     const victim = this.getPlayer(targetId);
-    this._executeSteal(thief, victim);
+    const stolenResource = this._executeSteal(thief, victim);
     this.stealTargets = [];
     this.phase = this.postRobberPhase;
+    return stolenResource;
   }
 
   _executeSteal(thief, victim) {
@@ -503,7 +572,7 @@ class CatanGame {
     for (const r of RESOURCES) {
       for (let i = 0; i < victim.resources[r]; i++) pool.push(r);
     }
-    if (pool.length === 0) return;
+    if (pool.length === 0) return null;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     victim.resources[picked] -= 1;
     thief.resources[picked] += 1;
@@ -512,6 +581,7 @@ class CatanGame {
     victim.luck.stolenFromCards += 1;
     thief.luck.stoleCards += 1;
     this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
+    return picked;
   }
 
   // ---------------------------------------------------------------------------
@@ -734,7 +804,7 @@ class CatanGame {
     this.addLog(`⚓ ${p.name} が銀行/港貿易（${ratio}:1）：${RESOURCE_META[giveResource].icon}×${ratio} ➔ ${RESOURCE_META[wantResource].icon}×1`);
   }
 
-  proposeTrade(playerId, give, want) {
+  proposeTrade(playerId, give, want, targetId = null) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('メインフェーズでのみ交渉できます');
     const p = this.currentPlayer();
@@ -750,14 +820,25 @@ class CatanGame {
       throw new Error('あげる資源とほしい資源をそれぞれ1枚以上指定してください');
     }
 
+    let targetName = null;
     const responses = {};
-    for (const op of this.players) {
-      if (op.id !== p.id) responses[op.id] = 'pending';
+    if (targetId) {
+      const target = this.getPlayer(targetId);
+      if (!target || target.id === p.id) throw new Error('指定した相手が無効です');
+      targetName = target.name;
+      responses[target.id] = 'pending';
+    } else {
+      for (const op of this.players) {
+        if (op.id !== p.id) responses[op.id] = 'pending';
+      }
     }
+
     this.activeTrade = {
       id: this.tradeSeq++,
       fromId: p.id,
       fromName: p.name,
+      targetId: targetId || null,
+      targetName,
       give: cleanGive,
       want: cleanWant,
       responses,
@@ -765,12 +846,16 @@ class CatanGame {
 
     const gStr = RESOURCES.filter((r) => cleanGive[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanGive[r]}`).join(' ');
     const wStr = RESOURCES.filter((r) => cleanWant[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanWant[r]}`).join(' ');
-    this.addLog(`🤝 ${p.name} が交換を提案：【出す】${gStr} ⇄ 【希望】${wStr}`);
+    const toLabel = targetName ? `（${targetName} 宛）` : '（全員宛）';
+    this.addLog(`🤝 ${p.name} が交換を提案${toLabel}：【出す】${gStr} ⇄ 【希望】${wStr}`);
   }
 
   respondTrade(playerId, accept) {
     if (!this.activeTrade) throw new Error('現在進行中の交渉はありません');
     if (playerId === this.activeTrade.fromId) throw new Error('提案者本人は応答できません');
+    if (this.activeTrade.targetId && this.activeTrade.targetId !== playerId) {
+      throw new Error('この提案は別のプレイヤー宛です');
+    }
     const p = this.getPlayer(playerId);
     if (!p) throw new Error('プレイヤーが見つかりません');
 
@@ -994,6 +1079,9 @@ class CatanGame {
       devDeckCount: this.devDeck.length,
       turnNumber: this.turnNumber,
       phase: this.phase,
+      orderRolls: this.orderRolls,
+      orderRollCandidates: this.orderRollCandidates,
+      orderRollRound: this.orderRollRound,
       currentPlayerId: cur.id,
       currentPlayerName: cur.name,
       lastDice: this.lastDice,
@@ -1024,7 +1112,7 @@ class CatanGame {
           seatIndex: p.seatIndex,
           color: p.color,
           resourceCount: totalCards(p.resources),
-          resources: isSelf || isFinished ? p.resources : null,
+          resources: p.resources, // 全員の所持資源を公開表示
           devCardCount: p.devCards.filter((c) => !c.played).length,
           devCards: isSelf || isFinished
             ? p.devCards.map((c) => ({
