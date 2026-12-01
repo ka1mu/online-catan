@@ -212,12 +212,14 @@ class CatanGame {
   }
 
   // ---------------------------------------------------------------------------
-  // 取り消し（Undo）：個人完結アクション（街道/開拓地/都市建設・銀行/港貿易）のみ
+  // 取り消し（Undo）：個人完結アクション（初期開拓地・街道/開拓地/都市建設・銀行/港貿易）のみ
   // ---------------------------------------------------------------------------
   _pushUndo(playerId, label) {
     const snapshot = {
       playerId,
       label,
+      phase: this.phase,
+      lastSetupSettlementId: this.lastSetupSettlementId,
       board: JSON.parse(JSON.stringify(this.board)),
       bank: { ...this.bank },
       players: JSON.parse(JSON.stringify(this.players)),
@@ -234,13 +236,17 @@ class CatanGame {
 
   undoLastAction(playerId) {
     this.assertTurn(playerId);
-    if (this.phase !== 'main') throw new Error('メインフェーズでのみ取り消しできます');
+    if (this.phase !== 'main' && this.phase !== 'setup_road') {
+      throw new Error('今は取り消しできません');
+    }
     if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（交渉やカード購入後は取り消せません）');
 
     const top = this.undoStack[this.undoStack.length - 1];
     if (top.playerId !== playerId) throw new Error('取り消せる操作がありません');
 
     this.undoStack.pop();
+    this.phase = top.phase;
+    this.lastSetupSettlementId = top.lastSetupSettlementId;
     this.board = top.board;
     this.bank = top.bank;
     this.players = top.players;
@@ -403,6 +409,7 @@ class CatanGame {
     if (!this.isDistanceRuleOk(vertexId)) throw new Error('ここには開拓地を建てられません（距離ルール）');
 
     const p = this.currentPlayer();
+    this._pushUndo(p.id, '初期開拓地');
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
     v.building = 'settlement';
@@ -436,6 +443,7 @@ class CatanGame {
     if (!valid.includes(edgeId)) throw new Error('直前に建てた開拓地に隣接する辺を選んでください');
 
     const p = this.currentPlayer();
+    this._clearUndo();
     this.board.edges[edgeId].owner = p.id;
     p.roadsLeft -= 1;
     this.addLog(`🛤️ ${p.name} が初期街道を配置`);
@@ -1244,7 +1252,7 @@ class CatanGame {
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
-      canUndo: isViewerTurn && this.phase === 'main' && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
+      canUndo: isViewerTurn && (this.phase === 'main' || this.phase === 'setup_road') && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
       myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
