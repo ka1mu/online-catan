@@ -1127,18 +1127,66 @@
     window._submitMono = (resource) => sendAction({ type: 'play_dev_card', cardId, options: { resource } }, closeModal);
   }
 
+  function buildPlayerHighlights(p, g, isWinner) {
+    const vb = p.vpBreakdown || { settlements: 0, cities: 0, longestRoad: 0, largestArmy: 0, vpCards: 0 };
+    const lk = p.luck;
+    const devTotal = p.devCards ? p.devCards.length : p.devCardCount;
+    const goods = [];
+    const bads = [];
+
+    if (vb.cities >= 2) goods.push(`🏰 都市${vb.cities}個建設（1,000試合データで勝率大幅UPの最強行動！）`);
+    else if (vb.cities === 1) goods.push(`🏰 都市化に成功（資源生産2倍）`);
+    else bads.push(`⚠️ 都市0個（都市化なしは勝率大幅ダウン）`);
+
+    if (vb.largestArmy > 0) goods.push(`⚔️ 最大騎士力(+2点)を獲得（優勝者の約半数が保持）`);
+    if (vb.longestRoad > 0) goods.push(`🛣️ 最長交易路(+2点)を獲得（最長${p.longestRoadLength}本）`);
+    if (devTotal >= 5) goods.push(`🃏 発展カード${devTotal}枚活用（バースト回避＋騎士・VP確保）`);
+    if (lk.stoleCards >= 5) goods.push(`💰 盗賊で${lk.stoleCards}枚強奪（相手への妨害が的確）`);
+    if (lk.burstLostCards <= 4) goods.push(`🛡️ バースト被害わずか${lk.burstLostCards}枚（手札管理が優秀）`);
+
+    if (lk.burstLostCards >= 14) bads.push(`💥 7バーストで${lk.burstLostCards}枚破棄（7枚以下管理・早めの貿易が課題）`);
+    if (lk.stolenFromCards >= 8) bads.push(`🏴‍☠️ 盗賊に${lk.stolenFromCards}枚奪われた（警戒対象だった）`);
+    if (lk.robberBlockedLoss >= 6) bads.push(`🚫 盗賊ブロックで${lk.robberBlockedLoss}枚分取り損ね`);
+
+    if (lk.luckScore >= 5) goods.push(`🔥 運スコア +${lk.luckScore}（ダイス目が味方した豪運！）`);
+    else if (lk.luckScore <= -5) bads.push(`💀 運スコア ${lk.luckScore}（期待値より${Math.abs(lk.luckScore)}枚少なく不運）`);
+
+    return { goods, bads };
+  }
+
   function openVictoryModal() {
     const g = state.game;
     const winner = g.players.find((p) => p.id === g.winnerId);
+    const sortedRank = [...g.players].sort((a, b) => b.totalVP - a.totalVP);
     const luckiest = [...g.players].sort((a, b) => b.luck.luckScore - a.luck.luckScore)[0];
+    const unluckiest = [...g.players].sort((a, b) => a.luck.luckScore - b.luck.luckScore)[0];
     const mostRobbed = [...g.players].sort((a, b) => (b.luck.stolenFromCards + b.luck.burstLostCards) - (a.luck.stolenFromCards + a.luck.burstLostCards))[0];
     const isHost = state.lobby.hostId === state.me.id;
+
+    const highlightsHtml = sortedRank.map((p, i) => {
+      const vb = p.vpBreakdown || { settlements: 0, cities: 0, longestRoad: 0, largestArmy: 0, vpCards: 0 };
+      const { goods, bads } = buildPlayerHighlights(p, g, p.id === g.winnerId);
+      return `
+        <div class="luck-player-row" style="border-left:4px solid ${p.color.hex}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong>${i === 0 ? '👑 ' : `#${i + 1} `}${escapeHtml(p.name)}</strong>
+            <span class="player-vp">🏆 ${p.totalVP}点（🏠${vb.settlements} 🏰${vb.cities * 2}${vb.longestRoad ? ' 🛣️+2' : ''}${vb.largestArmy ? ' ⚔️+2' : ''}${vb.vpCards ? ` 🏆+${vb.vpCards}` : ''}）</span>
+          </div>
+          ${goods.map((t) => `<div style="color:#6ee7b7;font-size:0.77rem">＋ ${t}</div>`).join('')}
+          ${bads.map((t) => `<div style="color:#fca5a5;font-size:0.77rem">－ ${t}</div>`).join('')}
+        </div>`;
+    }).join('');
 
     openModal('victory', `
       <h3>🏆🎉 優勝：${escapeHtml(winner?.name || '')}（${winner?.totalVP} VP）</h3>
       <div class="luck-section" style="margin-bottom:10px">
+        <h4>✨ 最終成績ハイライト ＆ AIプラス行動分析</h4>
+        ${highlightsHtml}
+      </div>
+      <div class="luck-section" style="margin-bottom:10px">
         <h4>🏅 最終運アワード</h4>
-        <div>🔥 <strong>一番運が良かった王</strong>：${escapeHtml(luckiest.name)}（運スコア ${luckiest.luck.luckScore >= 0 ? '+' : ''}${luckiest.luck.luckScore}）</div>
+        <div>🔥 <strong>一番豪運だった王</strong>：${escapeHtml(luckiest.name)}（運スコア ${luckiest.luck.luckScore >= 0 ? '+' : ''}${luckiest.luck.luckScore}）</div>
+        <div>💀 <strong>一番不運だった王</strong>：${escapeHtml(unluckiest.name)}（運スコア ${unluckiest.luck.luckScore >= 0 ? '+' : ''}${unluckiest.luck.luckScore}）</div>
         <div>😭 <strong>一番被害を受けた王</strong>：${escapeHtml(mostRobbed.name)}（被強奪 ${mostRobbed.luck.stolenFromCards}枚 / バースト ${mostRobbed.luck.burstLostCards}枚）</div>
       </div>
       ${buildLuckHtml(g)}

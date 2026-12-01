@@ -1,4 +1,4 @@
-// カタンCPUボット（自己対戦で学習した戦略重みを使用）
+// 強化版カタンCPUボット（1,000試合自己対戦で学習した戦略重みを使用）
 const fs = require('fs');
 const path = require('path');
 const { RESOURCES, DICE_PIPS, BUILD_COSTS } = require('./constants');
@@ -8,39 +8,47 @@ const WEIGHTS_PATH = path.join(__dirname, 'bot_weights.json');
 
 const DEFAULT_WEIGHTS = {
   pipWeight: 1.0,
-  diversityWeight: 1.6,
-  wheatOreWeight: 1.35,
-  woodBrickWeight: 1.0,
-  harborWeight: 1.1,
-  cityBonus: 10,
-  settlementBonus: 9,
-  devCardBonus: 5.5,
-  roadBonus: 4.0,
-  bankTradeThreshold: 6,
+  diversityWeight: 1.8,
+  wheatOreWeight: 1.55,
+  woodBrickWeight: 1.05,
+  harborWeight: 1.2,
+  cityBonus: 13.0,
+  settlementBonus: 10.5,
+  devCardBonus: 6.5,
+  roadBonus: 4.5,
+  bankTradeThreshold: 5,
+  keepWheatOreOnDiscard: 1.8,
 };
 
-function loadLearnedWeights() {
+function loadLearnedData() {
   try {
     if (fs.existsSync(WEIGHTS_PATH)) {
       const data = JSON.parse(fs.readFileSync(WEIGHTS_PATH, 'utf8'));
       if (data && data.bestWeights) {
-        return { ...DEFAULT_WEIGHTS, ...data.bestWeights };
+        return {
+          weights: { ...DEFAULT_WEIGHTS, ...data.bestWeights },
+          insights: data.insights || null,
+        };
       }
     }
   } catch {
-    // fallback to defaults
+    // fallback
   }
-  return { ...DEFAULT_WEIGHTS };
+  return { weights: { ...DEFAULT_WEIGHTS }, insights: null };
 }
 
-let CACHED_WEIGHTS = loadLearnedWeights();
+let LEARNED = loadLearnedData();
 
 function reloadWeights() {
-  CACHED_WEIGHTS = loadLearnedWeights();
-  return CACHED_WEIGHTS;
+  LEARNED = loadLearnedData();
+  return LEARNED.weights;
 }
 
-function vertexScore(game, vid, weights = CACHED_WEIGHTS, playerId = null) {
+function getLearnedInsights() {
+  return LEARNED.insights;
+}
+
+function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   const v = game.board.vertices[vid];
   let score = 0;
   const terrains = new Set();
@@ -66,7 +74,7 @@ function vertexScore(game, vid, weights = CACHED_WEIGHTS, playerId = null) {
       score += pips * weights.pipWeight * resMult;
       terrains.add(h.terrain);
       if (playerId && !ownedTerrains.has(h.terrain)) {
-        score += weights.diversityWeight * 0.8;
+        score += weights.diversityWeight * 0.9;
       }
     }
   }
@@ -75,18 +83,92 @@ function vertexScore(game, vid, weights = CACHED_WEIGHTS, playerId = null) {
   return score;
 }
 
+// 辺の戦略評価：次の開拓地候補に近づく辺・最長交易路を伸ばす辺を高評価
+function edgeScore(game, eid, weights, playerId) {
+  const e = game.board.edges[eid];
+  let best = 0;
+  for (const vid of [e.v1, e.v2]) {
+    if (game.isDistanceRuleOk(vid)) {
+      best = Math.max(best, vertexScore(game, vid, weights, playerId) + 4);
+    } else {
+      // 2ホップ先に良い開拓地候補があるか
+      for (const adj of game.board.vertices[vid].adjVertices) {
+        if (game.isDistanceRuleOk(adj)) {
+          best = Math.max(best, vertexScore(game, adj, weights, playerId) * 0.65);
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
+function tryGoalBankTrade(game, cur, w) {
+  const ratios = game.getTradeRatios(cur.id);
+  const targets = [];
+  if (game.getValidCities(cur.id).length > 0) targets.push(BUILD_COSTS.city);
+  if (game.getValidSettlements(cur.id).length > 0) targets.push(BUILD_COSTS.settlement);
+  if (game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
+
+  for (const cost of targets) {
+    const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
+    if (missing.length === 1) {
+      const want = missing[0];
+      if (game.bank[want] <= 0) continue;
+      // 目標コストに余っている資源で交換できるものを探す
+      for (const give of RESOURCES) {
+        if (give === want) continue;
+        const surplus = cur.resources[give] - (cost[give] || 0);
+        if (surplus >= ratios[give]) {
+          game.bankTrade(cur.id, give, want);
+          return true;
+        }
+      }
+    }
+  }
+
+  // 7バースト回避のための余剰トレード
+  if (totalCards(cur.resources) >= w.bankTradeThreshold) {
+    for (const give of RESOURCES) {
+      if (cur.resources[give] >= ratios[give] + 1) {
+        const want = [...RESOURCES]
+          .filter((r) => r !== give && game.bank[r] > 0)
+          .sort((a, b) => {
+            const pa = (a === 'wheat' || a === 'ore') ? -1 : 0;
+            const pb = (b === 'wheat' || b === 'ore') ? -1 : 0;
+            return (cur.resources[a] + pa) - (cur.resources[b] + pb);
+          })[0];
+        if (want) {
+          game.bankTrade(cur.id, give, want);
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
-  // 1. 7バースト破棄
+  // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
   if (game.phase === 'discard') {
     for (const [pid, need] of Object.entries(game.pendingDiscards)) {
       const p = game.getPlayer(pid);
       if (p && p.isBot) {
+        const w = (weightsByPlayerId && weightsByPlayerId[pid]) || LEARNED.weights;
         const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
         let left = need;
         while (left > 0) {
-          const sorted = [...RESOURCES].sort((a, b) => (p.resources[b] - discards[b]) - (p.resources[a] - discards[a]));
+          const sorted = [...RESOURCES]
+            .filter((r) => p.resources[r] - discards[r] > 0)
+            .sort((a, b) => {
+              const remA = p.resources[a] - discards[a];
+              const remB = p.resources[b] - discards[b];
+              const valA = (a === 'wheat' || a === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
+              const valB = (b === 'wheat' || b === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
+              return (remB / valB) - (remA / valA);
+            });
           discards[sorted[0]] += 1;
           left -= 1;
         }
@@ -105,7 +187,9 @@ function stepBot(game, weightsByPlayerId = null) {
         const canAccept = hasResources(p.resources, game.activeTrade.want);
         const wantsSum = totalCards(game.activeTrade.want);
         const givesSum = totalCards(game.activeTrade.give);
-        const accept = canAccept && givesSum >= wantsSum;
+        // 自分が得するか、相手が9点未満で等価交換なら承諾
+        const proposerVP = game.calcVP(game.activeTrade.fromId, false);
+        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || (givesSum === wantsSum && Math.random() < 0.65));
         game.respondTrade(pid, accept);
         return true;
       }
@@ -114,7 +198,7 @@ function stepBot(game, weightsByPlayerId = null) {
 
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
-  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || CACHED_WEIGHTS;
+  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || LEARNED.weights;
 
   // 2.5 先手決めサイコロ
   if (game.phase === 'order_roll') {
@@ -131,24 +215,17 @@ function stepBot(game, weightsByPlayerId = null) {
   }
   if (game.phase === 'setup_road') {
     const valid = game.getValidSetupRoads(game.lastSetupSettlementId);
-    // 次の良い頂点へ向かう辺を優先
-    valid.sort((a, b) => {
-      const ea = game.board.edges[a];
-      const eb = game.board.edges[b];
-      const va = ea.v1 === game.lastSetupSettlementId ? ea.v2 : ea.v1;
-      const vb = eb.v1 === game.lastSetupSettlementId ? eb.v2 : eb.v1;
-      return vertexScore(game, vb, w, cur.id) - vertexScore(game, va, w, cur.id);
-    });
+    valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
     game.placeSetupRoad(cur.id, valid[0]);
     return true;
   }
 
-  // 4. サイコロ前（騎士で自分のブロック解除を優先）
+  // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い）
   if (game.phase === 'pre_roll') {
     const robberHex = game.board.hexes[game.board.robberHexId];
     const isBlockingMe = robberHex.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id);
     const knight = cur.devCards.find((c) => !c.played && c.type === 'knight' && c.boughtTurn < game.turnNumber);
-    if (isBlockingMe && knight && !game.devCardPlayedThisTurn) {
+    if ((isBlockingMe || (cur.knightsPlayed >= 2 && game.largestArmyHolder !== cur.id)) && knight && !game.devCardPlayedThisTurn) {
       game.playDevCard(cur.id, knight.id);
       return true;
     }
@@ -172,11 +249,11 @@ function stepBot(game, weightsByPlayerId = null) {
         } else {
           const op = game.getPlayer(v.owner);
           const mult = v.building === 'city' ? 2 : 1;
-          sc += mult * (DICE_PIPS[h.number] || 0) * (1 + game.calcVP(op.id, false) * 0.25);
-          if (totalCards(op.resources) > 0) sc += 3.5;
+          sc += mult * (DICE_PIPS[h.number] || 0) * (1 + game.calcVP(op.id, false) * 0.3);
+          if (totalCards(op.resources) > 0) sc += 4;
         }
       }
-      if (hurtsSelf) sc -= 50;
+      if (hurtsSelf) sc -= 60;
       if (sc > bestScore) {
         bestScore = sc;
         bestHexId = h.id;
@@ -197,14 +274,53 @@ function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'road_building') {
     const valid = game.getValidRoads(cur.id);
     if (valid.length > 0) {
+      valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
       game.buildRoad(cur.id, valid[0], true);
       return true;
     }
     return false;
   }
 
-  // 8. メインフェーズ：重み付きアクション選択
+  // 8. メインフェーズ
   if (game.phase === 'main') {
+    // まず発展カード使用（収穫・独占は建設前に使うと即建設できる！）
+    if (!game.devCardPlayedThisTurn) {
+      const playable = cur.devCards.find((c) => !c.played && c.type !== 'vp' && c.boughtTurn < game.turnNumber);
+      if (playable) {
+        if (playable.type === 'year_of_plenty') {
+          const sorted = [...RESOURCES].sort((a, b) => {
+            const needA = (a === 'ore' || a === 'wheat') ? -1 : 0;
+            const needB = (b === 'ore' || b === 'wheat') ? -1 : 0;
+            return (cur.resources[a] + needA) - (cur.resources[b] + needB);
+          });
+          game.playDevCard(cur.id, playable.id, { r1: sorted[0], r2: sorted[1] });
+          return true;
+        }
+        if (playable.type === 'monopoly') {
+          let bestRes = 'wheat';
+          let bestCnt = -1;
+          for (const r of RESOURCES) {
+            const cnt = game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[r], 0);
+            if (cnt > bestCnt) { bestCnt = cnt; bestRes = r; }
+          }
+          if (bestCnt >= 2) {
+            game.playDevCard(cur.id, playable.id, { resource: bestRes });
+            return true;
+          }
+        }
+        const roadsNow = game.getValidRoads(cur.id);
+        if (playable.type === 'road_building' && cur.roadsLeft > 0 && roadsNow.length > 0) {
+          game.playDevCard(cur.id, playable.id);
+          return true;
+        }
+        if (playable.type === 'knight') {
+          game.playDevCard(cur.id, playable.id);
+          return true;
+        }
+      }
+    }
+
+    // 重み付き建設・購入
     const cities = game.getValidCities(cur.id);
     const settlements = game.getValidSettlements(cur.id);
     const roads = game.getValidRoads(cur.id);
@@ -221,8 +337,9 @@ function stepBot(game, weightsByPlayerId = null) {
     if (game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
       options.push({ score: w.devCardBonus, run: () => game.buyDevCard(cur.id) });
     }
-    if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && settlements.length === 0) {
-      options.push({ score: w.roadBonus, run: () => game.buildRoad(cur.id, roads[Math.floor(Math.random() * roads.length)]) });
+    if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
+      roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+      options.push({ score: w.roadBonus, run: () => game.buildRoad(cur.id, roads[0]) });
     }
 
     if (options.length > 0) {
@@ -231,49 +348,8 @@ function stepBot(game, weightsByPlayerId = null) {
       return true;
     }
 
-    // 発展カード使用
-    if (!game.devCardPlayedThisTurn) {
-      const playable = cur.devCards.find((c) => !c.played && c.type !== 'vp' && c.boughtTurn < game.turnNumber);
-      if (playable) {
-        if (playable.type === 'year_of_plenty') {
-          const sorted = [...RESOURCES].sort((a, b) => cur.resources[a] - cur.resources[b]);
-          game.playDevCard(cur.id, playable.id, { r1: sorted[0], r2: sorted[1] });
-          return true;
-        }
-        if (playable.type === 'monopoly') {
-          const bestRes = [...RESOURCES].sort((a, b) => {
-            const sa = game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[a], 0);
-            const sb = game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[b], 0);
-            return sb - sa;
-          })[0];
-          game.playDevCard(cur.id, playable.id, { resource: bestRes });
-          return true;
-        }
-        if (playable.type === 'road_building' && cur.roadsLeft > 0 && roads.length > 0) {
-          game.playDevCard(cur.id, playable.id);
-          return true;
-        }
-        if (playable.type === 'knight') {
-          game.playDevCard(cur.id, playable.id);
-          return true;
-        }
-      }
-    }
-
-    // 銀行/港トレード（バースト回避＆不足資源確保）
-    if (totalCards(cur.resources) >= w.bankTradeThreshold) {
-      const ratios = game.getTradeRatios(cur.id);
-      for (const give of RESOURCES) {
-        if (cur.resources[give] >= ratios[give] + 1) {
-          const want = [...RESOURCES].filter((r) => r !== give && game.bank[r] > 0)
-            .sort((a, b) => cur.resources[a] - cur.resources[b])[0];
-          if (want) {
-            game.bankTrade(cur.id, give, want);
-            return true;
-          }
-        }
-      }
-    }
+    // 目標達成・バースト回避のための銀行/港トレード
+    if (tryGoalBankTrade(game, cur, w)) return true;
 
     game.endTurn(cur.id);
     return true;
@@ -282,4 +358,4 @@ function stepBot(game, weightsByPlayerId = null) {
   return false;
 }
 
-module.exports = { stepBot, DEFAULT_WEIGHTS, reloadWeights };
+module.exports = { stepBot, DEFAULT_WEIGHTS, reloadWeights, getLearnedInsights };

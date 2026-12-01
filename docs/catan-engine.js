@@ -1,0 +1,1944 @@
+// Auto-generated browser bundle for GitHub Pages (Online Catan)
+(function(global) {
+  const __modules = {};
+  const __cache = {};
+  function __define(id, fn) { __modules[id] = fn; }
+  function __require(id) {
+    const norm = id.replace(/^\.\//, '');
+    if (__cache[norm]) return __cache[norm].exports;
+    if (!__modules[norm]) throw new Error('Module not found: ' + norm);
+    const mod = { exports: {} };
+    __cache[norm] = mod;
+    __modules[norm](__require, mod, mod.exports);
+    return mod.exports;
+  }
+
+  __define('bot_weights.json', function(require, module) {
+    module.exports = {
+  "trainedAt": "2026-12-01T18:15:51.812Z",
+  "gamesSimulated": 1000,
+  "avgTurns": 22.7,
+  "bestWeights": {
+    "pipWeight": 0.81,
+    "diversityWeight": 1.74,
+    "wheatOreWeight": 1.25,
+    "woodBrickWeight": 1.07,
+    "harborWeight": 1.36,
+    "cityBonus": 15.38,
+    "settlementBonus": 12.04,
+    "devCardBonus": 6.78,
+    "roadBonus": 3.92,
+    "bankTradeThreshold": 6,
+    "keepWheatOreOnDiscard": 1.92
+  },
+  "insights": {
+    "twoPlusCitiesWinRate": 36.2,
+    "zeroCityWinRate": 8.2,
+    "fivePlusDevWinRate": 31.8,
+    "largestArmyWinShare": 47.1,
+    "longestRoadWinShare": 50.5,
+    "lowBurstWinRate": 25.1,
+    "highBurstWinRate": 27.8,
+    "avgCities": {
+      "winner": 2.12,
+      "loser": 1.22
+    },
+    "avgDevCards": {
+      "winner": 7.33,
+      "loser": 5.21
+    },
+    "luckWinRates": {
+      "high": 45.9,
+      "mid": 21.6,
+      "low": 11.8
+    }
+  }
+};
+  });
+  __define('constants', function(require, module, exports) {
+// カタン公式ルール定数（https://catan.jp/guide/ 準拠）
+
+const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
+
+const RESOURCE_META = {
+  wood:  { name: '木材', icon: '🌲', color: '#2d6a4f' },
+  brick: { name: 'レンガ', icon: '🧱', color: '#bc4749' },
+  sheep: { name: '羊毛', icon: '🐑', color: '#74c69d' },
+  wheat: { name: '小麦', icon: '🌾', color: '#e9c46a' },
+  ore:   { name: '鉄鉱石', icon: '⛰️', color: '#6c757d' },
+};
+
+const TERRAIN_DISTRIBUTION = [
+  'wood', 'wood', 'wood', 'wood',
+  'brick', 'brick', 'brick',
+  'sheep', 'sheep', 'sheep', 'sheep',
+  'wheat', 'wheat', 'wheat', 'wheat',
+  'ore', 'ore', 'ore',
+  'desert',
+];
+
+const NUMBER_TOKENS = [
+  2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12,
+];
+
+// 2d6 の出目の組み合わせ数（全36通り）
+const DICE_PIPS = {
+  2: 1, 3: 2, 4: 3, 5: 4, 6: 5,
+  7: 6,
+  8: 5, 9: 4, 10: 3, 11: 2, 12: 1,
+};
+
+const HARBOR_TYPES = [
+  'any', 'any', 'any', 'any',
+  'wood', 'brick', 'sheep', 'wheat', 'ore',
+];
+
+const BUILD_COSTS = {
+  road:       { wood: 1, brick: 1, sheep: 0, wheat: 0, ore: 0 },
+  settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1, ore: 0 },
+  city:       { wood: 0, brick: 0, sheep: 0, wheat: 2, ore: 3 },
+  devCard:    { wood: 0, brick: 0, sheep: 1, wheat: 1, ore: 1 },
+};
+
+const PIECE_LIMITS = {
+  road: 15,
+  settlement: 5,
+  city: 4,
+};
+
+const DEV_CARD_DECK = [
+  ...Array(14).fill('knight'),
+  ...Array(5).fill('vp'),
+  ...Array(2).fill('road_building'),
+  ...Array(2).fill('year_of_plenty'),
+  ...Array(2).fill('monopoly'),
+];
+
+const DEV_CARD_META = {
+  knight:         { name: '騎士', icon: '⚔️', desc: '盗賊を移動させ、隣接する相手から資源を1枚奪う（3枚以上で最大騎士力＋2点）' },
+  vp:             { name: '勝利点', icon: '🏆', desc: '秘密の勝利点＋1点（10点到達時に公開）' },
+  road_building:  { name: '街道建設', icon: '🛤️', desc: '無料で街道を2本建設できる' },
+  year_of_plenty: { name: '収穫', icon: '🎁', desc: '銀行から好きな資源を2枚獲得する' },
+  monopoly:       { name: '独占', icon: '👑', desc: '指定した資源1種類を全プレイヤーからすべて奪う' },
+};
+
+const PLAYER_COLORS = [
+  { id: 'red',    name: '赤', hex: '#e63946', light: '#ffccd5' },
+  { id: 'blue',   name: '青', hex: '#2563eb', light: '#dbeafe' },
+  { id: 'orange', name: '橙', hex: '#ea580c', light: '#ffedd5' },
+  { id: 'green',  name: '緑', hex: '#16a34a', light: '#dcfce7' },
+];
+
+const WINNING_VP = 10;
+const BANK_INITIAL_COUNT = 19;
+
+module.exports = {
+  RESOURCES,
+  RESOURCE_META,
+  TERRAIN_DISTRIBUTION,
+  NUMBER_TOKENS,
+  DICE_PIPS,
+  HARBOR_TYPES,
+  BUILD_COSTS,
+  PIECE_LIMITS,
+  DEV_CARD_DECK,
+  DEV_CARD_META,
+  PLAYER_COLORS,
+  WINNING_VP,
+  BANK_INITIAL_COUNT,
+};
+
+  });
+  __define('board', function(require, module, exports) {
+// 19ヘクス・54頂点・72辺・9港のカタン盤面ジェネレーター
+const { TERRAIN_DISTRIBUTION, NUMBER_TOKENS, HARBOR_TYPES } = require('./constants');
+
+const HEX_SIZE = 58;
+const SQRT3 = Math.sqrt(3);
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function axialToPixel(q, r, size = HEX_SIZE) {
+  const x = size * SQRT3 * (q + r / 2);
+  const y = size * 1.5 * r;
+  return { x, y };
+}
+
+function hexKey(q, r) {
+  return `${q},${r}`;
+}
+
+function pointKey(x, y) {
+  return `${Math.round(x * 10)},${Math.round(y * 10)}`;
+}
+
+const AXIAL_DIRS = [
+  [1, 0], [1, -1], [0, -1],
+  [-1, 0], [-1, 1], [0, 1],
+];
+
+function generateBoard() {
+  // 1. 19枚のヘクス座標（半径2の六角形）
+  const coords = [];
+  for (let r = -2; r <= 2; r++) {
+    const q1 = Math.max(-2, -r - 2);
+    const q2 = Math.min(2, -r + 2);
+    for (let q = q1; q <= q2; q++) {
+      coords.push({ q, r });
+    }
+  }
+
+  // 2. 地形配置
+  const terrains = shuffle(TERRAIN_DISTRIBUTION);
+  const hexes = coords.map((c, idx) => {
+    const { x, y } = axialToPixel(c.q, c.r);
+    return {
+      id: idx,
+      q: c.q,
+      r: c.r,
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      terrain: terrains[idx],
+      number: null,
+      vertexIds: [],
+      edgeIds: [],
+    };
+  });
+
+  const coordToHex = new Map(hexes.map((h) => [hexKey(h.q, h.r), h]));
+
+  // 3. 数字チップ配置（6と8が隣接しないように配置）
+  const nonDesertHexes = hexes.filter((h) => h.terrain !== 'desert');
+  let validNumbers = false;
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const nums = shuffle(NUMBER_TOKENS);
+    nonDesertHexes.forEach((h, i) => {
+      h.number = nums[i];
+    });
+    let conflict = false;
+    for (const h of nonDesertHexes) {
+      if (h.number === 6 || h.number === 8) {
+        for (const [dq, dr] of AXIAL_DIRS) {
+          const nb = coordToHex.get(hexKey(h.q + dq, h.r + dr));
+          if (nb && (nb.number === 6 || nb.number === 8)) {
+            conflict = true;
+            break;
+          }
+        }
+      }
+      if (conflict) break;
+    }
+    if (!conflict) {
+      validNumbers = true;
+      break;
+    }
+  }
+  if (!validNumbers) {
+    // フォールバック（確率的にほぼ到達しない）
+    nonDesertHexes.forEach((h, i) => {
+      h.number = NUMBER_TOKENS[i];
+    });
+  }
+
+  // 4. 頂点(54)と辺(72)の生成
+  const vertexMap = new Map();
+  const vertices = [];
+  const edgeMap = new Map();
+  const edges = [];
+
+  for (const hex of hexes) {
+    const corners = [];
+    for (let i = 0; i < 6; i++) {
+      // pointy-top: angles 30, 90, 150, 210, 270, 330 deg
+      const angle = (Math.PI / 180) * (60 * i - 30);
+      const vx = hex.x + HEX_SIZE * Math.cos(angle);
+      const vy = hex.y + HEX_SIZE * Math.sin(angle);
+      const key = pointKey(vx, vy);
+      let v = vertexMap.get(key);
+      if (!v) {
+        v = {
+          id: vertices.length,
+          x: Math.round(vx * 100) / 100,
+          y: Math.round(vy * 100) / 100,
+          hexIds: [],
+          edgeIds: [],
+          adjVertices: [],
+          harbor: null,
+          owner: null,
+          building: null, // 'settlement' | 'city'
+        };
+        vertexMap.set(key, v);
+        vertices.push(v);
+      }
+      if (!v.hexIds.includes(hex.id)) v.hexIds.push(hex.id);
+      corners.push(v);
+    }
+    hex.vertexIds = corners.map((v) => v.id);
+
+    for (let i = 0; i < 6; i++) {
+      const v1 = corners[i];
+      const v2 = corners[(i + 1) % 6];
+      const a = Math.min(v1.id, v2.id);
+      const b = Math.max(v1.id, v2.id);
+      const eKey = `${a}-${b}`;
+      let e = edgeMap.get(eKey);
+      if (!e) {
+        e = {
+          id: edges.length,
+          v1: a,
+          v2: b,
+          x1: vertices[a].x,
+          y1: vertices[a].y,
+          x2: vertices[b].x,
+          y2: vertices[b].y,
+          hexIds: [],
+          owner: null,
+        };
+        edgeMap.set(eKey, e);
+        edges.push(e);
+
+        vertices[a].edgeIds.push(e.id);
+        vertices[b].edgeIds.push(e.id);
+        if (!vertices[a].adjVertices.includes(b)) vertices[a].adjVertices.push(b);
+        if (!vertices[b].adjVertices.includes(a)) vertices[b].adjVertices.push(a);
+      }
+      if (!e.hexIds.includes(hex.id)) e.hexIds.push(hex.id);
+      if (!hex.edgeIds.includes(e.id)) hex.edgeIds.push(e.id);
+    }
+  }
+
+  // 5. 9つの港（沿岸の辺30本を時計回りに並べ、均等間隔で9本に配置）
+  const coastalEdges = edges
+    .filter((e) => e.hexIds.length === 1)
+    .map((e) => {
+      const mx = (e.x1 + e.x2) / 2;
+      const my = (e.y1 + e.y2) / 2;
+      return { edge: e, angle: Math.atan2(my, mx), mx, my };
+    })
+    .sort((a, b) => a.angle - b.angle);
+
+  // 30本の沿岸辺から間隔を空けて9本を選択（頂点が被らないように）
+  const harborIndices = [0, 3, 7, 10, 13, 17, 20, 23, 27];
+  const harborTypes = shuffle(HARBOR_TYPES);
+  const harbors = [];
+
+  harborIndices.forEach((cIdx, hIdx) => {
+    const item = coastalEdges[cIdx % coastalEdges.length];
+    const e = item.edge;
+    const type = harborTypes[hIdx];
+    const ratio = type === 'any' ? 3 : 2;
+    // 外側（海側）にオフセットした港アイコン位置
+    const dist = Math.hypot(item.mx, item.my) || 1;
+    const ox = item.mx + (item.mx / dist) * 34;
+    const oy = item.my + (item.my / dist) * 34;
+
+    const harbor = {
+      id: hIdx,
+      type, // 'any' | 'wood' | 'brick' | 'sheep' | 'wheat' | 'ore'
+      ratio,
+      edgeId: e.id,
+      v1: e.v1,
+      v2: e.v2,
+      x: Math.round(ox * 100) / 100,
+      y: Math.round(oy * 100) / 100,
+    };
+    harbors.push(harbor);
+    vertices[e.v1].harbor = { type, ratio };
+    vertices[e.v2].harbor = { type, ratio };
+  });
+
+  const desertHex = hexes.find((h) => h.terrain === 'desert');
+
+  return {
+    hexSize: HEX_SIZE,
+    hexes,
+    vertices,
+    edges,
+    harbors,
+    robberHexId: desertHex ? desertHex.id : 0,
+  };
+}
+
+module.exports = { generateBoard, HEX_SIZE };
+
+  });
+  __define('engine', function(require, module, exports) {
+// カタン完全ルールエンジン ＋ 運カウンター（Luck Counter）
+const {
+  RESOURCES,
+  RESOURCE_META,
+  DICE_PIPS,
+  BUILD_COSTS,
+  PIECE_LIMITS,
+  DEV_CARD_DECK,
+  DEV_CARD_META,
+  PLAYER_COLORS,
+  WINNING_VP,
+  BANK_INITIAL_COUNT,
+} = require('./constants');
+const { generateBoard } = require('./board');
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function emptyHand() {
+  return { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+}
+
+function totalCards(hand) {
+  return RESOURCES.reduce((s, r) => s + (hand[r] || 0), 0);
+}
+
+function hasResources(hand, cost) {
+  return RESOURCES.every((r) => (hand[r] || 0) >= (cost[r] || 0));
+}
+
+function createPlayerLuck() {
+  return {
+    actualGainedByDice: 0,
+    expectedGainedByDice: 0,
+    luckScore: 0,         // actual - expected（プラス＝運が良い、マイナス＝運が悪い）
+    stolenFromCount: 0,   // 盗賊に狙われた回数
+    stolenFromCards: 0,   // 盗賊に奪われた枚数
+    stoleCards: 0,        // 盗賊で奪った枚数
+    burstLostCards: 0,    // 7のバーストで捨てた枚数
+    robberBlockedLoss: 0, // 盗賊に塞がれて取り損ねた枚数
+    monopolyLostCards: 0, // 独占で奪われた枚数
+    monopolyGainedCards: 0,
+  };
+}
+
+class CatanGame {
+  constructor(playerDefs) {
+    // playerDefs: [{ id, name, isBot }] (3〜4人)
+    this.board = generateBoard();
+    this.bank = {};
+    RESOURCES.forEach((r) => {
+      this.bank[r] = BANK_INITIAL_COUNT;
+    });
+    this.devDeck = shuffle(DEV_CARD_DECK);
+
+    const shuffledDefs = shuffle(playerDefs);
+    this.players = shuffledDefs.map((p, idx) => ({
+      id: p.id,
+      name: p.name,
+      isBot: !!p.isBot,
+      seatIndex: idx,
+      color: PLAYER_COLORS[idx],
+      resources: emptyHand(),
+      devCards: [],        // [{ id, type, boughtTurn, played }]
+      knightsPlayed: 0,
+      roadsLeft: PIECE_LIMITS.road,
+      settlementsLeft: PIECE_LIMITS.settlement,
+      citiesLeft: PIECE_LIMITS.city,
+      longestRoadLength: 0,
+      luck: createPlayerLuck(),
+    }));
+
+    this.devCardSeq = 1;
+    this.turnNumber = 1;
+    this.currentPlayerIndex = 0;
+
+    // フェーズ管理:
+    // 'order_roll' (先手決めサイコロ)
+    // 'setup_settlement' -> 'setup_road' (スネーク順)
+    // 'pre_roll' -> 'discard' / 'robber_move' / 'robber_steal' -> 'main'
+    // 'road_building' (街道建設カードで2本配置中)
+    // 'finished'
+    this.phase = 'order_roll';
+    this.orderRollCandidates = this.players.map((p) => p.id);
+    this.orderRolls = {}; // { [playerId]: { d1, d2, sum } }
+    this.orderRollRound = 1;
+
+    this.setupOrder = [
+      ...this.players.map((_, i) => i),
+      ...this.players.map((_, i) => i).reverse(),
+    ];
+    this.setupStep = 0;
+    this.lastSetupSettlementId = null;
+
+    this.devCardPlayedThisTurn = false;
+    this.freeRoadsToPlace = 0;
+    this.lastDice = null; // { d1, d2, sum, seq, rollerName, kind }
+    this.rollSeq = 0;
+
+    // 7バースト待ち: { [playerId]: discardCount }
+    this.pendingDiscards = {};
+    // 盗賊強奪候補プレイヤーID配列
+    this.stealTargets = [];
+    // 盗賊移動後の遷移先 ('main' または 'pre_roll')
+    this.postRobberPhase = 'main';
+
+    // 特別カード保持者（playerId または null）
+    this.longestRoadHolder = null;
+    this.longestRoadBest = 4; // 5本以上で獲得
+    this.largestArmyHolder = null;
+    this.largestArmyBest = 2; // 3枚以上で獲得
+
+    // プレイヤー間貿易オファー
+    this.activeTrade = null; // { id, fromId, fromName, targetId, targetName, give, want, responses }
+    this.tradeSeq = 1;
+
+    // 個人完結アクションの取り消しスタック（ランダム・交渉・他者干渉が入ったら即クリア）
+    this.undoStack = [];
+
+    // 全体運統計（サイコロ出目分布）
+    this.diceCounts = {};
+    for (let n = 2; n <= 12; n++) this.diceCounts[n] = 0;
+    this.totalRolls = 0;
+    this.rollHistory = [];
+
+    this.winnerId = null;
+    this.logs = [];
+    this.addLog(`🏝️ カタン開拓スタート！まずはサイコロを振って順番を決めます（${this.currentPlayer().name} の番）。`);
+  }
+
+  addLog(text) {
+    this.logs.push({
+      id: this.logs.length + 1,
+      ts: Date.now(),
+      text,
+    });
+    if (this.logs.length > 150) this.logs.shift();
+  }
+
+  currentPlayer() {
+    return this.players[this.currentPlayerIndex];
+  }
+
+  getPlayer(playerId) {
+    return this.players.find((p) => p.id === playerId) || null;
+  }
+
+  assertTurn(playerId) {
+    if (this.phase === 'finished') throw new Error('ゲームはすでに終了しています');
+    if (this.currentPlayer().id !== playerId) throw new Error('あなたの手番ではありません');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 取り消し（Undo）：個人完結アクション（街道/開拓地/都市建設・銀行/港貿易）のみ
+  // ---------------------------------------------------------------------------
+  _pushUndo(playerId, label) {
+    const snapshot = {
+      playerId,
+      label,
+      board: JSON.parse(JSON.stringify(this.board)),
+      bank: { ...this.bank },
+      players: JSON.parse(JSON.stringify(this.players)),
+      longestRoadHolder: this.longestRoadHolder,
+      longestRoadBest: this.longestRoadBest,
+    };
+    this.undoStack.push(snapshot);
+    if (this.undoStack.length > 20) this.undoStack.shift();
+  }
+
+  _clearUndo() {
+    this.undoStack = [];
+  }
+
+  undoLastAction(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ取り消しできます');
+    if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（交渉やカード購入後は取り消せません）');
+
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (top.playerId !== playerId) throw new Error('取り消せる操作がありません');
+
+    this.undoStack.pop();
+    this.board = top.board;
+    this.bank = top.bank;
+    this.players = top.players;
+    this.longestRoadHolder = top.longestRoadHolder;
+    this.longestRoadBest = top.longestRoadBest;
+    this.addLog(`↩️ ${this.currentPlayer().name} が「${top.label}」を取り消しました。`);
+  }
+
+  giveFromBank(player, resource, amount) {
+    const actual = Math.min(this.bank[resource], amount);
+    if (actual > 0) {
+      this.bank[resource] -= actual;
+      player.resources[resource] += actual;
+    }
+    return actual;
+  }
+
+  payToBank(player, cost) {
+    if (!hasResources(player.resources, cost)) {
+      throw new Error('資源が足りません');
+    }
+    for (const r of RESOURCES) {
+      const c = cost[r] || 0;
+      if (c > 0) {
+        player.resources[r] -= c;
+        this.bank[r] += c;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 建設可能位置チェック
+  // ---------------------------------------------------------------------------
+  isDistanceRuleOk(vertexId) {
+    const v = this.board.vertices[vertexId];
+    if (!v || v.owner !== null) return false;
+    return v.adjVertices.every((adjId) => this.board.vertices[adjId].owner === null);
+  }
+
+  getValidSetupSettlements() {
+    return this.board.vertices
+      .filter((v) => this.isDistanceRuleOk(v.id))
+      .map((v) => v.id);
+  }
+
+  getValidSetupRoads(vertexId) {
+    const v = this.board.vertices[vertexId];
+    if (!v) return [];
+    return v.edgeIds.filter((eid) => this.board.edges[eid].owner === null);
+  }
+
+  getValidSettlements(playerId) {
+    const p = this.getPlayer(playerId);
+    if (!p || p.settlementsLeft <= 0) return [];
+    return this.board.vertices
+      .filter((v) => {
+        if (!this.isDistanceRuleOk(v.id)) return false;
+        // 自分の街道に隣接している必要がある
+        return v.edgeIds.some((eid) => this.board.edges[eid].owner === playerId);
+      })
+      .map((v) => v.id);
+  }
+
+  getValidCities(playerId) {
+    const p = this.getPlayer(playerId);
+    if (!p || p.citiesLeft <= 0) return [];
+    return this.board.vertices
+      .filter((v) => v.owner === playerId && v.building === 'settlement')
+      .map((v) => v.id);
+  }
+
+  getValidRoads(playerId) {
+    const p = this.getPlayer(playerId);
+    if (!p || p.roadsLeft <= 0) return [];
+    return this.board.edges
+      .filter((e) => {
+        if (e.owner !== null) return false;
+        for (const vid of [e.v1, e.v2]) {
+          const v = this.board.vertices[vid];
+          if (v.owner === playerId) return true;
+          // 相手の建物がある頂点を通過して街道を伸ばすことはできない
+          if (v.owner === null) {
+            if (v.edgeIds.some((oeid) => this.board.edges[oeid].owner === playerId)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      })
+      .map((e) => e.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 先手決めサイコロ（公式ルール：最も大きい出目の人から時計回り）
+  // ---------------------------------------------------------------------------
+  rollForOrder(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'order_roll') throw new Error('今は順番決めフェーズではありません');
+
+    const p = this.currentPlayer();
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    const sum = d1 + d2;
+    this.rollSeq += 1;
+    this.lastDice = { d1, d2, sum, seq: this.rollSeq, rollerName: p.name, kind: 'order' };
+    this.orderRolls[p.id] = { d1, d2, sum };
+    this.addLog(`🎲【順番決め】${p.name}：${d1} ＋ ${d2} ＝ 【${sum}】`);
+
+    // 次の未ロール候補を探す
+    const nextCandidateId = this.orderRollCandidates.find((cid) => !this.orderRolls[cid]);
+    if (nextCandidateId) {
+      this.currentPlayerIndex = this.players.findIndex((pl) => pl.id === nextCandidateId);
+      return this.lastDice;
+    }
+
+    // 候補全員が振り終わった ➔ 最高出目を判定
+    let maxSum = -1;
+    for (const cid of this.orderRollCandidates) {
+      if (this.orderRolls[cid].sum > maxSum) maxSum = this.orderRolls[cid].sum;
+    }
+    const winners = this.orderRollCandidates.filter((cid) => this.orderRolls[cid].sum === maxSum);
+
+    if (winners.length > 1) {
+      // 同点決戦（再ロール）
+      const names = winners.map((id) => this.getPlayer(id).name).join('・');
+      this.orderRollRound += 1;
+      this.orderRollCandidates = winners;
+      this.orderRolls = {};
+      this.currentPlayerIndex = this.players.findIndex((pl) => pl.id === winners[0]);
+      this.addLog(`⚡ 最高出目【${maxSum}】で同点！${names} で決戦ロールを行います！`);
+      return this.lastDice;
+    }
+
+    // 先手決定！その人を先頭に席順を回転（時計回り）
+    const firstId = winners[0];
+    const startIdx = this.players.findIndex((pl) => pl.id === firstId);
+    this.players = [
+      ...this.players.slice(startIdx),
+      ...this.players.slice(0, startIdx),
+    ];
+    this.players.forEach((pl, i) => { pl.seatIndex = i; });
+    this.setupOrder = [
+      ...this.players.map((_, i) => i),
+      ...this.players.map((_, i) => i).reverse(),
+    ];
+    this.setupStep = 0;
+    this.currentPlayerIndex = 0;
+    this.phase = 'setup_settlement';
+    const orderStr = this.players.map((pl, i) => `${i + 1}.${pl.name}`).join(' → ');
+    this.addLog(`👑 先手決定！順番：${orderStr}。${this.players[0].name} から初期開拓地を配置します！`);
+    return this.lastDice;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 初期配置（スネーク順）
+  // ---------------------------------------------------------------------------
+  placeSetupSettlement(playerId, vertexId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'setup_settlement') throw new Error('今は初期開拓地の配置フェーズではありません');
+    if (!this.isDistanceRuleOk(vertexId)) throw new Error('ここには開拓地を建てられません（距離ルール）');
+
+    const p = this.currentPlayer();
+    const v = this.board.vertices[vertexId];
+    v.owner = p.id;
+    v.building = 'settlement';
+    p.settlementsLeft -= 1;
+    this.lastSetupSettlementId = vertexId;
+
+    // 2周目の初期開拓地は隣接ヘクスから初期資源を1枚ずつ獲得
+    const isSecondRound = this.setupStep >= this.players.length;
+    if (isSecondRound) {
+      const gained = [];
+      for (const hid of v.hexIds) {
+        const hex = this.board.hexes[hid];
+        if (hex.terrain !== 'desert') {
+          if (this.giveFromBank(p, hex.terrain, 1) > 0) {
+            gained.push(RESOURCE_META[hex.terrain].icon + RESOURCE_META[hex.terrain].name);
+          }
+        }
+      }
+      this.addLog(`🏠 ${p.name} が2つ目の開拓地を配置（初期資源: ${gained.join('・') || 'なし'}）`);
+    } else {
+      this.addLog(`🏠 ${p.name} が1つ目の開拓地を配置`);
+    }
+
+    this.phase = 'setup_road';
+  }
+
+  placeSetupRoad(playerId, edgeId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'setup_road') throw new Error('今は初期街道の配置フェーズではありません');
+    const valid = this.getValidSetupRoads(this.lastSetupSettlementId);
+    if (!valid.includes(edgeId)) throw new Error('直前に建てた開拓地に隣接する辺を選んでください');
+
+    const p = this.currentPlayer();
+    this.board.edges[edgeId].owner = p.id;
+    p.roadsLeft -= 1;
+    this.addLog(`🛤️ ${p.name} が初期街道を配置`);
+
+    this.setupStep += 1;
+    if (this.setupStep < this.setupOrder.length) {
+      this.currentPlayerIndex = this.setupOrder[this.setupStep];
+      this.phase = 'setup_settlement';
+    } else {
+      // 初期配置完了 ➔ 先手プレイヤーのターン開始
+      this.currentPlayerIndex = 0;
+      this.phase = 'pre_roll';
+      this.turnNumber = 1;
+      this.devCardPlayedThisTurn = false;
+      this.addLog(`🎲 初期配置完了！第1ターン：${this.currentPlayer().name} の番です。`);
+    }
+    this.updateLongestRoad();
+  }
+
+  // ---------------------------------------------------------------------------
+  // サイコロ＆資源生産＆運カウンター計算
+  // ---------------------------------------------------------------------------
+  rollDice(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
+
+    const d1 = 1 + Math.floor(Math.random() * 6);
+    const d2 = 1 + Math.floor(Math.random() * 6);
+    const sum = d1 + d2;
+    this.rollSeq += 1;
+    const p = this.currentPlayer();
+    this.lastDice = { d1, d2, sum, seq: this.rollSeq, rollerName: p.name, kind: 'turn' };
+    this.totalRolls += 1;
+    this.diceCounts[sum] += 1;
+
+    this.rollHistory.push({ turn: this.turnNumber, roller: p.name, d1, d2, sum });
+    if (this.rollHistory.length > 50) this.rollHistory.shift();
+
+    this.addLog(`🎲 ${p.name} がサイコロを振った：${d1} ＋ ${d2} ＝ 【${sum}】`);
+
+    // 毎ロール、各プレイヤーの理論期待獲得数（非ブロックヘクス）を加算
+    const expectedThisRoll = new Map();
+    for (const pl of this.players) {
+      let exp = 0;
+      for (const v of this.board.vertices) {
+        if (v.owner !== pl.id) continue;
+        const mult = v.building === 'city' ? 2 : 1;
+        for (const hid of v.hexIds) {
+          const hex = this.board.hexes[hid];
+          if (hex.terrain === 'desert' || !hex.number) continue;
+          if (hid === this.board.robberHexId) continue;
+          exp += mult * (DICE_PIPS[hex.number] / 36);
+        }
+      }
+      expectedThisRoll.set(pl.id, exp);
+      pl.luck.expectedGainedByDice += exp;
+    }
+
+    if (sum === 7) {
+      // 期待値分だけ運スコアを更新（7は生産0）
+      for (const pl of this.players) {
+        pl.luck.luckScore = Math.round((pl.luck.actualGainedByDice - pl.luck.expectedGainedByDice) * 10) / 10;
+      }
+
+      // 8枚以上のプレイヤーをバースト対象にする
+      this.pendingDiscards = {};
+      for (const pl of this.players) {
+        const cnt = totalCards(pl.resources);
+        if (cnt >= 8) {
+          this.pendingDiscards[pl.id] = Math.floor(cnt / 2);
+        }
+      }
+      this.postRobberPhase = 'main';
+      if (Object.keys(this.pendingDiscards).length > 0) {
+        const names = Object.keys(this.pendingDiscards)
+          .map((id) => `${this.getPlayer(id).name}(${this.pendingDiscards[id]}枚)`)
+          .join('、');
+        this.addLog(`💥 7が出た！バースト発生：${names} は手札を半分捨ててください。`);
+        this.phase = 'discard';
+      } else {
+        this.addLog(`🏴‍☠️ 7が出た！${p.name} は盗賊を移動させてください。`);
+        this.phase = 'robber_move';
+      }
+      return this.lastDice;
+    }
+
+    // 2〜6, 8〜12: 資源生産
+    // まず各資源の総必要量を計算（銀行不足時は公式ルールに従い配布可能分のみ）
+    const demands = {};
+    RESOURCES.forEach((r) => { demands[r] = {}; });
+
+    for (const hex of this.board.hexes) {
+      if (hex.number !== sum || hex.terrain === 'desert') continue;
+      const isBlocked = hex.id === this.board.robberHexId;
+      for (const vid of hex.vertexIds) {
+        const v = this.board.vertices[vid];
+        if (!v.owner) continue;
+        const mult = v.building === 'city' ? 2 : 1;
+        if (isBlocked) {
+          // 盗賊による機会損失を記録！
+          const victim = this.getPlayer(v.owner);
+          victim.luck.robberBlockedLoss += mult;
+          continue;
+        }
+        demands[hex.terrain][v.owner] = (demands[hex.terrain][v.owner] || 0) + mult;
+      }
+    }
+
+    const gainSummary = [];
+    for (const r of RESOURCES) {
+      const entries = Object.entries(demands[r]);
+      if (entries.length === 0) continue;
+      const totalNeed = entries.reduce((s, [, amt]) => s + amt, 0);
+      if (totalNeed <= this.bank[r] || entries.length === 1) {
+        for (const [pid, amt] of entries) {
+          const pl = this.getPlayer(pid);
+          const got = this.giveFromBank(pl, r, amt);
+          if (got > 0) {
+            pl.luck.actualGainedByDice += got;
+            gainSummary.push(`${pl.name}:${RESOURCE_META[r].icon}×${got}`);
+          }
+        }
+      } else {
+        // 複数人同時要求で銀行在庫が足りない場合（公式ルール：その資源は誰ももらえない）
+        this.addLog(`⚠️ 銀行の${RESOURCE_META[r].name}が不足しているため、今回は配布されませんでした。`);
+      }
+    }
+
+    for (const pl of this.players) {
+      pl.luck.luckScore = Math.round((pl.luck.actualGainedByDice - pl.luck.expectedGainedByDice) * 10) / 10;
+    }
+
+    if (gainSummary.length > 0) {
+      this.addLog(`📦 資源生産：${gainSummary.join(' / ')}`);
+    } else {
+      this.addLog(`💨 今回は誰も資源を獲得できませんでした。`);
+    }
+
+    this.phase = 'main';
+    return this.lastDice;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7バースト破棄・盗賊移動・強奪
+  // ---------------------------------------------------------------------------
+  discardResources(playerId, discards) {
+    if (this.phase !== 'discard') throw new Error('今はバースト破棄フェーズではありません');
+    const need = this.pendingDiscards[playerId];
+    if (!need) throw new Error('あなたは破棄する必要がありません');
+
+    const p = this.getPlayer(playerId);
+    let sum = 0;
+    for (const r of RESOURCES) {
+      const c = Math.max(0, Math.floor(discards[r] || 0));
+      if (c > p.resources[r]) throw new Error(`${RESOURCE_META[r].name}の枚数が手札を超えています`);
+      sum += c;
+    }
+    if (sum !== need) throw new Error(`合計 ${need} 枚ちょうど選んで捨ててください（現在 ${sum} 枚）`);
+
+    for (const r of RESOURCES) {
+      const c = Math.max(0, Math.floor(discards[r] || 0));
+      if (c > 0) {
+        p.resources[r] -= c;
+        this.bank[r] += c;
+      }
+    }
+    p.luck.burstLostCards += need;
+    delete this.pendingDiscards[playerId];
+    this.addLog(`🗑️ ${p.name} がバーストで ${need} 枚破棄しました。`);
+
+    if (Object.keys(this.pendingDiscards).length === 0) {
+      this.phase = 'robber_move';
+      this.addLog(`🏴‍☠️ ${this.currentPlayer().name} は盗賊を移動させてください。`);
+    }
+  }
+
+  moveRobber(playerId, hexId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'robber_move') throw new Error('今は盗賊の移動フェーズではありません');
+    if (hexId < 0 || hexId >= this.board.hexes.length) throw new Error('無効なヘクスです');
+    if (hexId === this.board.robberHexId) throw new Error('現在と同じ場所には置けません。別のヘクスを選んでください');
+
+    this.board.robberHexId = hexId;
+    const hex = this.board.hexes[hexId];
+    const p = this.currentPlayer();
+    const label = hex.terrain === 'desert' ? '砂漠' : `${RESOURCE_META[hex.terrain].name}(${hex.number})`;
+    this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
+
+    // 隣接する他プレイヤー（手札1枚以上）を抽出
+    const adjOwners = new Set();
+    for (const vid of hex.vertexIds) {
+      const v = this.board.vertices[vid];
+      if (v.owner && v.owner !== p.id) {
+        const op = this.getPlayer(v.owner);
+        if (totalCards(op.resources) > 0) {
+          adjOwners.add(v.owner);
+        }
+      }
+    }
+
+    const targets = [...adjOwners];
+    if (targets.length === 0) {
+      this.phase = this.postRobberPhase;
+    } else if (targets.length === 1 && p.isBot) {
+      // Bot の場合のみ対象1人なら即強奪（人間はカード選択エフェクトで選ぶ）
+      this._executeSteal(p, this.getPlayer(targets[0]));
+      this.phase = this.postRobberPhase;
+    } else {
+      this.stealTargets = targets;
+      this.phase = 'robber_steal';
+      this.addLog(`👉 ${p.name} は奪う相手・カードを選んでください。`);
+    }
+  }
+
+  stealFrom(playerId, targetId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'robber_steal') throw new Error('今は強奪フェーズではありません');
+    if (!this.stealTargets.includes(targetId)) throw new Error('その相手からは奪えません');
+
+    const thief = this.currentPlayer();
+    const victim = this.getPlayer(targetId);
+    const stolenResource = this._executeSteal(thief, victim);
+    this.stealTargets = [];
+    this.phase = this.postRobberPhase;
+    return stolenResource;
+  }
+
+  _executeSteal(thief, victim) {
+    const pool = [];
+    for (const r of RESOURCES) {
+      for (let i = 0; i < victim.resources[r]; i++) pool.push(r);
+    }
+    if (pool.length === 0) return null;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    victim.resources[picked] -= 1;
+    thief.resources[picked] += 1;
+
+    victim.luck.stolenFromCount += 1;
+    victim.luck.stolenFromCards += 1;
+    thief.luck.stoleCards += 1;
+    this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
+    return picked;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 建設（街道・開拓地・都市）
+  // ---------------------------------------------------------------------------
+  buildRoad(playerId, edgeId, isFree = false) {
+    this.assertTurn(playerId);
+    if (isFree) {
+      if (this.phase !== 'road_building') throw new Error('街道建設カードの効果中ではありません');
+    } else {
+      if (this.phase !== 'main') throw new Error('メインフェーズでのみ建設できます');
+    }
+
+    const p = this.currentPlayer();
+    if (p.roadsLeft <= 0) throw new Error('街道コマが残っていません（上限15本）');
+    const valid = this.getValidRoads(p.id);
+    if (!valid.includes(edgeId)) throw new Error('そこには街道を建設できません');
+
+    if (!isFree) {
+      if (!hasResources(p.resources, BUILD_COSTS.road)) throw new Error('資源が足りません');
+      this._pushUndo(p.id, '街道建設');
+      this.payToBank(p, BUILD_COSTS.road);
+    } else {
+      this._clearUndo();
+    }
+    this.board.edges[edgeId].owner = p.id;
+    p.roadsLeft -= 1;
+    this.addLog(`🛤️ ${p.name} が街道を建設しました。`);
+
+    this.updateLongestRoad();
+
+    if (isFree) {
+      this.freeRoadsToPlace -= 1;
+      if (this.freeRoadsToPlace <= 0 || this.getValidRoads(p.id).length === 0) {
+        this.freeRoadsToPlace = 0;
+        this.phase = this.postRobberPhase; // 街道建設前に戻る（通常は main or pre_roll）
+      }
+    }
+    this.checkVictory();
+  }
+
+  buildSettlement(playerId, vertexId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ建設できます');
+
+    const p = this.currentPlayer();
+    if (p.settlementsLeft <= 0) throw new Error('開拓地コマが残っていません（上限5個）');
+    const valid = this.getValidSettlements(p.id);
+    if (!valid.includes(vertexId)) throw new Error('そこには開拓地を建設できません');
+    if (!hasResources(p.resources, BUILD_COSTS.settlement)) throw new Error('資源が足りません');
+
+    this._pushUndo(p.id, '開拓地建設');
+    this.payToBank(p, BUILD_COSTS.settlement);
+    const v = this.board.vertices[vertexId];
+    v.owner = p.id;
+    v.building = 'settlement';
+    p.settlementsLeft -= 1;
+    this.addLog(`🏠 ${p.name} が開拓地を建設しました！`);
+
+    // 相手の街道を分断した可能性があるため最長交易路を再計算
+    this.updateLongestRoad();
+    this.checkVictory();
+  }
+
+  buildCity(playerId, vertexId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ建設できます');
+
+    const p = this.currentPlayer();
+    if (p.citiesLeft <= 0) throw new Error('都市コマが残っていません（上限4個）');
+    const valid = this.getValidCities(p.id);
+    if (!valid.includes(vertexId)) throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
+    if (!hasResources(p.resources, BUILD_COSTS.city)) throw new Error('資源が足りません');
+
+    this._pushUndo(p.id, '都市化');
+    this.payToBank(p, BUILD_COSTS.city);
+    const v = this.board.vertices[vertexId];
+    v.building = 'city';
+    p.citiesLeft -= 1;
+    p.settlementsLeft += 1; // 開拓地コマが手元に戻る
+    this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
+
+    this.checkVictory();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 発展カード（購入＆使用）
+  // ---------------------------------------------------------------------------
+  buyDevCard(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ購入できます');
+    if (this.devDeck.length === 0) throw new Error('発展カードの山札が空です');
+
+    const p = this.currentPlayer();
+    this.payToBank(p, BUILD_COSTS.devCard);
+    this._clearUndo(); // 山札を引いた後は取り消し不可
+    const type = this.devDeck.pop();
+    p.devCards.push({
+      id: this.devCardSeq++,
+      type,
+      boughtTurn: this.turnNumber,
+      played: false,
+    });
+    this.addLog(`🃏 ${p.name} が発展カードを1枚購入しました（残り山札: ${this.devDeck.length}枚）。`);
+    this.checkVictory();
+  }
+
+  playDevCard(playerId, cardId, payload = {}) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'pre_roll' && this.phase !== 'main') {
+      throw new Error('今は発展カードを使えません');
+    }
+    if (this.devCardPlayedThisTurn) {
+      throw new Error('発展カードは1ターンに1枚しか使えません');
+    }
+
+    const p = this.currentPlayer();
+    const card = p.devCards.find((c) => c.id === cardId && !c.played);
+    if (!card) throw new Error('その発展カードは使用できません');
+    if (card.type === 'vp') throw new Error('勝利点カードは自動で勝利点に加算されます');
+    if (card.boughtTurn === this.turnNumber) {
+      throw new Error('購入した同じターンには使用できません（次のターンから使えます）');
+    }
+
+    card.played = true;
+    this.devCardPlayedThisTurn = true;
+    this._clearUndo(); // 発展カード使用後は取り消し不可
+    const prevPhase = this.phase;
+
+    if (card.type === 'knight') {
+      p.knightsPlayed += 1;
+      this.addLog(`⚔️ ${p.name} が【騎士】を使用！（累計 ${p.knightsPlayed} 枚）`);
+      this.updateLargestArmy();
+      this.postRobberPhase = prevPhase;
+      this.phase = 'robber_move';
+      this.checkVictory();
+      return;
+    }
+
+    if (card.type === 'road_building') {
+      const avail = Math.min(2, p.roadsLeft);
+      if (avail <= 0 || this.getValidRoads(p.id).length === 0) {
+        this.addLog(`🛤️ ${p.name} が【街道建設】を使用しましたが、建設可能な場所がありません。`);
+        return;
+      }
+      this.freeRoadsToPlace = avail;
+      this.postRobberPhase = prevPhase;
+      this.phase = 'road_building';
+      this.addLog(`🛤️ ${p.name} が【街道建設】を使用！無料で街道を ${avail} 本建設できます。`);
+      return;
+    }
+
+    if (card.type === 'year_of_plenty') {
+      const { r1, r2 } = payload;
+      if (!RESOURCES.includes(r1) || !RESOURCES.includes(r2)) {
+        card.played = false;
+        this.devCardPlayedThisTurn = false;
+        throw new Error('獲得する資源を2つ選んでください');
+      }
+      this.giveFromBank(p, r1, 1);
+      this.giveFromBank(p, r2, 1);
+      this.addLog(`🎁 ${p.name} が【収穫】を使用！${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name}を獲得。`);
+      return;
+    }
+
+    if (card.type === 'monopoly') {
+      const { resource } = payload;
+      if (!RESOURCES.includes(resource)) {
+        card.played = false;
+        this.devCardPlayedThisTurn = false;
+        throw new Error('独占する資源を1つ選んでください');
+      }
+      let totalTaken = 0;
+      for (const op of this.players) {
+        if (op.id === p.id) continue;
+        const cnt = op.resources[resource];
+        if (cnt > 0) {
+          op.resources[resource] = 0;
+          p.resources[resource] += cnt;
+          op.luck.monopolyLostCards += cnt;
+          p.luck.monopolyGainedCards += cnt;
+          totalTaken += cnt;
+        }
+      }
+      this.addLog(`👑 ${p.name} が【独占】を発動！全員から${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name}を計 ${totalTaken} 枚回収！`);
+      return;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 貿易（銀行/港・プレイヤー間交渉）
+  // ---------------------------------------------------------------------------
+  getTradeRatios(playerId) {
+    const ratios = {};
+    RESOURCES.forEach((r) => { ratios[r] = 4; });
+    for (const v of this.board.vertices) {
+      if (v.owner !== playerId || !v.harbor) continue;
+      if (v.harbor.type === 'any') {
+        for (const r of RESOURCES) {
+          ratios[r] = Math.min(ratios[r], 3);
+        }
+      } else {
+        ratios[v.harbor.type] = Math.min(ratios[v.harbor.type], 2);
+      }
+    }
+    return ratios;
+  }
+
+  bankTrade(playerId, giveResource, wantResource) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ貿易できます');
+    if (!RESOURCES.includes(giveResource) || !RESOURCES.includes(wantResource)) {
+      throw new Error('資源の指定が無効です');
+    }
+    if (giveResource === wantResource) throw new Error('異なる資源を選んでください');
+
+    const p = this.currentPlayer();
+    const ratio = this.getTradeRatios(p.id)[giveResource];
+    if (p.resources[giveResource] < ratio) {
+      throw new Error(`${RESOURCE_META[giveResource].name}が ${ratio} 枚必要です`);
+    }
+    if (this.bank[wantResource] < 1) {
+      throw new Error(`銀行に${RESOURCE_META[wantResource].name}が残っていません`);
+    }
+
+    this._pushUndo(p.id, `銀行/港貿易(${ratio}:1)`);
+    p.resources[giveResource] -= ratio;
+    this.bank[giveResource] += ratio;
+    this.bank[wantResource] -= 1;
+    p.resources[wantResource] += 1;
+    this.addLog(`⚓ ${p.name} が銀行/港貿易（${ratio}:1）：${RESOURCE_META[giveResource].icon}×${ratio} ➔ ${RESOURCE_META[wantResource].icon}×1`);
+  }
+
+  proposeTrade(playerId, give, want, targetId = null) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ交渉できます');
+    this._clearUndo(); // 交渉を始めたら直前までの操作は取り消し不可
+    const p = this.currentPlayer();
+
+    const cleanGive = emptyHand();
+    const cleanWant = emptyHand();
+    for (const r of RESOURCES) {
+      cleanGive[r] = Math.max(0, Math.floor(give[r] || 0));
+      cleanWant[r] = Math.max(0, Math.floor(want[r] || 0));
+      if (cleanGive[r] > p.resources[r]) throw new Error('手札にない資源は提示できません');
+    }
+    if (totalCards(cleanGive) === 0 || totalCards(cleanWant) === 0) {
+      throw new Error('あげる資源とほしい資源をそれぞれ1枚以上指定してください');
+    }
+
+    let targetName = null;
+    const responses = {};
+    if (targetId) {
+      const target = this.getPlayer(targetId);
+      if (!target || target.id === p.id) throw new Error('指定した相手が無効です');
+      targetName = target.name;
+      responses[target.id] = 'pending';
+    } else {
+      for (const op of this.players) {
+        if (op.id !== p.id) responses[op.id] = 'pending';
+      }
+    }
+
+    this.activeTrade = {
+      id: this.tradeSeq++,
+      fromId: p.id,
+      fromName: p.name,
+      targetId: targetId || null,
+      targetName,
+      give: cleanGive,
+      want: cleanWant,
+      responses,
+    };
+
+    const gStr = RESOURCES.filter((r) => cleanGive[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanGive[r]}`).join(' ');
+    const wStr = RESOURCES.filter((r) => cleanWant[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanWant[r]}`).join(' ');
+    const toLabel = targetName ? `（${targetName} 宛）` : '（全員宛）';
+    this.addLog(`🤝 ${p.name} が交換を提案${toLabel}：【出す】${gStr} ⇄ 【希望】${wStr}`);
+  }
+
+  respondTrade(playerId, accept) {
+    if (!this.activeTrade) throw new Error('現在進行中の交渉はありません');
+    if (playerId === this.activeTrade.fromId) throw new Error('提案者本人は応答できません');
+    if (this.activeTrade.targetId && this.activeTrade.targetId !== playerId) {
+      throw new Error('この提案は別のプレイヤー宛です');
+    }
+    const p = this.getPlayer(playerId);
+    if (!p) throw new Error('プレイヤーが見つかりません');
+
+    if (accept) {
+      if (!hasResources(p.resources, this.activeTrade.want)) {
+        throw new Error('相手の希望する資源が足りません');
+      }
+      this.activeTrade.responses[playerId] = 'accepted';
+    } else {
+      this.activeTrade.responses[playerId] = 'declined';
+    }
+  }
+
+  confirmTrade(playerId, targetId) {
+    this.assertTurn(playerId);
+    if (!this.activeTrade || this.activeTrade.fromId !== playerId) {
+      throw new Error('確定できる交渉がありません');
+    }
+    if (this.activeTrade.responses[targetId] !== 'accepted') {
+      throw new Error('そのプレイヤーはまだ承諾していません');
+    }
+    const proposer = this.currentPlayer();
+    const partner = this.getPlayer(targetId);
+    if (!hasResources(proposer.resources, this.activeTrade.give) || !hasResources(partner.resources, this.activeTrade.want)) {
+      throw new Error('資源が不足しているため交換できません');
+    }
+
+    for (const r of RESOURCES) {
+      proposer.resources[r] -= this.activeTrade.give[r];
+      partner.resources[r] += this.activeTrade.give[r];
+      partner.resources[r] -= this.activeTrade.want[r];
+      proposer.resources[r] += this.activeTrade.want[r];
+    }
+    this.addLog(`✅ 交換成立！ ${proposer.name} ⇄ ${partner.name}`);
+    this.activeTrade = null;
+  }
+
+  cancelTrade(playerId) {
+    if (!this.activeTrade || this.activeTrade.fromId !== playerId) return;
+    this.activeTrade = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ターン終了
+  // ---------------------------------------------------------------------------
+  endTurn(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
+    this.activeTrade = null;
+    this._clearUndo();
+    this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
+    if (this.currentPlayerIndex === 0) this.turnNumber += 1;
+    this.phase = 'pre_roll';
+    this.devCardPlayedThisTurn = false;
+    this.addLog(`➡️ ${this.currentPlayer().name} のターンです。`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 最長交易路（厳密DFS）＆ 最大騎士力 ＆ 勝利判定
+  // ---------------------------------------------------------------------------
+  computeLongestRoad(playerId) {
+    const ownedEdges = this.board.edges.filter((e) => e.owner === playerId);
+    if (ownedEdges.length === 0) return 0;
+
+    // 頂点ごとの隣接エッジ（自分が所有する街道のみ）
+    const adj = new Map();
+    for (const e of ownedEdges) {
+      if (!adj.has(e.v1)) adj.set(e.v1, []);
+      if (!adj.has(e.v2)) adj.set(e.v2, []);
+      adj.get(e.v1).push(e);
+      adj.get(e.v2).push(e);
+    }
+
+    let best = 0;
+    const used = new Set();
+
+    const dfs = (vid, length) => {
+      if (length > best) best = length;
+      const list = adj.get(vid) || [];
+      for (const e of list) {
+        if (used.has(e.id)) continue;
+        const nextV = e.v1 === vid ? e.v2 : e.v1;
+        used.add(e.id);
+        const vOwner = this.board.vertices[nextV].owner;
+        if (vOwner !== null && vOwner !== playerId) {
+          // 相手の開拓地・都市で街道が分断される（この辺まではカウント可、先へは進めない）
+          if (length + 1 > best) best = length + 1;
+        } else {
+          dfs(nextV, length + 1);
+        }
+        used.delete(e.id);
+      }
+    };
+
+    for (const vid of adj.keys()) {
+      // 相手の建物がある頂点からも「端点として」スタートできる
+      dfs(vid, 0);
+    }
+    return best;
+  }
+
+  updateLongestRoad() {
+    for (const p of this.players) {
+      p.longestRoadLength = this.computeLongestRoad(p.id);
+    }
+
+    // 現在の保持者が5未満になった、または誰かに上回られた場合の公式ルール処理
+    let maxLen = 0;
+    for (const p of this.players) {
+      if (p.longestRoadLength > maxLen) maxLen = p.longestRoadLength;
+    }
+
+    if (maxLen < 5) {
+      this.longestRoadHolder = null;
+      this.longestRoadBest = 4;
+      return;
+    }
+
+    const currentHolderObj = this.longestRoadHolder ? this.getPlayer(this.longestRoadHolder) : null;
+    if (currentHolderObj && currentHolderObj.longestRoadLength >= 5 && currentHolderObj.longestRoadLength >= maxLen) {
+      this.longestRoadBest = currentHolderObj.longestRoadLength;
+      return;
+    }
+
+    const topPlayers = this.players.filter((p) => p.longestRoadLength === maxLen);
+    if (topPlayers.length === 1) {
+      const winner = topPlayers[0];
+      if (this.longestRoadHolder !== winner.id) {
+        this.longestRoadHolder = winner.id;
+        this.addLog(`🛣️ ${winner.name} が【最長交易路】を獲得！（${maxLen}本 / +2 VP）`);
+      }
+      this.longestRoadBest = maxLen;
+    } else {
+      // 分断による同率1位の場合は保持者なし
+      this.longestRoadHolder = null;
+      this.longestRoadBest = 4;
+    }
+  }
+
+  updateLargestArmy() {
+    const p = this.currentPlayer();
+    if (p.knightsPlayed >= 3 && p.knightsPlayed > this.largestArmyBest) {
+      if (this.largestArmyHolder !== p.id) {
+        this.largestArmyHolder = p.id;
+        this.addLog(`⚔️ ${p.name} が【最大騎士力】を獲得！（騎士 ${p.knightsPlayed} 枚 / +2 VP）`);
+      }
+      this.largestArmyBest = p.knightsPlayed;
+    }
+  }
+
+  getVPBreakdown(playerId, includeHiddenVP = false) {
+    let settlements = 0;
+    let cities = 0;
+    for (const v of this.board.vertices) {
+      if (v.owner === playerId) {
+        if (v.building === 'city') cities += 1;
+        else if (v.building === 'settlement') settlements += 1;
+      }
+    }
+    const longestRoad = this.longestRoadHolder === playerId ? 2 : 0;
+    const largestArmy = this.largestArmyHolder === playerId ? 2 : 0;
+    const p = this.getPlayer(playerId);
+    const vpCards = includeHiddenVP && p ? p.devCards.filter((c) => c.type === 'vp').length : 0;
+    return {
+      settlements,      // 個数（×1点）
+      cities,           // 個数（×2点）
+      longestRoad,      // 0 or 2
+      largestArmy,      // 0 or 2
+      vpCards,          // 0+
+      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards,
+    };
+  }
+
+  calcVP(playerId, includeHiddenVP = false) {
+    return this.getVPBreakdown(playerId, includeHiddenVP).total;
+  }
+
+  checkVictory() {
+    const p = this.currentPlayer();
+    const totalVP = this.calcVP(p.id, true);
+    if (totalVP >= WINNING_VP) {
+      this.phase = 'finished';
+      this.winnerId = p.id;
+      this.activeTrade = null;
+      this._clearUndo();
+      this.addLog(`🏆🎉 ${p.name} が勝利点 ${totalVP} 点に到達し、カタン島を制覇しました！！`);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // プレイヤーごとの公開ステート生成（他人の手札・秘密VPは隠す）
+  // ---------------------------------------------------------------------------
+  getPublicState(viewerId) {
+    const cur = this.currentPlayer();
+    const isViewerTurn = cur && cur.id === viewerId;
+    const isFinished = this.phase === 'finished';
+
+    let validActions = {
+      setupSettlements: [],
+      setupRoads: [],
+      roads: [],
+      settlements: [],
+      cities: [],
+      robberHexes: [],
+    };
+
+    if (isViewerTurn && !isFinished) {
+      if (this.phase === 'setup_settlement') {
+        validActions.setupSettlements = this.getValidSetupSettlements();
+      } else if (this.phase === 'setup_road') {
+        validActions.setupRoads = this.getValidSetupRoads(this.lastSetupSettlementId);
+      } else if (this.phase === 'road_building') {
+        validActions.roads = this.getValidRoads(viewerId);
+      } else if (this.phase === 'robber_move') {
+        validActions.robberHexes = this.board.hexes
+          .filter((h) => h.id !== this.board.robberHexId)
+          .map((h) => h.id);
+      } else if (this.phase === 'main') {
+        if (hasResources(cur.resources, BUILD_COSTS.road)) {
+          validActions.roads = this.getValidRoads(viewerId);
+        }
+        if (hasResources(cur.resources, BUILD_COSTS.settlement)) {
+          validActions.settlements = this.getValidSettlements(viewerId);
+        }
+        if (hasResources(cur.resources, BUILD_COSTS.city)) {
+          validActions.cities = this.getValidCities(viewerId);
+        }
+      }
+    }
+
+    return {
+      board: this.board,
+      bank: this.bank,
+      devDeckCount: this.devDeck.length,
+      turnNumber: this.turnNumber,
+      phase: this.phase,
+      orderRolls: this.orderRolls,
+      orderRollCandidates: this.orderRollCandidates,
+      orderRollRound: this.orderRollRound,
+      currentPlayerId: cur.id,
+      currentPlayerName: cur.name,
+      lastDice: this.lastDice,
+      devCardPlayedThisTurn: this.devCardPlayedThisTurn,
+      freeRoadsToPlace: this.freeRoadsToPlace,
+      pendingDiscards: this.pendingDiscards,
+      stealTargets: isViewerTurn ? this.stealTargets : [],
+      longestRoadHolder: this.longestRoadHolder,
+      largestArmyHolder: this.largestArmyHolder,
+      activeTrade: this.activeTrade,
+      winnerId: this.winnerId,
+      canUndo: isViewerTurn && this.phase === 'main' && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
+      lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
+      validActions,
+      myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
+      // 運カウンター用データ
+      luckStats: {
+        totalRolls: this.totalRolls,
+        diceCounts: this.diceCounts,
+        rollHistory: this.rollHistory.slice(-20),
+      },
+      players: this.players.map((p) => {
+        const isSelf = p.id === viewerId;
+        const publicVP = this.calcVP(p.id, isFinished);
+        const selfVP = isSelf || isFinished ? this.calcVP(p.id, true) : publicVP;
+        return {
+          id: p.id,
+          name: p.name,
+          isBot: p.isBot,
+          seatIndex: p.seatIndex,
+          color: p.color,
+          resourceCount: totalCards(p.resources),
+          resources: p.resources, // 全員の所持資源を公開表示
+          devCardCount: p.devCards.filter((c) => !c.played).length,
+          devCards: isSelf || isFinished
+            ? p.devCards.map((c) => ({
+                ...c,
+                meta: DEV_CARD_META[c.type],
+                canPlay: !c.played && c.type !== 'vp' && c.boughtTurn < this.turnNumber && !this.devCardPlayedThisTurn,
+              }))
+            : null,
+          knightsPlayed: p.knightsPlayed,
+          longestRoadLength: p.longestRoadLength,
+          roadsLeft: p.roadsLeft,
+          settlementsLeft: p.settlementsLeft,
+          citiesLeft: p.citiesLeft,
+          publicVP,
+          totalVP: selfVP,
+          vpBreakdown: this.getVPBreakdown(p.id, isSelf || isFinished),
+          hasLongestRoad: this.longestRoadHolder === p.id,
+          hasLargestArmy: this.largestArmyHolder === p.id,
+          luck: p.luck,
+        };
+      }),
+      logs: this.logs.slice(-60),
+    };
+  }
+}
+
+module.exports = { CatanGame, totalCards, hasResources, emptyHand };
+
+  });
+  __define('bot', function(require, module, exports) {
+// 強化版カタンCPUボット（1,000試合自己対戦で学習した戦略重みを使用）
+
+
+const { RESOURCES, DICE_PIPS, BUILD_COSTS } = require('./constants');
+const { totalCards, hasResources } = require('./engine');
+
+
+
+const DEFAULT_WEIGHTS = {
+  pipWeight: 1.0,
+  diversityWeight: 1.8,
+  wheatOreWeight: 1.55,
+  woodBrickWeight: 1.05,
+  harborWeight: 1.2,
+  cityBonus: 13.0,
+  settlementBonus: 10.5,
+  devCardBonus: 6.5,
+  roadBonus: 4.5,
+  bankTradeThreshold: 5,
+  keepWheatOreOnDiscard: 1.8,
+};
+
+function loadLearnedData() {
+  const data = require('./bot_weights.json');
+  return { weights: { ...DEFAULT_WEIGHTS, ...(data.bestWeights || {}) }, insights: data.insights || null };
+}
+
+let LEARNED = loadLearnedData();
+
+function reloadWeights() {
+  LEARNED = loadLearnedData();
+  return LEARNED.weights;
+}
+
+function getLearnedInsights() {
+  return LEARNED.insights;
+}
+
+function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
+  const v = game.board.vertices[vid];
+  let score = 0;
+  const terrains = new Set();
+  const ownedTerrains = new Set();
+
+  if (playerId) {
+    for (const ov of game.board.vertices) {
+      if (ov.owner !== playerId) continue;
+      for (const hid of ov.hexIds) {
+        const h = game.board.hexes[hid];
+        if (h.terrain !== 'desert') ownedTerrains.add(h.terrain);
+      }
+    }
+  }
+
+  for (const hid of v.hexIds) {
+    const h = game.board.hexes[hid];
+    if (h.terrain !== 'desert' && h.number) {
+      const pips = DICE_PIPS[h.number] || 0;
+      let resMult = 1.0;
+      if (h.terrain === 'wheat' || h.terrain === 'ore') resMult = weights.wheatOreWeight;
+      else if (h.terrain === 'wood' || h.terrain === 'brick') resMult = weights.woodBrickWeight;
+      score += pips * weights.pipWeight * resMult;
+      terrains.add(h.terrain);
+      if (playerId && !ownedTerrains.has(h.terrain)) {
+        score += weights.diversityWeight * 0.9;
+      }
+    }
+  }
+  score += terrains.size * weights.diversityWeight;
+  if (v.harbor) score += weights.harborWeight;
+  return score;
+}
+
+// 辺の戦略評価：次の開拓地候補に近づく辺・最長交易路を伸ばす辺を高評価
+function edgeScore(game, eid, weights, playerId) {
+  const e = game.board.edges[eid];
+  let best = 0;
+  for (const vid of [e.v1, e.v2]) {
+    if (game.isDistanceRuleOk(vid)) {
+      best = Math.max(best, vertexScore(game, vid, weights, playerId) + 4);
+    } else {
+      // 2ホップ先に良い開拓地候補があるか
+      for (const adj of game.board.vertices[vid].adjVertices) {
+        if (game.isDistanceRuleOk(adj)) {
+          best = Math.max(best, vertexScore(game, adj, weights, playerId) * 0.65);
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
+function tryGoalBankTrade(game, cur, w) {
+  const ratios = game.getTradeRatios(cur.id);
+  const targets = [];
+  if (game.getValidCities(cur.id).length > 0) targets.push(BUILD_COSTS.city);
+  if (game.getValidSettlements(cur.id).length > 0) targets.push(BUILD_COSTS.settlement);
+  if (game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
+
+  for (const cost of targets) {
+    const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
+    if (missing.length === 1) {
+      const want = missing[0];
+      if (game.bank[want] <= 0) continue;
+      // 目標コストに余っている資源で交換できるものを探す
+      for (const give of RESOURCES) {
+        if (give === want) continue;
+        const surplus = cur.resources[give] - (cost[give] || 0);
+        if (surplus >= ratios[give]) {
+          game.bankTrade(cur.id, give, want);
+          return true;
+        }
+      }
+    }
+  }
+
+  // 7バースト回避のための余剰トレード
+  if (totalCards(cur.resources) >= w.bankTradeThreshold) {
+    for (const give of RESOURCES) {
+      if (cur.resources[give] >= ratios[give] + 1) {
+        const want = [...RESOURCES]
+          .filter((r) => r !== give && game.bank[r] > 0)
+          .sort((a, b) => {
+            const pa = (a === 'wheat' || a === 'ore') ? -1 : 0;
+            const pb = (b === 'wheat' || b === 'ore') ? -1 : 0;
+            return (cur.resources[a] + pa) - (cur.resources[b] + pb);
+          })[0];
+        if (want) {
+          game.bankTrade(cur.id, give, want);
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function stepBot(game, weightsByPlayerId = null) {
+  if (game.phase === 'finished') return false;
+
+  // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
+  if (game.phase === 'discard') {
+    for (const [pid, need] of Object.entries(game.pendingDiscards)) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const w = (weightsByPlayerId && weightsByPlayerId[pid]) || LEARNED.weights;
+        const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+        let left = need;
+        while (left > 0) {
+          const sorted = [...RESOURCES]
+            .filter((r) => p.resources[r] - discards[r] > 0)
+            .sort((a, b) => {
+              const remA = p.resources[a] - discards[a];
+              const remB = p.resources[b] - discards[b];
+              const valA = (a === 'wheat' || a === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
+              const valB = (b === 'wheat' || b === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
+              return (remB / valB) - (remA / valA);
+            });
+          discards[sorted[0]] += 1;
+          left -= 1;
+        }
+        game.discardResources(pid, discards);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 2. 進行中の交渉にBotがpendingなら応答
+  if (game.activeTrade) {
+    for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot && status === 'pending') {
+        const canAccept = hasResources(p.resources, game.activeTrade.want);
+        const wantsSum = totalCards(game.activeTrade.want);
+        const givesSum = totalCards(game.activeTrade.give);
+        // 自分が得するか、相手が9点未満で等価交換なら承諾
+        const proposerVP = game.calcVP(game.activeTrade.fromId, false);
+        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || (givesSum === wantsSum && Math.random() < 0.65));
+        game.respondTrade(pid, accept);
+        return true;
+      }
+    }
+  }
+
+  const cur = game.currentPlayer();
+  if (!cur || !cur.isBot) return false;
+  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || LEARNED.weights;
+
+  // 2.5 先手決めサイコロ
+  if (game.phase === 'order_roll') {
+    game.rollForOrder(cur.id);
+    return true;
+  }
+
+  // 3. 初期配置
+  if (game.phase === 'setup_settlement') {
+    const valid = game.getValidSetupSettlements();
+    valid.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+    game.placeSetupSettlement(cur.id, valid[0]);
+    return true;
+  }
+  if (game.phase === 'setup_road') {
+    const valid = game.getValidSetupRoads(game.lastSetupSettlementId);
+    valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+    game.placeSetupRoad(cur.id, valid[0]);
+    return true;
+  }
+
+  // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い）
+  if (game.phase === 'pre_roll') {
+    const robberHex = game.board.hexes[game.board.robberHexId];
+    const isBlockingMe = robberHex.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id);
+    const knight = cur.devCards.find((c) => !c.played && c.type === 'knight' && c.boughtTurn < game.turnNumber);
+    if ((isBlockingMe || (cur.knightsPlayed >= 2 && game.largestArmyHolder !== cur.id)) && knight && !game.devCardPlayedThisTurn) {
+      game.playDevCard(cur.id, knight.id);
+      return true;
+    }
+    game.rollDice(cur.id);
+    return true;
+  }
+
+  // 5. 盗賊移動（VPトップの相手を最優先で妨害）
+  if (game.phase === 'robber_move') {
+    let bestHexId = null;
+    let bestScore = -999;
+    for (const h of game.board.hexes) {
+      if (h.id === game.board.robberHexId) continue;
+      let sc = 0;
+      let hurtsSelf = false;
+      for (const vid of h.vertexIds) {
+        const v = game.board.vertices[vid];
+        if (!v.owner) continue;
+        if (v.owner === cur.id) {
+          hurtsSelf = true;
+        } else {
+          const op = game.getPlayer(v.owner);
+          const mult = v.building === 'city' ? 2 : 1;
+          sc += mult * (DICE_PIPS[h.number] || 0) * (1 + game.calcVP(op.id, false) * 0.3);
+          if (totalCards(op.resources) > 0) sc += 4;
+        }
+      }
+      if (hurtsSelf) sc -= 60;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestHexId = h.id;
+      }
+    }
+    game.moveRobber(cur.id, bestHexId ?? 0);
+    return true;
+  }
+
+  // 6. 盗賊強奪
+  if (game.phase === 'robber_steal') {
+    const targets = [...game.stealTargets].sort((a, b) => game.calcVP(b, false) - game.calcVP(a, false));
+    game.stealFrom(cur.id, targets[0]);
+    return true;
+  }
+
+  // 7. 街道建設カード効果中
+  if (game.phase === 'road_building') {
+    const valid = game.getValidRoads(cur.id);
+    if (valid.length > 0) {
+      valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+      game.buildRoad(cur.id, valid[0], true);
+      return true;
+    }
+    return false;
+  }
+
+  // 8. メインフェーズ
+  if (game.phase === 'main') {
+    // まず発展カード使用（収穫・独占は建設前に使うと即建設できる！）
+    if (!game.devCardPlayedThisTurn) {
+      const playable = cur.devCards.find((c) => !c.played && c.type !== 'vp' && c.boughtTurn < game.turnNumber);
+      if (playable) {
+        if (playable.type === 'year_of_plenty') {
+          const sorted = [...RESOURCES].sort((a, b) => {
+            const needA = (a === 'ore' || a === 'wheat') ? -1 : 0;
+            const needB = (b === 'ore' || b === 'wheat') ? -1 : 0;
+            return (cur.resources[a] + needA) - (cur.resources[b] + needB);
+          });
+          game.playDevCard(cur.id, playable.id, { r1: sorted[0], r2: sorted[1] });
+          return true;
+        }
+        if (playable.type === 'monopoly') {
+          let bestRes = 'wheat';
+          let bestCnt = -1;
+          for (const r of RESOURCES) {
+            const cnt = game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[r], 0);
+            if (cnt > bestCnt) { bestCnt = cnt; bestRes = r; }
+          }
+          if (bestCnt >= 2) {
+            game.playDevCard(cur.id, playable.id, { resource: bestRes });
+            return true;
+          }
+        }
+        const roadsNow = game.getValidRoads(cur.id);
+        if (playable.type === 'road_building' && cur.roadsLeft > 0 && roadsNow.length > 0) {
+          game.playDevCard(cur.id, playable.id);
+          return true;
+        }
+        if (playable.type === 'knight') {
+          game.playDevCard(cur.id, playable.id);
+          return true;
+        }
+      }
+    }
+
+    // 重み付き建設・購入
+    const cities = game.getValidCities(cur.id);
+    const settlements = game.getValidSettlements(cur.id);
+    const roads = game.getValidRoads(cur.id);
+
+    const options = [];
+    if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+      cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+      options.push({ score: w.cityBonus, run: () => game.buildCity(cur.id, cities[0]) });
+    }
+    if (settlements.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
+      settlements.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+      options.push({ score: w.settlementBonus, run: () => game.buildSettlement(cur.id, settlements[0]) });
+    }
+    if (game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+      options.push({ score: w.devCardBonus, run: () => game.buyDevCard(cur.id) });
+    }
+    if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
+      roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+      options.push({ score: w.roadBonus, run: () => game.buildRoad(cur.id, roads[0]) });
+    }
+
+    if (options.length > 0) {
+      options.sort((a, b) => b.score - a.score);
+      options[0].run();
+      return true;
+    }
+
+    // 目標達成・バースト回避のための銀行/港トレード
+    if (tryGoalBankTrade(game, cur, w)) return true;
+
+    game.endTurn(cur.id);
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = { stepBot, DEFAULT_WEIGHTS, reloadWeights, getLearnedInsights };
+
+  });
+
+  global.CatanEngine = {
+    constants: __require('constants'),
+    board: __require('board'),
+    engine: __require('engine'),
+    bot: __require('bot'),
+  };
+})(window);

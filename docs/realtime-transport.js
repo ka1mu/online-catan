@@ -1,0 +1,316 @@
+// GitHub Pages 用 リアルタイム6桁ルーム対戦アダプター (Supabase Realtime Broadcast + Host-Authoritative Engine)
+(function(global) {
+  const SUPABASE_URL = 'https://jpggxosenzbbxvtwtgrj.supabase.co';
+  const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2d4b3NlbnpiYnh2dHd0Z3JqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDk4NDIsImV4cCI6MjEwODg4NTg0Mn0.8xSevsRv0u42rgyY3mKjHpb5khXeoy6RRwQTvURAH0A';
+  const BOT_NAMES = ['最強ボット・レオン', '最強ボット・ソフィア', '最強ボット・ケンジ', '最強ボット・エマ'];
+
+  function makeId() {
+    return 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  }
+  function makeCode() {
+    return String(100000 + Math.floor(Math.random() * 900000));
+  }
+
+  let sbClient = null;
+  function getSupabase() {
+    if (!sbClient && global.supabase && global.supabase.createClient) {
+      sbClient = global.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, {
+        realtime: { params: { eventsPerSecond: 20 } },
+      });
+    }
+    return sbClient;
+  }
+
+  global.io = function createBrowserCatanSocket() {
+    const { CatanGame } = global.CatanEngine.engine;
+    const { stepBot } = global.CatanEngine.bot;
+
+    const listeners = {};
+    let channel = null;
+    let isHost = false;
+    let myId = null;
+    let room = null;
+    let pendingCbs = new Map();
+    let reqSeq = 1;
+
+    function fire(ev, data) {
+      (listeners[ev] || []).forEach((fn) => fn(data));
+    }
+
+    function sendBroadcast(event, payload) {
+      if (!channel) return;
+      channel.send({ type: 'broadcast', event, payload }).catch(() => {});
+    }
+
+    function hostBroadcastState() {
+      if (!isHost || !room) return;
+      const lobbyPayload = {
+        code: room.code,
+        hostId: room.hostId,
+        started: !!room.game,
+        players: room.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          isBot: p.isBot,
+          connected: true,
+        })),
+      };
+      for (const p of room.players) {
+        if (p.isBot) continue;
+        const packet = {
+          targetPlayerId: p.id,
+          lobby: lobbyPayload,
+          me: { id: p.id, name: p.name },
+          game: room.game ? room.game.getPublicState(p.id) : null,
+        };
+        if (p.id === myId) {
+          fire('room_update', packet);
+        } else {
+          sendBroadcast('room_update', packet);
+        }
+      }
+    }
+
+    function scheduleBot() {
+      if (!isHost || !room || !room.game || room.game.phase === 'finished') return;
+      if (room.botTimer) return;
+      room.botTimer = setTimeout(() => {
+        room.botTimer = null;
+        if (!room || !room.game || room.game.phase === 'finished') return;
+        try {
+          if (stepBot(room.game)) {
+            hostBroadcastState();
+            scheduleBot();
+          }
+        } catch (e) {
+          console.error('[Bot]', e);
+        }
+      }, 520);
+    }
+
+    function executeHostAction(pid, payload) {
+      if (!room || !room.game) throw new Error('ゲームが開始されていません');
+      const g = room.game;
+      let extra = {};
+      switch (payload.type) {
+        case 'roll_for_order': g.rollForOrder(pid); break;
+        case 'place_setup_settlement': g.placeSetupSettlement(pid, payload.vertexId); break;
+        case 'place_setup_road': g.placeSetupRoad(pid, payload.edgeId); break;
+        case 'roll_dice': g.rollDice(pid); break;
+        case 'discard_resources': g.discardResources(pid, payload.discards); break;
+        case 'move_robber': g.moveRobber(pid, payload.hexId); break;
+        case 'steal_from': extra.stolenResource = g.stealFrom(pid, payload.targetId); break;
+        case 'build_road': g.buildRoad(pid, payload.edgeId, g.phase === 'road_building'); break;
+        case 'build_settlement': g.buildSettlement(pid, payload.vertexId); break;
+        case 'build_city': g.buildCity(pid, payload.vertexId); break;
+        case 'buy_dev_card': g.buyDevCard(pid); break;
+        case 'play_dev_card': g.playDevCard(pid, payload.cardId, payload.options || {}); break;
+        case 'bank_trade': g.bankTrade(pid, payload.give, payload.want); break;
+        case 'propose_trade': g.proposeTrade(pid, payload.give, payload.want, payload.targetId || null); break;
+        case 'respond_trade': g.respondTrade(pid, !!payload.accept); break;
+        case 'confirm_trade': g.confirmTrade(pid, payload.targetId); break;
+        case 'cancel_trade': g.cancelTrade(pid); break;
+        case 'end_turn': g.endTurn(pid); break;
+        case 'undo': g.undoLastAction(pid); break;
+        default: throw new Error('不明なアクションです');
+      }
+      hostBroadcastState();
+      scheduleBot();
+      return { ok: true, ...extra };
+    }
+
+    function connectChannel(code, onReady) {
+      const sb = getSupabase();
+      if (!sb) {
+        onReady(false);
+        return;
+      }
+      if (channel) {
+        sb.removeChannel(channel);
+        channel = null;
+      }
+      channel = sb.channel('catan-room-' + code, { config: { broadcast: { self: false } } });
+
+      channel.on('broadcast', { event: 'room_update' }, ({ payload }) => {
+        if (!isHost && payload && payload.targetPlayerId === myId) {
+          fire('room_update', payload);
+        }
+      });
+
+      channel.on('broadcast', { event: 'rpc_res' }, ({ payload }) => {
+        if (!payload || !payload.reqId) return;
+        const cb = pendingCbs.get(payload.reqId);
+        if (cb) {
+          pendingCbs.delete(payload.reqId);
+          cb(payload.res);
+        }
+      });
+
+      channel.on('broadcast', { event: 'rpc_req' }, ({ payload }) => {
+        if (!isHost || !room || !payload) return;
+        const { reqId, event, data, senderId } = payload;
+        let res = { ok: false, error: '不明なリクエスト' };
+        try {
+          if (event === 'join_room') {
+            if (data.reconnectPlayerId) {
+              const ex = room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot);
+              if (ex) {
+                res = { ok: true, code: room.code, playerId: ex.id };
+                sendBroadcast('rpc_res', { reqId, res });
+                setTimeout(hostBroadcastState, 120);
+                return;
+              }
+            }
+            const cleanName = String(data.name || '').trim().slice(0, 16);
+            if (!cleanName) throw new Error('名前を入力してください');
+            if (room.game) throw new Error('この部屋はすでにゲームが始まっています');
+            if (room.players.length >= 4) throw new Error('この部屋は満員（4人）です');
+            const newId = makeId();
+            room.players.push({ id: newId, name: cleanName, isBot: false });
+            res = { ok: true, code: room.code, playerId: newId };
+            sendBroadcast('rpc_res', { reqId, res });
+            setTimeout(hostBroadcastState, 120);
+            return;
+          } else if (event === 'game_action') {
+            res = executeHostAction(senderId, data);
+          } else if (event === 'chat_message') {
+            const pl = room.players.find((p) => p.id === senderId);
+            const clean = String(data.text || '').trim().slice(0, 120);
+            if (pl && clean && room.game) {
+              room.game.addLog('💬 ' + pl.name + ': ' + clean);
+              hostBroadcastState();
+            }
+            res = { ok: true };
+          }
+        } catch (err) {
+          res = { ok: false, error: err.message };
+        }
+        sendBroadcast('rpc_res', { reqId, res });
+      });
+
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') onReady(true);
+      });
+    }
+
+    function sendRpcToHost(event, data, cb) {
+      const reqId = 'r_' + (reqSeq++) + '_' + Math.random().toString(36).slice(2, 6);
+      const timer = setTimeout(() => {
+        if (pendingCbs.has(reqId)) {
+          pendingCbs.delete(reqId);
+          cb?.({ ok: false, error: '部屋が見つからないか、ホストが応答しません（6桁コードを確認してください）' });
+        }
+      }, 4500);
+      pendingCbs.set(reqId, (res) => {
+        clearTimeout(timer);
+        cb?.(res);
+      });
+      sendBroadcast('rpc_req', { reqId, event, data, senderId: myId });
+    }
+
+    const sock = {
+      on(ev, fn) {
+        if (!listeners[ev]) listeners[ev] = [];
+        listeners[ev].push(fn);
+      },
+      emit(ev, data, cb) {
+        if (ev === 'create_room') {
+          const cleanName = String(data?.name || '').trim().slice(0, 16);
+          if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
+          const code = makeCode();
+          myId = makeId();
+          isHost = true;
+          room = {
+            code,
+            hostId: myId,
+            players: [{ id: myId, name: cleanName, isBot: false }],
+            game: null,
+            botTimer: null,
+          };
+          connectChannel(code, () => {});
+          cb?.({ ok: true, code, playerId: myId });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'join_room') {
+          const cleanCode = String(data?.code || '').replace(/\D/g, '').slice(0, 6);
+          if (cleanCode.length !== 6) return cb?.({ ok: false, error: '部屋コードは6桁の数字で入力してください' });
+          isHost = false;
+          room = null;
+          connectChannel(cleanCode, (ok) => {
+            if (!ok) return cb?.({ ok: false, error: 'リアルタイム通信に接続できませんでした' });
+            sendRpcToHost('join_room', data, (res) => {
+              if (res?.ok) myId = res.playerId;
+              cb?.(res);
+            });
+          });
+          return;
+        }
+
+        if (ev === 'add_bot') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: '追加できません' });
+          if (room.players.length >= 4) return cb?.({ ok: false, error: '最大4人までです' });
+          const used = new Set(room.players.map((p) => p.name));
+          const botName = BOT_NAMES.find((n) => !used.has(n)) || ('最強ボット' + (room.players.length + 1));
+          room.players.push({ id: makeId(), name: botName, isBot: true });
+          cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'remove_bot') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: '削除できません' });
+          room.players = room.players.filter((p) => !(p.id === data.botId && p.isBot));
+          cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'start_game' || ev === 'rematch') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+          if (room.players.length < 3 || room.players.length > 4) {
+            return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
+          }
+          if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
+          room.game = new CatanGame(room.players);
+          cb?.({ ok: true });
+          hostBroadcastState();
+          scheduleBot();
+          return;
+        }
+
+        if (ev === 'game_action') {
+          if (isHost) {
+            try {
+              const res = executeHostAction(myId, data);
+              cb?.(res);
+            } catch (err) {
+              cb?.({ ok: false, error: err.message });
+            }
+          } else {
+            sendRpcToHost('game_action', data, cb);
+          }
+          return;
+        }
+
+        if (ev === 'chat_message') {
+          if (isHost && room && room.game) {
+            const pl = room.players.find((p) => p.id === myId);
+            const clean = String(data?.text || '').trim().slice(0, 120);
+            if (pl && clean) {
+              room.game.addLog('💬 ' + pl.name + ': ' + clean);
+              hostBroadcastState();
+            }
+          } else {
+            sendRpcToHost('chat_message', data);
+          }
+        }
+      },
+    };
+
+    // 自動接続イベント発火
+    setTimeout(() => fire('connect'), 50);
+    return sock;
+  };
+})(window);
