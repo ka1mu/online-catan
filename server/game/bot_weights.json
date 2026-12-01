@@ -1,0 +1,70 @@
+{
+  "trainedAt": "2026-12-01T18:07:51.226Z",
+  "gamesSimulated": 300,
+  "avgTurns": 28.2,
+  "bestWeights": {
+    "pipWeight": 1.02,
+    "diversityWeight": 2.05,
+    "wheatOreWeight": 2.05,
+    "woodBrickWeight": 0.75,
+    "harborWeight": 1.37,
+    "cityBonus": 11.42,
+    "settlementBonus": 6.51,
+    "devCardBonus": 5.36,
+    "roadBonus": 2.93,
+    "bankTradeThreshold": 5
+  },
+  "insights": {
+    "archetypeWinRates": {
+      "バランス型": "31.1%",
+      "都市・鉄麦重視型": "36.1%",
+      "街道・拡張重視型": "8.3%",
+      "発展カード・騎士型": "24.4%"
+    },
+    "longestRoadWinShare": "44.7%",
+    "largestArmyWinShare": "53.3%",
+    "seatWinRates": [
+      {
+        "seat": "1番手",
+        "winRate": "27.7%"
+      },
+      {
+        "seat": "2番手",
+        "winRate": "22.0%"
+      },
+      {
+        "seat": "3番手",
+        "winRate": "25.7%"
+      },
+      {
+        "seat": "4番手",
+        "winRate": "24.7%"
+      }
+    ],
+    "avgCities": {
+      "winner": 2.09,
+      "loser": 0.8
+    },
+    "avgDevCards": {
+      "winner": 7.27,
+      "loser": 4.24
+    },
+    "avgInitPips": {
+      "winner": 20.1,
+      "loser": 20.2
+    },
+    "avgBurstLost": {
+      "winner": 14.1,
+      "loser": 15.1
+    },
+    "avgStolenFrom": {
+      "winner": 8.4,
+      "loser": 6.9
+    },
+    "luckWinRates": {
+      "豪運(+5以上)": "38.0% (122/321)",
+      "普通(-5〜+5)": "23.5% (127/541)",
+      "不運(-5以下)": "15.1% (51/338)"
+    }
+  }
+}

@@ -120,6 +120,9 @@ class CatanGame {
     this.activeTrade = null; // { id, fromId, fromName, targetId, targetName, give, want, responses }
     this.tradeSeq = 1;
 
+    // 個人完結アクションの取り消しスタック（ランダム・交渉・他者干渉が入ったら即クリア）
+    this.undoStack = [];
+
     // 全体運統計（サイコロ出目分布）
     this.diceCounts = {};
     for (let n = 2; n <= 12; n++) this.diceCounts[n] = 0;
@@ -151,6 +154,44 @@ class CatanGame {
   assertTurn(playerId) {
     if (this.phase === 'finished') throw new Error('ゲームはすでに終了しています');
     if (this.currentPlayer().id !== playerId) throw new Error('あなたの手番ではありません');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 取り消し（Undo）：個人完結アクション（街道/開拓地/都市建設・銀行/港貿易）のみ
+  // ---------------------------------------------------------------------------
+  _pushUndo(playerId, label) {
+    const snapshot = {
+      playerId,
+      label,
+      board: JSON.parse(JSON.stringify(this.board)),
+      bank: { ...this.bank },
+      players: JSON.parse(JSON.stringify(this.players)),
+      longestRoadHolder: this.longestRoadHolder,
+      longestRoadBest: this.longestRoadBest,
+    };
+    this.undoStack.push(snapshot);
+    if (this.undoStack.length > 20) this.undoStack.shift();
+  }
+
+  _clearUndo() {
+    this.undoStack = [];
+  }
+
+  undoLastAction(playerId) {
+    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ取り消しできます');
+    if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（交渉やカード購入後は取り消せません）');
+
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (top.playerId !== playerId) throw new Error('取り消せる操作がありません');
+
+    this.undoStack.pop();
+    this.board = top.board;
+    this.bank = top.bank;
+    this.players = top.players;
+    this.longestRoadHolder = top.longestRoadHolder;
+    this.longestRoadBest = top.longestRoadBest;
+    this.addLog(`↩️ ${this.currentPlayer().name} が「${top.label}」を取り消しました。`);
   }
 
   giveFromBank(player, resource, amount) {
@@ -601,7 +642,11 @@ class CatanGame {
     if (!valid.includes(edgeId)) throw new Error('そこには街道を建設できません');
 
     if (!isFree) {
+      if (!hasResources(p.resources, BUILD_COSTS.road)) throw new Error('資源が足りません');
+      this._pushUndo(p.id, '街道建設');
       this.payToBank(p, BUILD_COSTS.road);
+    } else {
+      this._clearUndo();
     }
     this.board.edges[edgeId].owner = p.id;
     p.roadsLeft -= 1;
@@ -627,7 +672,9 @@ class CatanGame {
     if (p.settlementsLeft <= 0) throw new Error('開拓地コマが残っていません（上限5個）');
     const valid = this.getValidSettlements(p.id);
     if (!valid.includes(vertexId)) throw new Error('そこには開拓地を建設できません');
+    if (!hasResources(p.resources, BUILD_COSTS.settlement)) throw new Error('資源が足りません');
 
+    this._pushUndo(p.id, '開拓地建設');
     this.payToBank(p, BUILD_COSTS.settlement);
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
@@ -648,7 +695,9 @@ class CatanGame {
     if (p.citiesLeft <= 0) throw new Error('都市コマが残っていません（上限4個）');
     const valid = this.getValidCities(p.id);
     if (!valid.includes(vertexId)) throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
+    if (!hasResources(p.resources, BUILD_COSTS.city)) throw new Error('資源が足りません');
 
+    this._pushUndo(p.id, '都市化');
     this.payToBank(p, BUILD_COSTS.city);
     const v = this.board.vertices[vertexId];
     v.building = 'city';
@@ -669,6 +718,7 @@ class CatanGame {
 
     const p = this.currentPlayer();
     this.payToBank(p, BUILD_COSTS.devCard);
+    this._clearUndo(); // 山札を引いた後は取り消し不可
     const type = this.devDeck.pop();
     p.devCards.push({
       id: this.devCardSeq++,
@@ -699,6 +749,7 @@ class CatanGame {
 
     card.played = true;
     this.devCardPlayedThisTurn = true;
+    this._clearUndo(); // 発展カード使用後は取り消し不可
     const prevPhase = this.phase;
 
     if (card.type === 'knight') {
@@ -797,6 +848,7 @@ class CatanGame {
       throw new Error(`銀行に${RESOURCE_META[wantResource].name}が残っていません`);
     }
 
+    this._pushUndo(p.id, `銀行/港貿易(${ratio}:1)`);
     p.resources[giveResource] -= ratio;
     this.bank[giveResource] += ratio;
     this.bank[wantResource] -= 1;
@@ -807,6 +859,7 @@ class CatanGame {
   proposeTrade(playerId, give, want, targetId = null) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('メインフェーズでのみ交渉できます');
+    this._clearUndo(); // 交渉を始めたら直前までの操作は取り消し不可
     const p = this.currentPlayer();
 
     const cleanGive = emptyHand();
@@ -905,6 +958,7 @@ class CatanGame {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
     this.activeTrade = null;
+    this._clearUndo();
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
     if (this.currentPlayerIndex === 0) this.turnNumber += 1;
     this.phase = 'pre_roll';
@@ -1005,20 +1059,31 @@ class CatanGame {
     }
   }
 
-  calcVP(playerId, includeHiddenVP = false) {
-    let vp = 0;
+  getVPBreakdown(playerId, includeHiddenVP = false) {
+    let settlements = 0;
+    let cities = 0;
     for (const v of this.board.vertices) {
       if (v.owner === playerId) {
-        vp += v.building === 'city' ? 2 : 1;
+        if (v.building === 'city') cities += 1;
+        else if (v.building === 'settlement') settlements += 1;
       }
     }
-    if (this.longestRoadHolder === playerId) vp += 2;
-    if (this.largestArmyHolder === playerId) vp += 2;
-    if (includeHiddenVP) {
-      const p = this.getPlayer(playerId);
-      vp += p.devCards.filter((c) => c.type === 'vp').length;
-    }
-    return vp;
+    const longestRoad = this.longestRoadHolder === playerId ? 2 : 0;
+    const largestArmy = this.largestArmyHolder === playerId ? 2 : 0;
+    const p = this.getPlayer(playerId);
+    const vpCards = includeHiddenVP && p ? p.devCards.filter((c) => c.type === 'vp').length : 0;
+    return {
+      settlements,      // 個数（×1点）
+      cities,           // 個数（×2点）
+      longestRoad,      // 0 or 2
+      largestArmy,      // 0 or 2
+      vpCards,          // 0+
+      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards,
+    };
+  }
+
+  calcVP(playerId, includeHiddenVP = false) {
+    return this.getVPBreakdown(playerId, includeHiddenVP).total;
   }
 
   checkVictory() {
@@ -1028,6 +1093,7 @@ class CatanGame {
       this.phase = 'finished';
       this.winnerId = p.id;
       this.activeTrade = null;
+      this._clearUndo();
       this.addLog(`🏆🎉 ${p.name} が勝利点 ${totalVP} 点に到達し、カタン島を制覇しました！！`);
     }
   }
@@ -1093,6 +1159,8 @@ class CatanGame {
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
+      canUndo: isViewerTurn && this.phase === 'main' && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
+      lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
       myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
       // 運カウンター用データ
@@ -1128,6 +1196,7 @@ class CatanGame {
           citiesLeft: p.citiesLeft,
           publicVP,
           totalVP: selfVP,
+          vpBreakdown: this.getVPBreakdown(p.id, isSelf || isFinished),
           hasLongestRoad: this.longestRoadHolder === p.id,
           hasLargestArmy: this.largestArmyHolder === p.id,
           luck: p.luck,

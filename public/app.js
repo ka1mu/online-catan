@@ -215,6 +215,10 @@
     }
   });
   $('act-buy-dev').addEventListener('click', () => sendAction({ type: 'buy_dev_card' }));
+  $('act-undo').addEventListener('click', () => {
+    state.buildMode = null;
+    sendAction({ type: 'undo' });
+  });
   $('act-end-turn').addEventListener('click', () => {
     state.buildMode = null;
     sendAction({ type: 'end_turn' });
@@ -564,8 +568,13 @@
   function renderHandAndActions(meP, isMyTurn) {
     const g = state.game;
     const hand = meP?.resources || { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    const totalHand = RESOURCES.reduce((s, r) => s + (hand[r] || 0), 0);
+    const burstWarn = totalHand >= 8;
 
-    $('my-hand').innerHTML = RESOURCES.map((r) => `
+    $('my-hand').innerHTML = `
+      <div class="hand-total-badge ${burstWarn ? 'burst-warn' : ''}" title="${burstWarn ? '7が出ると半分バーストします！' : '現在の手札合計'}">
+        🃏 合計 <strong>${totalHand}</strong>枚${burstWarn ? ' ⚠️' : ''}
+      </div>` + RESOURCES.map((r) => `
       <div class="res-chip" style="background:${RES_META[r].color}">
         <span>${RES_META[r].icon} ${RES_META[r].name}</span>
         <span class="cnt">${hand[r]}</span>
@@ -593,6 +602,9 @@
     $('act-buy-dev').disabled = !(isMain && g.devDeckCount > 0 && hand.sheep >= 1 && hand.wheat >= 1 && hand.ore >= 1);
     $('act-bank-trade').disabled = !isMain;
     $('act-player-trade').disabled = !isMain;
+    const undoBtn = $('act-undo');
+    undoBtn.disabled = !g.canUndo;
+    undoBtn.textContent = g.canUndo && g.lastUndoLabel ? `↩️ 取消(${g.lastUndoLabel})` : '↩️ 取り消し';
     $('act-end-turn').disabled = !isMain;
 
     document.querySelectorAll('.btn-build').forEach((btn) => {
@@ -626,6 +638,15 @@
         p.hasLargestArmy ? '⚔️最大+2' : '',
       ].filter(Boolean).join(' ');
 
+      const vb = p.vpBreakdown || { settlements: 0, cities: 0, longestRoad: 0, largestArmy: 0, vpCards: 0 };
+      const vpParts = [];
+      if (vb.settlements > 0) vpParts.push(`<span class="vp-item">🏠開拓地 ${vb.settlements}点</span>`);
+      if (vb.cities > 0) vpParts.push(`<span class="vp-item">🏰都市 ${vb.cities * 2}点(${vb.cities})</span>`);
+      if (vb.longestRoad > 0) vpParts.push(`<span class="vp-item">🛣️最長 +2点</span>`);
+      if (vb.largestArmy > 0) vpParts.push(`<span class="vp-item">⚔️最大 +2点</span>`);
+      if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆秘密VP +${vb.vpCards}点</span>`);
+      const vpBreakHtml = vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
+
       const resHtml = p.resources
         ? `<div class="player-res-row">${RESOURCES.map((r) => {
             const c = p.resources[r] || 0;
@@ -639,8 +660,9 @@
             <span>${escapeHtml(p.name)}${isSelf ? ' (あなた)' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
             <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点</span>
           </div>
+          ${vpBreakHtml}
           <div class="player-meta">
-            <span>🃏手札 ${p.resourceCount}</span>
+            <span>🃏手札 ${p.resourceCount}枚</span>
             <span>📜発展 ${p.devCardCount}</span>
             <span>⚔️騎士 ${p.knightsPlayed}</span>
             <span>🛤️最長 ${p.longestRoadLength}</span>

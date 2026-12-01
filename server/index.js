@@ -270,6 +270,9 @@ io.on('connection', (socket) => {
         case 'end_turn':
           g.endTurn(pid);
           break;
+        case 'undo':
+          g.undoLastAction(pid);
+          break;
         default:
           throw new Error('不明なアクションです');
       }

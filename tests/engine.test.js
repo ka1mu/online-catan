@@ -55,4 +55,32 @@ console.log(`   ✓ Winner: ${winner.name} (${winVP} VP)`);
 for (const p of game.players) {
   console.log(`     - ${p.name}: ${game.calcVP(p.id, true)} VP | 実獲得=${p.luck.actualGainedByDice} / 期待=${p.luck.expectedGainedByDice.toFixed(1)} (運=${p.luck.luckScore >= 0 ? '+' : ''}${p.luck.luckScore}) | 奪われ=${p.luck.stolenFromCards} / 奪い=${p.luck.stoleCards} / バースト=${p.luck.burstLostCards}`);
 }
+
+console.log('3. Testing Undo rules (allowed for self-contained build, blocked after trade/devCard)...');
+const uGame = new CatanGame([
+  { id: 'u1', name: 'A', isBot: false },
+  { id: 'u2', name: 'B', isBot: false },
+  { id: 'u3', name: 'C', isBot: false },
+]);
+// setup完了まで進める
+uGame.players.forEach((p) => { p.isBot = true; });
+while (uGame.phase !== 'pre_roll') stepBot(uGame);
+uGame.players.forEach((p) => { p.isBot = false; });
+const cur = uGame.currentPlayer();
+uGame.phase = 'main';
+cur.resources = { wood: 3, brick: 3, sheep: 2, wheat: 2, ore: 2 };
+const validRoads = uGame.getValidRoads(cur.id);
+const beforeWood = cur.resources.wood;
+uGame.buildRoad(cur.id, validRoads[0]);
+assert.strictEqual(cur.resources.wood, beforeWood - 1);
+assert.strictEqual(uGame.getPublicState(cur.id).canUndo, true, 'Undo should be available after buildRoad');
+uGame.undoLastAction(cur.id);
+assert.strictEqual(uGame.getPlayer(cur.id).resources.wood, beforeWood, 'Resources must be restored after undo');
+assert.strictEqual(uGame.board.edges[validRoads[0]].owner, null, 'Road must be removed after undo');
+// 建設後に交渉を提案したら取り消し不可になること
+uGame.buildRoad(cur.id, validRoads[0]);
+assert.strictEqual(uGame.getPublicState(cur.id).canUndo, true);
+uGame.proposeTrade(cur.id, { wood: 1 }, { ore: 1 });
+assert.strictEqual(uGame.getPublicState(cur.id).canUndo, false, 'Undo must be cleared after proposeTrade');
+console.log('   ✓ Undo rules passed!');
 console.log('ALL ENGINE TESTS PASSED!');
