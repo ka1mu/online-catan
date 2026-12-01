@@ -760,9 +760,9 @@
     $('players-panel').innerHTML = g.players.map((p) => {
       const isActive = p.id === g.currentPlayerId;
       const isSelf = p.id === state.me.id;
-      const lk = p.luck.luckScore;
-      const lkCls = lk > 0.5 ? 'luck-pos' : (lk < -0.5 ? 'luck-neg' : 'luck-zero');
-      const lkSign = lk > 0 ? `+${lk}` : `${lk}`;
+      const wpa = p.luck.wpaTotal ?? 0;
+      const lkCls = wpa > 1.5 ? 'luck-pos' : (wpa < -1.5 ? 'luck-neg' : 'luck-zero');
+      const lkSign = wpa > 0 ? `+${wpa}%` : `${wpa}%`;
       const badges = [
         p.hasLongestRoad ? '🛣️最長+2' : '',
         p.hasLargestArmy ? '⚔️最大+2' : '',
@@ -788,7 +788,7 @@
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
             <span>${escapeHtml(p.name)}${isSelf ? ' (あなた)' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
-            <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点</span>
+            <span class="player-vp">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点 <small style="opacity:0.8">(${p.winProbPct ?? 25}%)</small></span>
           </div>
           ${vpBreakHtml}
           <div class="player-meta">
@@ -796,7 +796,7 @@
             <span>📜発展 ${p.devCardCount}</span>
             <span>⚔️騎士 ${p.knightsPlayed}</span>
             <span>🛤️最長 ${p.longestRoadLength}</span>
-            <span class="luck-tag ${lkCls}">🍀運 ${lkSign}</span>
+            <span class="luck-tag ${lkCls}" title="勝利期待値の増減合計（運WPA）">🍀運 ${lkSign}</span>
             ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️被奪 ${p.luck.stolenFromCards}</span>` : ''}
           </div>
           ${resHtml}
@@ -888,28 +888,39 @@
         </div>`);
     }
 
-    const sortedByLuck = [...g.players].sort((a, b) => b.luck.luckScore - a.luck.luckScore);
+    const sortedByLuck = [...g.players].sort((a, b) => (b.luck.wpaTotal ?? 0) - (a.luck.wpaTotal ?? 0));
+    const fmtPct = (v) => `${v > 0 ? '+' : ''}${v ?? 0}%`;
     const playersHtml = sortedByLuck.map((p, idx) => {
       const lk = p.luck;
-      const cls = lk.luckScore > 0.5 ? 'luck-pos' : (lk.luckScore < -0.5 ? 'luck-neg' : 'luck-zero');
-      const sign = lk.luckScore > 0 ? `+${lk.luckScore}` : `${lk.luckScore}`;
-      const judge = lk.luckScore >= 3 ? '🔥 豪運' : (lk.luckScore <= -3 ? '💀 不運' : '⚖️ 普通');
+      const wpa = lk.wpaTotal ?? 0;
+      const cls = wpa > 1.5 ? 'luck-pos' : (wpa < -1.5 ? 'luck-neg' : 'luck-zero');
+      const judge = wpa >= 8 ? '🔥 豪運' : (wpa <= -8 ? '💀 不運' : '⚖️ 普通');
       return `
         <div class="luck-player-row" style="border-left:4px solid ${p.color.hex}">
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>#${idx + 1} ${escapeHtml(p.name)}</strong>
-            <span class="luck-tag ${cls}">${judge} (${sign}枚)</span>
+            <strong>#${idx + 1} ${escapeHtml(p.name)} <small class="muted">(現在勝率 ${p.winProbPct ?? 25}%)</small></strong>
+            <span class="luck-tag ${cls}">${judge} (${fmtPct(wpa)})</span>
           </div>
           <div class="luck-grid">
-            <span>📦 実獲得 / 期待：<strong>${lk.actualGainedByDice}</strong> / ${lk.expectedGainedByDice.toFixed(1)}</span>
-            <span>🏴‍☠️ 盗賊に奪われ：<strong>${lk.stolenFromCards}枚</strong> (${lk.stolenFromCount}回)</span>
-            <span>💥 バースト破棄：<strong>${lk.burstLostCards}枚</strong></span>
-            <span>🚫 盗賊ブロック損：<strong>${lk.robberBlockedLoss}枚</strong></span>
-            <span>💰 盗賊で奪った：<strong>${lk.stoleCards}枚</strong></span>
-            <span>👑 独占 奪い/被奪：<strong>+${lk.monopolyGainedCards} / -${lk.monopolyLostCards}</strong></span>
+            <span>🎲 ダイス運(WPA)：<strong>${fmtPct(lk.wpaDice)}</strong></span>
+            <span>🏴‍☠️ 強奪・被奪運：<strong>${fmtPct(lk.wpaSteal)}</strong></span>
+            <span>💥 バースト運：<strong>${fmtPct(lk.wpaBurst)}</strong></span>
+            <span>🃏 発展カード運：<strong>${fmtPct(lk.wpaDevDraw)}</strong></span>
+            <span>📦 実獲得 / 期待：<strong>${lk.actualGainedByDice}</strong> / ${lk.expectedGainedByDice.toFixed(1)}枚</span>
+            <span>🏴‍☠️ 被奪/バースト：<strong>${lk.stolenFromCards}枚 / ${lk.burstLostCards}枚</strong></span>
           </div>
         </div>`;
     }).join('');
+
+    const tpHtml = (ls.turningPoints || []).length > 0
+      ? `<div class="luck-section">
+          <h4>⚡ 勝率を大きく動かした「運のターニングポイント」</h4>
+          ${ls.turningPoints.slice(0, 6).map((tp) => `
+            <div style="font-size:0.76rem;margin-bottom:4px;color:${tp.deltaPct > 0 ? '#6ee7b7' : '#fca5a5'}">
+              ${tp.deltaPct > 0 ? '📈' : '📉'} ${escapeHtml(tp.desc)}
+            </div>`).join('')}
+        </div>`
+      : '';
 
     return `
       <div class="luck-section">
@@ -917,10 +928,11 @@
         <div class="dice-chart">${barsHtml.join('')}</div>
       </div>
       <div class="luck-section">
-        <h4>🍀 プレイヤー別 運スコア ＆ 強奪カウンター</h4>
-        <p class="muted" style="font-size:0.74rem;margin-bottom:6px">運スコア ＝ 実際のダイス獲得枚数 − 盤面配置からの理論期待値</p>
+        <h4>🍀 勝利期待値差分（運WPA）ランキング</h4>
+        <p class="muted" style="font-size:0.74rem;margin-bottom:6px">学習済み勝率予測モデル V(s) による、サイコロ・強奪・バースト・カード引きでの勝率変動の合計</p>
         ${playersHtml}
-      </div>`;
+      </div>
+      ${tpHtml}`;
   }
 
   function openLuckModal() {
@@ -1289,8 +1301,9 @@
     if (lk.stolenFromCards >= 8) bads.push(`🏴‍☠️ 盗賊に${lk.stolenFromCards}枚奪われた（警戒対象だった）`);
     if (lk.robberBlockedLoss >= 6) bads.push(`🚫 盗賊ブロックで${lk.robberBlockedLoss}枚分取り損ね`);
 
-    if (lk.luckScore >= 5) goods.push(`🔥 運スコア +${lk.luckScore}（ダイス目が味方した豪運！）`);
-    else if (lk.luckScore <= -5) bads.push(`💀 運スコア ${lk.luckScore}（期待値より${Math.abs(lk.luckScore)}枚少なく不運）`);
+    const wpa = lk.wpaTotal ?? 0;
+    if (wpa >= 8) goods.push(`🔥 勝利期待値運 +${wpa}%（重要な場面で運が味方した豪運！）`);
+    else if (wpa <= -8) bads.push(`💀 勝利期待値運 ${wpa}%（痛い場面でのバースト・強奪・出目不運）`);
 
     return { goods, bads };
   }
@@ -1299,8 +1312,8 @@
     const g = state.game;
     const winner = g.players.find((p) => p.id === g.winnerId);
     const sortedRank = [...g.players].sort((a, b) => b.totalVP - a.totalVP);
-    const luckiest = [...g.players].sort((a, b) => b.luck.luckScore - a.luck.luckScore)[0];
-    const unluckiest = [...g.players].sort((a, b) => a.luck.luckScore - b.luck.luckScore)[0];
+    const luckiest = [...g.players].sort((a, b) => (b.luck.wpaTotal ?? 0) - (a.luck.wpaTotal ?? 0))[0];
+    const unluckiest = [...g.players].sort((a, b) => (a.luck.wpaTotal ?? 0) - (b.luck.wpaTotal ?? 0))[0];
     const mostRobbed = [...g.players].sort((a, b) => (b.luck.stolenFromCards + b.luck.burstLostCards) - (a.luck.stolenFromCards + a.luck.burstLostCards))[0];
     const isHost = state.lobby.hostId === state.me.id;
 
@@ -1326,8 +1339,8 @@
       </div>
       <div class="luck-section" style="margin-bottom:10px">
         <h4>🏅 最終運アワード（総ロール ${g.luckStats.totalRolls}回）</h4>
-        <div>🔥 <strong>一番豪運だった王</strong>：${escapeHtml(luckiest.name)}（運スコア ${luckiest.luck.luckScore >= 0 ? '+' : ''}${luckiest.luck.luckScore}）</div>
-        <div>💀 <strong>一番不運だった王</strong>：${escapeHtml(unluckiest.name)}（運スコア ${unluckiest.luck.luckScore >= 0 ? '+' : ''}${unluckiest.luck.luckScore}）</div>
+        <div>🔥 <strong>一番豪運だった王</strong>：${escapeHtml(luckiest.name)}（運WPA ${luckiest.luck.wpaTotal >= 0 ? '+' : ''}${luckiest.luck.wpaTotal}%）</div>
+        <div>💀 <strong>一番不運だった王</strong>：${escapeHtml(unluckiest.name)}（運WPA ${unluckiest.luck.wpaTotal >= 0 ? '+' : ''}${unluckiest.luck.wpaTotal}%）</div>
         <div>😭 <strong>一番被害を受けた王</strong>：${escapeHtml(mostRobbed.name)}（被強奪 ${mostRobbed.luck.stolenFromCards}枚 / バースト ${mostRobbed.luck.burstLostCards}枚）</div>
       </div>
       ${buildLuckHtml(g)}

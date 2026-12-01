@@ -13,6 +13,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const weightsJson = read('server/game/bot_weights.json');
 const constantsJs = read('server/game/constants.js');
 const boardJs = read('server/game/board.js');
+const valueModelJs = read('server/game/value_model.js');
 const engineJs = read('server/game/engine.js');
 // bot.js はブラウザ用に fs/path 読み込みを埋め込み重みに置換
 const botJs = read('server/game/bot.js')
@@ -50,6 +51,9 @@ ${constantsJs}
   });
   __define('board', function(require, module, exports) {
 ${boardJs}
+  });
+  __define('value_model', function(require, module, exports) {
+${valueModelJs}
   });
   __define('engine', function(require, module, exports) {
 ${engineJs}

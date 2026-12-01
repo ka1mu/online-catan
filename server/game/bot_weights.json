@@ -1,40 +1,41 @@
 {
-  "trainedAt": "2026-12-01T18:15:51.812Z",
-  "gamesSimulated": 1000,
-  "avgTurns": 22.7,
+  "trainedAt": "2026-12-01T18:52:52.619Z",
+  "gamesSimulated": 600,
+  "valueSamples": 5577,
+  "botTradesExecuted": 1119,
   "bestWeights": {
-    "pipWeight": 0.81,
-    "diversityWeight": 1.74,
-    "wheatOreWeight": 1.25,
-    "woodBrickWeight": 1.07,
-    "harborWeight": 1.36,
-    "cityBonus": 15.38,
-    "settlementBonus": 12.04,
-    "devCardBonus": 6.78,
-    "roadBonus": 3.92,
-    "bankTradeThreshold": 6,
-    "keepWheatOreOnDiscard": 1.92
+    "pipWeight": 0.84,
+    "diversityWeight": 2.05,
+    "wheatOreWeight": 1.53,
+    "woodBrickWeight": 1.14,
+    "harborWeight": 1.19,
+    "cityBonus": 11.77,
+    "settlementBonus": 9.74,
+    "devCardBonus": 7.36,
+    "roadBonus": 4.22,
+    "bankTradeThreshold": 5,
+    "keepWheatOreOnDiscard": 1.57
+  },
+  "valueWeights": {
+    "vp": 0.829,
+    "vpDiff": 0.246,
+    "cities": 0.532,
+    "settlements": 0.173,
+    "longestRoad": 0.33,
+    "largestArmy": 0.364,
+    "knights": 0.064,
+    "prodTotal": 0.006,
+    "prodWheatOre": -0.01,
+    "prodWoodBrick": 0.002,
+    "handTotal": 0.142,
+    "handWheatOre": 0.127,
+    "burstRisk": -0.202,
+    "unplayedDevs": 0.239,
+    "harborCount": 0.156,
+    "blockedPips": -0.036
   },
   "insights": {
-    "twoPlusCitiesWinRate": 36.2,
-    "zeroCityWinRate": 8.2,
-    "fivePlusDevWinRate": 31.8,
-    "largestArmyWinShare": 47.1,
-    "longestRoadWinShare": 50.5,
-    "lowBurstWinRate": 25.1,
-    "highBurstWinRate": 27.8,
-    "avgCities": {
-      "winner": 2.12,
-      "loser": 1.22
-    },
-    "avgDevCards": {
-      "winner": 7.33,
-      "loser": 5.21
-    },
-    "luckWinRates": {
-      "high": 45.9,
-      "mid": 21.6,
-      "low": 11.8
-    }
+    "wpaHighWinRate": 43.2,
+    "wpaLowWinRate": 13.9
   }
 }

@@ -179,7 +179,7 @@ function stepBot(game, weightsByPlayerId = null) {
     return false;
   }
 
-  // 2. 進行中の交渉にBotがpendingなら応答
+  // 2. 進行中の交渉にBotがpendingなら応答、また提案者がBotで承諾者がいれば確定
   if (game.activeTrade) {
     for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
       const p = game.getPlayer(pid);
@@ -187,12 +187,29 @@ function stepBot(game, weightsByPlayerId = null) {
         const canAccept = hasResources(p.resources, game.activeTrade.want);
         const wantsSum = totalCards(game.activeTrade.want);
         const givesSum = totalCards(game.activeTrade.give);
-        // 自分が得するか、相手が9点未満で等価交換なら承諾
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
-        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || (givesSum === wantsSum && Math.random() < 0.65));
+        // 自分が少ない資源をもらえて、余っている資源を渡す場合（かつ相手が8点未満）は積極的に承諾
+        const givenRes = RESOURCES.find((r) => (game.activeTrade.give[r] || 0) > 0);
+        const wantedRes = RESOURCES.find((r) => (game.activeTrade.want[r] || 0) > 0);
+        const beneficial = givenRes && wantedRes && p.resources[givenRes] <= 1 && p.resources[wantedRes] >= 2;
+        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || beneficial || (givesSum === wantsSum && Math.random() < 0.35));
         game.respondTrade(pid, accept);
         return true;
       }
+    }
+    const proposer = game.getPlayer(game.activeTrade.fromId);
+    if (proposer && proposer.isBot) {
+      const acceptedPid = Object.keys(game.activeTrade.responses).find((id) => game.activeTrade.responses[id] === 'accepted');
+      if (acceptedPid) {
+        game.confirmTrade(proposer.id, acceptedPid);
+        return true;
+      }
+      const anyPending = Object.values(game.activeTrade.responses).some((s) => s === 'pending');
+      if (!anyPending) {
+        game.cancelTrade(proposer.id);
+        return true;
+      }
+      return false; // 人間の応答待ち
     }
   }
 
@@ -350,6 +367,33 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
+
+    // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/発展カードが建つ時）
+    const tradeTurnKey = `${game.turnNumber}:${cur.id}`;
+    if (!game.activeTrade && game._lastBotTradeTurn !== tradeTurnKey) {
+      const goals = [];
+      if (cities.length > 0) goals.push(BUILD_COSTS.city);
+      if (settlements.length > 0) goals.push(BUILD_COSTS.settlement);
+      if (game.devDeck.length > 0) goals.push(BUILD_COSTS.devCard);
+      for (const cost of goals) {
+        const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
+        if (missing.length === 1) {
+          const wantRes = missing[0];
+          const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
+          if (giveRes) {
+            // その資源を2枚以上持っている他のボット（8点未満）を探して1:1提案
+            const partner = game.players.find(
+              (op) => op.id !== cur.id && op.isBot && op.resources[wantRes] >= 2 && game.calcVP(op.id, false) < 8
+            );
+            if (partner) {
+              game._lastBotTradeTurn = tradeTurnKey;
+              game.proposeTrade(cur.id, { [giveRes]: 1 }, { [wantRes]: 1 }, partner.id);
+              return true;
+            }
+          }
+        }
+      }
+    }
 
     game.endTurn(cur.id);
     return true;

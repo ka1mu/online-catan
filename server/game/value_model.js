@@ -1,0 +1,140 @@
+// 盤面状態から各プレイヤーの勝利期待値 V(s, p) = P(pが勝つ | s) を計算するモデル
+// scripts/train_bot.js で数百試合の盤面データからロジスティック/ソフトマックス学習した重みを使用
+const { RESOURCES, DICE_PIPS } = require('./constants');
+
+const FEATURE_NAMES = [
+  'vp',              // 自分の現在VP (0〜10)
+  'vpDiff',          // 自分VP − 他プレイヤー最大VP
+  'cities',          // 都市数
+  'settlements',     // 開拓地数
+  'longestRoad',     // 最長交易路保持 (0/1)
+  'largestArmy',     // 最大騎士力保持 (0/1)
+  'knights',         // 使用済み騎士数
+  'prodTotal',       // 非ブロック総ピップ生産力
+  'prodWheatOre',    // 小麦＋鉄鉱石のピップ生産力
+  'prodWoodBrick',   // 木材＋レンガのピップ生産力
+  'handTotal',       // 手札合計枚数
+  'handWheatOre',    // 手札の小麦＋鉄鉱石枚数
+  'burstRisk',       // 8枚以上の超過枚数（7バースト危険度）
+  'unplayedDevs',    // 未使用発展カード枚数
+  'harborCount',     // 所有港数
+  'blockedPips',     // 盗賊に塞がれている自分のピップ数
+];
+
+// 学習前の初期重み（学習後は value_weights.json で上書きされる）
+const DEFAULT_VALUE_WEIGHTS = {
+  vp: 0.95,
+  vpDiff: 0.45,
+  cities: 0.55,
+  settlements: 0.15,
+  longestRoad: 0.35,
+  largestArmy: 0.40,
+  knights: 0.12,
+  prodTotal: 0.08,
+  prodWheatOre: 0.09,
+  prodWoodBrick: 0.04,
+  handTotal: 0.08,
+  handWheatOre: 0.12,
+  burstRisk: -0.22,
+  unplayedDevs: 0.22,
+  harborCount: 0.15,
+  blockedPips: -0.09,
+};
+
+function extractPlayerFeatures(game, player) {
+  const vb = game.getVPBreakdown(player.id, true);
+  let maxOtherVP = 0;
+  for (const op of game.players) {
+    if (op.id !== player.id) {
+      const ovp = game.calcVP(op.id, true);
+      if (ovp > maxOtherVP) maxOtherVP = ovp;
+    }
+  }
+
+  let prodTotal = 0;
+  let prodWheatOre = 0;
+  let prodWoodBrick = 0;
+  let blockedPips = 0;
+  const harborSet = new Set();
+
+  for (const v of game.board.vertices) {
+    if (v.owner !== player.id) continue;
+    const mult = v.building === 'city' ? 2 : 1;
+    if (v.harbor) harborSet.add(`${v.harbor.type}:${v.harbor.ratio}`);
+    for (const hid of v.hexIds) {
+      const h = game.board.hexes[hid];
+      if (h.terrain === 'desert' || !h.number) continue;
+      const p = (DICE_PIPS[h.number] || 0) * mult;
+      if (hid === game.board.robberHexId) {
+        blockedPips += p;
+      } else {
+        prodTotal += p;
+        if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
+        if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+      }
+    }
+  }
+
+  const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
+  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
+  const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
+  const unplayedDevs = player.devCards.filter((c) => !c.played && c.type !== 'vp').length;
+
+  return {
+    vp: vb.total,
+    vpDiff: vb.total - maxOtherVP,
+    cities: vb.cities,
+    settlements: vb.settlements,
+    longestRoad: vb.longestRoad > 0 ? 1 : 0,
+    largestArmy: vb.largestArmy > 0 ? 1 : 0,
+    knights: player.knightsPlayed,
+    prodTotal,
+    prodWheatOre,
+    prodWoodBrick,
+    handTotal,
+    handWheatOre,
+    burstRisk,
+    unplayedDevs,
+    harborCount: harborSet.size,
+    blockedPips,
+  };
+}
+
+function dot(features, weights) {
+  let s = 0;
+  for (const k of FEATURE_NAMES) {
+    s += (features[k] || 0) * (weights[k] || 0);
+  }
+  return s;
+}
+
+// 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
+  if (game.phase === 'finished' && game.winnerId) {
+    const out = {};
+    for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
+    return out;
+  }
+
+  const logits = game.players.map((p) => {
+    const f = extractPlayerFeatures(game, p);
+    // すでに10点なら確定勝利
+    if (f.vp >= 10) return { id: p.id, z: 30 };
+    return { id: p.id, z: dot(f, weights) };
+  });
+
+  const maxZ = Math.max(...logits.map((x) => x.z));
+  const exps = logits.map((x) => ({ id: x.id, e: Math.exp(Math.max(-30, Math.min(30, x.z - maxZ))) }));
+  const sumE = exps.reduce((s, x) => s + x.e, 0) || 1;
+
+  const probs = {};
+  for (const x of exps) probs[x.id] = x.e / sumE;
+  return probs;
+}
+
+module.exports = {
+  FEATURE_NAMES,
+  DEFAULT_VALUE_WEIGHTS,
+  extractPlayerFeatures,
+  predictWinProbs,
+};

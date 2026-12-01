@@ -15,43 +15,44 @@
 
   __define('bot_weights.json', function(require, module) {
     module.exports = {
-  "trainedAt": "2026-12-01T18:15:51.812Z",
-  "gamesSimulated": 1000,
-  "avgTurns": 22.7,
+  "trainedAt": "2026-12-01T18:52:52.619Z",
+  "gamesSimulated": 600,
+  "valueSamples": 5577,
+  "botTradesExecuted": 1119,
   "bestWeights": {
-    "pipWeight": 0.81,
-    "diversityWeight": 1.74,
-    "wheatOreWeight": 1.25,
-    "woodBrickWeight": 1.07,
-    "harborWeight": 1.36,
-    "cityBonus": 15.38,
-    "settlementBonus": 12.04,
-    "devCardBonus": 6.78,
-    "roadBonus": 3.92,
-    "bankTradeThreshold": 6,
-    "keepWheatOreOnDiscard": 1.92
+    "pipWeight": 0.84,
+    "diversityWeight": 2.05,
+    "wheatOreWeight": 1.53,
+    "woodBrickWeight": 1.14,
+    "harborWeight": 1.19,
+    "cityBonus": 11.77,
+    "settlementBonus": 9.74,
+    "devCardBonus": 7.36,
+    "roadBonus": 4.22,
+    "bankTradeThreshold": 5,
+    "keepWheatOreOnDiscard": 1.57
+  },
+  "valueWeights": {
+    "vp": 0.829,
+    "vpDiff": 0.246,
+    "cities": 0.532,
+    "settlements": 0.173,
+    "longestRoad": 0.33,
+    "largestArmy": 0.364,
+    "knights": 0.064,
+    "prodTotal": 0.006,
+    "prodWheatOre": -0.01,
+    "prodWoodBrick": 0.002,
+    "handTotal": 0.142,
+    "handWheatOre": 0.127,
+    "burstRisk": -0.202,
+    "unplayedDevs": 0.239,
+    "harborCount": 0.156,
+    "blockedPips": -0.036
   },
   "insights": {
-    "twoPlusCitiesWinRate": 36.2,
-    "zeroCityWinRate": 8.2,
-    "fivePlusDevWinRate": 31.8,
-    "largestArmyWinShare": 47.1,
-    "longestRoadWinShare": 50.5,
-    "lowBurstWinRate": 25.1,
-    "highBurstWinRate": 27.8,
-    "avgCities": {
-      "winner": 2.12,
-      "loser": 1.22
-    },
-    "avgDevCards": {
-      "winner": 7.33,
-      "loser": 5.21
-    },
-    "luckWinRates": {
-      "high": 45.9,
-      "mid": 21.6,
-      "low": 11.8
-    }
+    "wpaHighWinRate": 43.2,
+    "wpaLowWinRate": 13.9
   }
 };
   });
@@ -369,6 +370,149 @@ function generateBoard() {
 module.exports = { generateBoard, HEX_SIZE };
 
   });
+  __define('value_model', function(require, module, exports) {
+// 盤面状態から各プレイヤーの勝利期待値 V(s, p) = P(pが勝つ | s) を計算するモデル
+// scripts/train_bot.js で数百試合の盤面データからロジスティック/ソフトマックス学習した重みを使用
+const { RESOURCES, DICE_PIPS } = require('./constants');
+
+const FEATURE_NAMES = [
+  'vp',              // 自分の現在VP (0〜10)
+  'vpDiff',          // 自分VP − 他プレイヤー最大VP
+  'cities',          // 都市数
+  'settlements',     // 開拓地数
+  'longestRoad',     // 最長交易路保持 (0/1)
+  'largestArmy',     // 最大騎士力保持 (0/1)
+  'knights',         // 使用済み騎士数
+  'prodTotal',       // 非ブロック総ピップ生産力
+  'prodWheatOre',    // 小麦＋鉄鉱石のピップ生産力
+  'prodWoodBrick',   // 木材＋レンガのピップ生産力
+  'handTotal',       // 手札合計枚数
+  'handWheatOre',    // 手札の小麦＋鉄鉱石枚数
+  'burstRisk',       // 8枚以上の超過枚数（7バースト危険度）
+  'unplayedDevs',    // 未使用発展カード枚数
+  'harborCount',     // 所有港数
+  'blockedPips',     // 盗賊に塞がれている自分のピップ数
+];
+
+// 学習前の初期重み（学習後は value_weights.json で上書きされる）
+const DEFAULT_VALUE_WEIGHTS = {
+  vp: 0.95,
+  vpDiff: 0.45,
+  cities: 0.55,
+  settlements: 0.15,
+  longestRoad: 0.35,
+  largestArmy: 0.40,
+  knights: 0.12,
+  prodTotal: 0.08,
+  prodWheatOre: 0.09,
+  prodWoodBrick: 0.04,
+  handTotal: 0.08,
+  handWheatOre: 0.12,
+  burstRisk: -0.22,
+  unplayedDevs: 0.22,
+  harborCount: 0.15,
+  blockedPips: -0.09,
+};
+
+function extractPlayerFeatures(game, player) {
+  const vb = game.getVPBreakdown(player.id, true);
+  let maxOtherVP = 0;
+  for (const op of game.players) {
+    if (op.id !== player.id) {
+      const ovp = game.calcVP(op.id, true);
+      if (ovp > maxOtherVP) maxOtherVP = ovp;
+    }
+  }
+
+  let prodTotal = 0;
+  let prodWheatOre = 0;
+  let prodWoodBrick = 0;
+  let blockedPips = 0;
+  const harborSet = new Set();
+
+  for (const v of game.board.vertices) {
+    if (v.owner !== player.id) continue;
+    const mult = v.building === 'city' ? 2 : 1;
+    if (v.harbor) harborSet.add(`${v.harbor.type}:${v.harbor.ratio}`);
+    for (const hid of v.hexIds) {
+      const h = game.board.hexes[hid];
+      if (h.terrain === 'desert' || !h.number) continue;
+      const p = (DICE_PIPS[h.number] || 0) * mult;
+      if (hid === game.board.robberHexId) {
+        blockedPips += p;
+      } else {
+        prodTotal += p;
+        if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
+        if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+      }
+    }
+  }
+
+  const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
+  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
+  const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
+  const unplayedDevs = player.devCards.filter((c) => !c.played && c.type !== 'vp').length;
+
+  return {
+    vp: vb.total,
+    vpDiff: vb.total - maxOtherVP,
+    cities: vb.cities,
+    settlements: vb.settlements,
+    longestRoad: vb.longestRoad > 0 ? 1 : 0,
+    largestArmy: vb.largestArmy > 0 ? 1 : 0,
+    knights: player.knightsPlayed,
+    prodTotal,
+    prodWheatOre,
+    prodWoodBrick,
+    handTotal,
+    handWheatOre,
+    burstRisk,
+    unplayedDevs,
+    harborCount: harborSet.size,
+    blockedPips,
+  };
+}
+
+function dot(features, weights) {
+  let s = 0;
+  for (const k of FEATURE_NAMES) {
+    s += (features[k] || 0) * (weights[k] || 0);
+  }
+  return s;
+}
+
+// 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS) {
+  if (game.phase === 'finished' && game.winnerId) {
+    const out = {};
+    for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
+    return out;
+  }
+
+  const logits = game.players.map((p) => {
+    const f = extractPlayerFeatures(game, p);
+    // すでに10点なら確定勝利
+    if (f.vp >= 10) return { id: p.id, z: 30 };
+    return { id: p.id, z: dot(f, weights) };
+  });
+
+  const maxZ = Math.max(...logits.map((x) => x.z));
+  const exps = logits.map((x) => ({ id: x.id, e: Math.exp(Math.max(-30, Math.min(30, x.z - maxZ))) }));
+  const sumE = exps.reduce((s, x) => s + x.e, 0) || 1;
+
+  const probs = {};
+  for (const x of exps) probs[x.id] = x.e / sumE;
+  return probs;
+}
+
+module.exports = {
+  FEATURE_NAMES,
+  DEFAULT_VALUE_WEIGHTS,
+  extractPlayerFeatures,
+  predictWinProbs,
+};
+
+  });
   __define('engine', function(require, module, exports) {
 // カタン完全ルールエンジン ＋ 運カウンター（Luck Counter）
 const {
@@ -384,6 +528,21 @@ const {
   BANK_INITIAL_COUNT,
 } = require('./constants');
 const { generateBoard } = require('./board');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
+
+let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
+try {
+  const saved = require('./bot_weights.json');
+  if (saved && saved.valueWeights) {
+    VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS, ...saved.valueWeights };
+  }
+} catch {
+  // 学習前または未生成時はデフォルト重みを使用
+}
+
+function setValueWeights(w) {
+  if (w) VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS, ...w };
+}
 
 function shuffle(arr) {
   const a = [...arr];
@@ -410,7 +569,13 @@ function createPlayerLuck() {
   return {
     actualGainedByDice: 0,
     expectedGainedByDice: 0,
-    luckScore: 0,         // actual - expected（プラス＝運が良い、マイナス＝運が悪い）
+    luckScore: 0,         // カード枚数差分（参考）
+    // 勝利期待値差分（WPA: %ポイント単位。例 +12.4 = 運で勝率が12.4%上がった）
+    wpaTotal: 0,
+    wpaDice: 0,           // サイコロ出目による勝率増減
+    wpaSteal: 0,          // 盗賊の強奪・被奪による勝率増減
+    wpaBurst: 0,          // 7バーストによる勝率増減
+    wpaDevDraw: 0,        // 発展カードの引きによる勝率増減
     stolenFromCount: 0,   // 盗賊に狙われた回数
     stolenFromCards: 0,   // 盗賊に奪われた枚数
     stoleCards: 0,        // 盗賊で奪った枚数
@@ -496,11 +661,12 @@ class CatanGame {
     // 個人完結アクションの取り消しスタック（ランダム・交渉・他者干渉が入ったら即クリア）
     this.undoStack = [];
 
-    // 全体運統計（サイコロ出目分布）
+    // 全体運統計（サイコロ出目分布＋勝率変動のターニングポイント）
     this.diceCounts = {};
     for (let n = 2; n <= 12; n++) this.diceCounts[n] = 0;
     this.totalRolls = 0;
     this.rollHistory = [];
+    this.turningPoints = []; // [{ turn, category, playerId, playerName, deltaPct, desc }]
 
     this.winnerId = null;
     this.logs = [];
@@ -514,6 +680,38 @@ class CatanGame {
       text,
     });
     if (this.logs.length > 150) this.logs.shift();
+  }
+
+  // ランダム事象の前後で勝利期待値 V(s) の差分（WPA %ポイント）を運として記録
+  _recordWpaDelta(beforeProbs, category, descBuilder) {
+    const afterProbs = predictWinProbs(this, VALUE_WEIGHTS);
+    const fieldMap = {
+      dice: 'wpaDice',
+      steal: 'wpaSteal',
+      burst: 'wpaBurst',
+      dev: 'wpaDevDraw',
+    };
+    const field = fieldMap[category] || 'wpaDice';
+    for (const p of this.players) {
+      const deltaPct = Math.round(((afterProbs[p.id] || 0) - (beforeProbs[p.id] || 0)) * 1000) / 10;
+      if (deltaPct === 0) continue;
+      p.luck[field] = Math.round((p.luck[field] + deltaPct) * 10) / 10;
+      p.luck.wpaTotal = Math.round((p.luck.wpaDice + p.luck.wpaSteal + p.luck.wpaBurst + p.luck.wpaDevDraw) * 10) / 10;
+      if (Math.abs(deltaPct) >= 2.5 && descBuilder) {
+        this.turningPoints.push({
+          turn: this.turnNumber,
+          category,
+          playerId: p.id,
+          playerName: p.name,
+          deltaPct,
+          desc: descBuilder(p, deltaPct),
+        });
+        if (this.turningPoints.length > 80) {
+          this.turningPoints.sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct));
+          this.turningPoints = this.turningPoints.slice(0, 60);
+        }
+      }
+    }
   }
 
   currentPlayer() {
@@ -780,6 +978,7 @@ class CatanGame {
     this.assertTurn(playerId);
     if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
 
+    const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
     const sum = d1 + d2;
@@ -886,6 +1085,10 @@ class CatanGame {
       pl.luck.luckScore = Math.round((pl.luck.actualGainedByDice - pl.luck.expectedGainedByDice) * 10) / 10;
     }
 
+    this._recordWpaDelta(beforeProbs, 'dice', (pl, d) =>
+      `第${this.turnNumber}T 出目【${sum}】：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
+    );
+
     if (gainSummary.length > 0) {
       this.addLog(`📦 資源生産：${gainSummary.join(' / ')}`);
     } else {
@@ -913,6 +1116,7 @@ class CatanGame {
     }
     if (sum !== need) throw new Error(`合計 ${need} 枚ちょうど選んで捨ててください（現在 ${sum} 枚）`);
 
+    const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     for (const r of RESOURCES) {
       const c = Math.max(0, Math.floor(discards[r] || 0));
       if (c > 0) {
@@ -921,6 +1125,9 @@ class CatanGame {
       }
     }
     p.luck.burstLostCards += need;
+    this._recordWpaDelta(beforeProbs, 'burst', (pl, d) =>
+      `第${this.turnNumber}T 7バースト(${p.name}が${need}枚破棄)：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
+    );
     delete this.pendingDiscards[playerId];
     this.addLog(`🗑️ ${p.name} がバーストで ${need} 枚破棄しました。`);
 
@@ -1000,6 +1207,7 @@ class CatanGame {
       for (let i = 0; i < victim.resources[r]; i++) pool.push(r);
     }
     if (pool.length === 0) return null;
+    const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     const picked = pool[Math.floor(Math.random() * pool.length)];
     victim.resources[picked] -= 1;
     thief.resources[picked] += 1;
@@ -1007,6 +1215,9 @@ class CatanGame {
     victim.luck.stolenFromCount += 1;
     victim.luck.stolenFromCards += 1;
     thief.luck.stoleCards += 1;
+    this._recordWpaDelta(beforeProbs, 'steal', (pl, d) =>
+      `第${this.turnNumber}T 盗賊強奪(${thief.name}←${victim.name}・${RESOURCE_META[picked].icon})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
+    );
     this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
     return picked;
   }
@@ -1103,6 +1314,7 @@ class CatanGame {
     if (this.devDeck.length === 0) throw new Error('発展カードの山札が空です');
 
     const p = this.currentPlayer();
+    const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     this.payToBank(p, BUILD_COSTS.devCard);
     this._clearUndo(); // 山札を引いた後は取り消し不可
     const type = this.devDeck.pop();
@@ -1112,6 +1324,9 @@ class CatanGame {
       boughtTurn: this.turnNumber,
       played: false,
     });
+    this._recordWpaDelta(beforeProbs, 'dev', (pl, d) =>
+      `第${this.turnNumber}T 発展カード引き(${p.name})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
+    );
     this.addLog(`🃏 ${p.name} が発展カードを1枚購入しました（残り山札: ${this.devDeck.length}枚）。`);
     this.checkVictory();
   }
@@ -1549,51 +1764,58 @@ class CatanGame {
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
       myTradeRatios: this.getPlayer(viewerId) ? this.getTradeRatios(viewerId) : null,
-      // 運カウンター用データ
+      // 運カウンター用データ（勝利期待値差分 WPA + サイコロ出目分布 + 名場面）
       luckStats: {
         totalRolls: this.totalRolls,
         diceCounts: this.diceCounts,
         rollHistory: this.rollHistory.slice(-20),
+        turningPoints: [...this.turningPoints]
+          .sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct))
+          .slice(0, 8),
       },
-      players: this.players.map((p) => {
-        const isSelf = p.id === viewerId;
-        const publicVP = this.calcVP(p.id, isFinished);
-        const selfVP = isSelf || isFinished ? this.calcVP(p.id, true) : publicVP;
-        return {
-          id: p.id,
-          name: p.name,
-          isBot: p.isBot,
-          seatIndex: p.seatIndex,
-          color: p.color,
-          resourceCount: totalCards(p.resources),
-          resources: p.resources, // 全員の所持資源を公開表示
-          devCardCount: p.devCards.filter((c) => !c.played).length,
-          devCards: isSelf || isFinished
-            ? p.devCards.map((c) => ({
-                ...c,
-                meta: DEV_CARD_META[c.type],
-                canPlay: !c.played && c.type !== 'vp' && c.boughtTurn < this.turnNumber && !this.devCardPlayedThisTurn,
-              }))
-            : null,
-          knightsPlayed: p.knightsPlayed,
-          longestRoadLength: p.longestRoadLength,
-          roadsLeft: p.roadsLeft,
-          settlementsLeft: p.settlementsLeft,
-          citiesLeft: p.citiesLeft,
-          publicVP,
-          totalVP: selfVP,
-          vpBreakdown: this.getVPBreakdown(p.id, isSelf || isFinished),
-          hasLongestRoad: this.longestRoadHolder === p.id,
-          hasLargestArmy: this.largestArmyHolder === p.id,
-          luck: p.luck,
-        };
-      }),
+      players: (() => {
+        const winProbs = predictWinProbs(this, VALUE_WEIGHTS);
+        return this.players.map((p) => {
+          const isSelf = p.id === viewerId;
+          const publicVP = this.calcVP(p.id, isFinished);
+          const selfVP = isSelf || isFinished ? this.calcVP(p.id, true) : publicVP;
+          return {
+            id: p.id,
+            name: p.name,
+            isBot: p.isBot,
+            seatIndex: p.seatIndex,
+            color: p.color,
+            resourceCount: totalCards(p.resources),
+            resources: p.resources, // 全員の所持資源を公開表示
+            devCardCount: p.devCards.filter((c) => !c.played).length,
+            devCards: isSelf || isFinished
+              ? p.devCards.map((c) => ({
+                  ...c,
+                  meta: DEV_CARD_META[c.type],
+                  canPlay: !c.played && c.type !== 'vp' && c.boughtTurn < this.turnNumber && !this.devCardPlayedThisTurn,
+                }))
+              : null,
+            knightsPlayed: p.knightsPlayed,
+            longestRoadLength: p.longestRoadLength,
+            roadsLeft: p.roadsLeft,
+            settlementsLeft: p.settlementsLeft,
+            citiesLeft: p.citiesLeft,
+            publicVP,
+            totalVP: selfVP,
+            vpBreakdown: this.getVPBreakdown(p.id, isSelf || isFinished),
+            winProbPct: Math.round((winProbs[p.id] || 0) * 1000) / 10,
+            hasLongestRoad: this.longestRoadHolder === p.id,
+            hasLargestArmy: this.largestArmyHolder === p.id,
+            luck: p.luck,
+          };
+        });
+      })(),
       logs: this.logs.slice(-60),
     };
   }
 }
 
-module.exports = { CatanGame, totalCards, hasResources, emptyHand };
+module.exports = { CatanGame, totalCards, hasResources, emptyHand, setValueWeights };
 
   });
   __define('bot', function(require, module, exports) {
@@ -1766,7 +1988,7 @@ function stepBot(game, weightsByPlayerId = null) {
     return false;
   }
 
-  // 2. 進行中の交渉にBotがpendingなら応答
+  // 2. 進行中の交渉にBotがpendingなら応答、また提案者がBotで承諾者がいれば確定
   if (game.activeTrade) {
     for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
       const p = game.getPlayer(pid);
@@ -1774,12 +1996,29 @@ function stepBot(game, weightsByPlayerId = null) {
         const canAccept = hasResources(p.resources, game.activeTrade.want);
         const wantsSum = totalCards(game.activeTrade.want);
         const givesSum = totalCards(game.activeTrade.give);
-        // 自分が得するか、相手が9点未満で等価交換なら承諾
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
-        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || (givesSum === wantsSum && Math.random() < 0.65));
+        // 自分が少ない資源をもらえて、余っている資源を渡す場合（かつ相手が8点未満）は積極的に承諾
+        const givenRes = RESOURCES.find((r) => (game.activeTrade.give[r] || 0) > 0);
+        const wantedRes = RESOURCES.find((r) => (game.activeTrade.want[r] || 0) > 0);
+        const beneficial = givenRes && wantedRes && p.resources[givenRes] <= 1 && p.resources[wantedRes] >= 2;
+        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || beneficial || (givesSum === wantsSum && Math.random() < 0.35));
         game.respondTrade(pid, accept);
         return true;
       }
+    }
+    const proposer = game.getPlayer(game.activeTrade.fromId);
+    if (proposer && proposer.isBot) {
+      const acceptedPid = Object.keys(game.activeTrade.responses).find((id) => game.activeTrade.responses[id] === 'accepted');
+      if (acceptedPid) {
+        game.confirmTrade(proposer.id, acceptedPid);
+        return true;
+      }
+      const anyPending = Object.values(game.activeTrade.responses).some((s) => s === 'pending');
+      if (!anyPending) {
+        game.cancelTrade(proposer.id);
+        return true;
+      }
+      return false; // 人間の応答待ち
     }
   }
 
@@ -1937,6 +2176,33 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
+
+    // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/発展カードが建つ時）
+    const tradeTurnKey = `${game.turnNumber}:${cur.id}`;
+    if (!game.activeTrade && game._lastBotTradeTurn !== tradeTurnKey) {
+      const goals = [];
+      if (cities.length > 0) goals.push(BUILD_COSTS.city);
+      if (settlements.length > 0) goals.push(BUILD_COSTS.settlement);
+      if (game.devDeck.length > 0) goals.push(BUILD_COSTS.devCard);
+      for (const cost of goals) {
+        const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
+        if (missing.length === 1) {
+          const wantRes = missing[0];
+          const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
+          if (giveRes) {
+            // その資源を2枚以上持っている他のボット（8点未満）を探して1:1提案
+            const partner = game.players.find(
+              (op) => op.id !== cur.id && op.isBot && op.resources[wantRes] >= 2 && game.calcVP(op.id, false) < 8
+            );
+            if (partner) {
+              game._lastBotTradeTurn = tradeTurnKey;
+              game.proposeTrade(cur.id, { [giveRes]: 1 }, { [wantRes]: 1 }, partner.id);
+              return true;
+            }
+          }
+        }
+      }
+    }
 
     game.endTurn(cur.id);
     return true;
