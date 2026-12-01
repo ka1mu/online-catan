@@ -549,17 +549,19 @@
       if (!v.owner) continue;
       const pl = playerById.get(v.owner);
       const isCityTarget = isMyTurn && g.phase === 'main' && state.buildMode === 'city' && va.cities.includes(v.id);
+      const strokeCol = pl.color.stroke || '#fff';
+      const starCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
       if (v.building === 'settlement') {
         html += `
           <g transform="translate(${v.x},${v.y})" ${isCityTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
             ${isCityTarget ? '<circle r="15" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.5" />' : ''}
-            <polygon points="0,-11 10,-3 10,9 -10,9 -10,-3" fill="${pl.color.hex}" stroke="#fff" stroke-width="2" />
+            <polygon points="0,-11 10,-3 10,9 -10,9 -10,-3" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.2" />
           </g>`;
       } else if (v.building === 'city') {
         html += `
           <g transform="translate(${v.x},${v.y})">
-            <polygon points="-12,10 -12,-5 -4,-5 -4,-13 12,-13 12,10" fill="${pl.color.hex}" stroke="#fde047" stroke-width="2.5" />
-            <text y="4" text-anchor="middle" font-size="10" fill="#fff" font-weight="900">★</text>
+            <polygon points="-12,10 -12,-5 -4,-5 -4,-13 12,-13 12,10" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" />
+            <text y="4" text-anchor="middle" font-size="10" fill="${starCol}" font-weight="900">★</text>
           </g>`;
       }
     }

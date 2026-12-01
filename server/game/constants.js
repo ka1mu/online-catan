@@ -65,10 +65,10 @@ const DEV_CARD_META = {
 };
 
 const PLAYER_COLORS = [
-  { id: 'red',    name: '赤', hex: '#e63946', light: '#ffccd5' },
-  { id: 'blue',   name: '青', hex: '#2563eb', light: '#dbeafe' },
-  { id: 'orange', name: '橙', hex: '#ea580c', light: '#ffedd5' },
-  { id: 'green',  name: '緑', hex: '#16a34a', light: '#dcfce7' },
+  { id: 'red',    name: '赤', hex: '#dc2626', light: '#fee2e2', stroke: '#ffffff' },
+  { id: 'blue',   name: '青', hex: '#1d4ed8', light: '#dbeafe', stroke: '#ffffff' },
+  { id: 'orange', name: '黄橙', hex: '#f59e0b', light: '#fef3c7', stroke: '#1e293b' },
+  { id: 'white',  name: '白', hex: '#f8fafc', light: '#e2e8f0', stroke: '#0f172a' },
 ];
 
 const WINNING_VP = 10;
