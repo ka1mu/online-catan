@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { RESOURCES, DICE_PIPS, BUILD_COSTS } = require('./constants');
 const { totalCards, hasResources } = require('./engine');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
 
 const WEIGHTS_PATH = path.join(__dirname, 'bot_weights.json');
 
@@ -27,6 +28,7 @@ function loadLearnedData() {
       if (data && data.bestWeights) {
         return {
           weights: { ...DEFAULT_WEIGHTS, ...data.bestWeights },
+          valueWeights: { ...DEFAULT_VALUE_WEIGHTS, ...(data.valueWeights || {}) },
           insights: data.insights || null,
         };
       }
@@ -34,7 +36,7 @@ function loadLearnedData() {
   } catch {
     // fallback
   }
-  return { weights: { ...DEFAULT_WEIGHTS }, insights: null };
+  return { weights: { ...DEFAULT_WEIGHTS }, valueWeights: { ...DEFAULT_VALUE_WEIGHTS }, insights: null };
 }
 
 let LEARNED = loadLearnedData();
@@ -148,6 +150,63 @@ function tryGoalBankTrade(game, cur, w) {
   return false;
 }
 
+// 1手先読みによる Win-Win 交易評価：学習済み勝率モデル V(s) を使って互いの勝率変化を算出
+function countImmediateBuilds(game, player) {
+  let score = 0;
+  if (game.getValidCities(player.id).length > 0 && hasResources(player.resources, BUILD_COSTS.city)) score += 3;
+  if (game.getValidSettlements(player.id).length > 0 && hasResources(player.resources, BUILD_COSTS.settlement)) score += 2.5;
+  if (game.devDeck.length > 0 && hasResources(player.resources, BUILD_COSTS.devCard)) score += 1.2;
+  if (game.getValidRoads(player.id).length > 0 && hasResources(player.resources, BUILD_COSTS.road)) score += 0.6;
+  return score;
+}
+
+function evaluateWinWinTrade(game, proposer, partner, give, want) {
+  const vw = LEARNED.valueWeights || DEFAULT_VALUE_WEIGHTS;
+  const beforeProbs = predictWinProbs(game, vw);
+  const propBuildBefore = countImmediateBuilds(game, proposer);
+  const partBuildBefore = countImmediateBuilds(game, partner);
+
+  // 仮に交換を適用して勝率と即時建設可能度を評価（finally で必ず復元）
+  for (const r of RESOURCES) {
+    const g = give[r] || 0;
+    const w = want[r] || 0;
+    proposer.resources[r] = proposer.resources[r] - g + w;
+    partner.resources[r] = partner.resources[r] + g - w;
+  }
+
+  let afterProbs;
+  let propBuildAfter;
+  let partBuildAfter;
+  try {
+    afterProbs = predictWinProbs(game, vw);
+    propBuildAfter = countImmediateBuilds(game, proposer);
+    partBuildAfter = countImmediateBuilds(game, partner);
+  } finally {
+    for (const r of RESOURCES) {
+      const g = give[r] || 0;
+      const w = want[r] || 0;
+      proposer.resources[r] = proposer.resources[r] + g - w;
+      partner.resources[r] = partner.resources[r] - g + w;
+    }
+  }
+
+  // 勝率変化（確率差分）＋ 即時建設が解放される実益ボーナス
+  const proposerDelta = (afterProbs[proposer.id] - beforeProbs[proposer.id]) + Math.max(0, propBuildAfter - propBuildBefore) * 0.012;
+  const partnerDelta = (afterProbs[partner.id] - beforeProbs[partner.id]) + Math.max(0, partBuildAfter - partBuildBefore) * 0.012;
+
+  return {
+    proposerDelta,
+    partnerDelta,
+    proposerAfterProb: afterProbs[proposer.id],
+    partnerAfterProb: afterProbs[partner.id],
+    isWinWin:
+      partnerDelta > 0.002 &&
+      proposerDelta > 0.001 &&
+      afterProbs[proposer.id] < 0.65 &&
+      proposerDelta <= partnerDelta + 0.055,
+  };
+}
+
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
@@ -179,25 +238,23 @@ function stepBot(game, weightsByPlayerId = null) {
     return false;
   }
 
-  // 2. 進行中の交渉にBotがpendingなら応答、また提案者がBotで承諾者がいれば確定
+  // 2. 進行中の交渉にBotがpendingなら Win-Win (V(s)勝率上昇) で判定し、提案者がBotなら確定
   if (game.activeTrade) {
+    const proposer = game.getPlayer(game.activeTrade.fromId);
     for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
       const p = game.getPlayer(pid);
       if (p && p.isBot && status === 'pending') {
         const canAccept = hasResources(p.resources, game.activeTrade.want);
-        const wantsSum = totalCards(game.activeTrade.want);
-        const givesSum = totalCards(game.activeTrade.give);
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
-        // 自分が少ない資源をもらえて、余っている資源を渡す場合（かつ相手が8点未満）は積極的に承諾
-        const givenRes = RESOURCES.find((r) => (game.activeTrade.give[r] || 0) > 0);
-        const wantedRes = RESOURCES.find((r) => (game.activeTrade.want[r] || 0) > 0);
-        const beneficial = givenRes && wantedRes && p.resources[givenRes] <= 1 && p.resources[wantedRes] >= 2;
-        const accept = canAccept && proposerVP < 8 && (givesSum > wantsSum || beneficial || (givesSum === wantsSum && Math.random() < 0.35));
+        let accept = false;
+        if (canAccept && proposer && proposerVP < 9) {
+          const ev = evaluateWinWinTrade(game, proposer, p, game.activeTrade.give, game.activeTrade.want);
+          accept = ev.isWinWin;
+        }
         game.respondTrade(pid, accept);
         return true;
       }
     }
-    const proposer = game.getPlayer(game.activeTrade.fromId);
     if (proposer && proposer.isBot) {
       const acceptedPid = Object.keys(game.activeTrade.responses).find((id) => game.activeTrade.responses[id] === 'accepted');
       if (acceptedPid) {
@@ -381,10 +438,12 @@ function stepBot(game, weightsByPlayerId = null) {
           const wantRes = missing[0];
           const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
           if (giveRes) {
-            // その資源を2枚以上持っている他のボット（8点未満）を探して1:1提案
-            const partner = game.players.find(
-              (op) => op.id !== cur.id && op.isBot && op.resources[wantRes] >= 2 && game.calcVP(op.id, false) < 8
-            );
+            // 互いに Win-Win（V(s)勝率が両方プラス）になる相手ボットを探して1:1提案
+            const partner = game.players.find((op) => {
+              if (op.id === cur.id || !op.isBot || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
+              const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 });
+              return ev.isWinWin;
+            });
             if (partner) {
               game._lastBotTradeTurn = tradeTurnKey;
               game.proposeTrade(cur.id, { [giveRes]: 1 }, { [wantRes]: 1 }, partner.id);

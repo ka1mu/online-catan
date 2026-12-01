@@ -21,10 +21,14 @@ const botJs = read('server/game/bot.js')
   .replace("const path = require('path');", '')
   .replace("const WEIGHTS_PATH = path.join(__dirname, 'bot_weights.json');", '')
   .replace(
-    /function loadLearnedData\(\) \{[\s\S]*?return \{ weights: \{ \.\.\.DEFAULT_WEIGHTS \}, insights: null \};\n\}/,
+    /function loadLearnedData\(\) \{[\s\S]*?return \{ weights: \{ \.\.\.DEFAULT_WEIGHTS \}, valueWeights: \{ \.\.\.DEFAULT_VALUE_WEIGHTS \}, insights: null \};\n\}/,
     `function loadLearnedData() {
   const data = require('./bot_weights.json');
-  return { weights: { ...DEFAULT_WEIGHTS, ...(data.bestWeights || {}) }, insights: data.insights || null };
+  return {
+    weights: { ...DEFAULT_WEIGHTS, ...(data.bestWeights || {}) },
+    valueWeights: { ...DEFAULT_VALUE_WEIGHTS, ...(data.valueWeights || {}) },
+    insights: data.insights || null,
+  };
 }`
   );
 
