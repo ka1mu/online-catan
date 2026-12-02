@@ -1492,6 +1492,19 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
         deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
         breakdown: res.breakdown,
       };
+      // 2手詰めチェック：この街道を伸ばした直後に開拓地を建てて10VP勝利確定できるか？
+      if (p.settlementsLeft > 0 && game.calcVP(playerId, true) >= 9) {
+        e.owner = playerId;
+        p.resources.wood -= 1; p.resources.brick -= 1;
+        const canWinNext = hasRes(p.resources, BUILD_COSTS.settlement) && game.getValidSettlements(playerId).length > 0;
+        e.owner = null;
+        p.resources.wood += 1; p.resources.brick += 1;
+        if (canWinNext) {
+          cand.winProbPct = 100;
+          cand.deltaPct = Math.round((100 - baseWinProbPct) * 10) / 10;
+          cand.label = `🏆 街道→開拓で勝利確定! (辺#${eid})`;
+        }
+      }
       if (!bestRoadCand || cand.winProbPct > bestRoadCand.winProbPct) {
         bestRoadCand = cand;
       }
@@ -1527,6 +1540,18 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
         deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
         breakdown: res.breakdown,
       };
+      // 2手詰めチェック：この貿易の直後に都市化または開拓地で10VP勝利確定できるか？
+      if (game.calcVP(playerId, true) >= 9) {
+        p.resources[give] -= ratio; p.resources[want] += 1;
+        const winCity = p.citiesLeft > 0 && hasRes(p.resources, BUILD_COSTS.city) && game.getValidCities(playerId).length > 0;
+        const winSett = p.settlementsLeft > 0 && hasRes(p.resources, BUILD_COSTS.settlement) && game.getValidSettlements(playerId).length > 0;
+        p.resources[give] += ratio; p.resources[want] -= 1;
+        if (winCity || winSett) {
+          cand.winProbPct = 100;
+          cand.deltaPct = Math.round((100 - baseWinProbPct) * 10) / 10;
+          cand.label = `🏆 貿易(${RESOURCE_META[give].icon}→${RESOURCE_META[want].icon})→${winCity ? '都市' : '開拓'}で勝利確定!`;
+        }
+      }
       if (!bestTradeCand || cand.winProbPct > bestTradeCand.winProbPct) {
         bestTradeCand = cand;
       }
@@ -3796,17 +3821,30 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
     if (proposer && proposer.isBot) {
-      const acceptedPid = Object.keys(game.activeTrade.responses).find((id) => game.activeTrade.responses[id] === 'accepted');
-      if (acceptedPid) {
-        game.confirmTrade(proposer.id, acceptedPid);
-        return true;
-      }
+      // 人間を含む全対象プレイヤーが承諾/断るを押し終わるまで必ず待つ！
       const anyPending = Object.values(game.activeTrade.responses).some((s) => s === 'pending');
-      if (!anyPending) {
-        game.cancelTrade(proposer.id);
+      if (anyPending) {
+        return false; // 人間の応答待ち
+      }
+      const acceptedPids = Object.keys(game.activeTrade.responses).filter((id) => game.activeTrade.responses[id] === 'accepted');
+      if (acceptedPids.length > 0) {
+        // 複数人（人間＋他AI等）が承諾した場合、提案AIにとって最も勝率が高くなる相手を選んで確定！
+        let bestPid = acceptedPids[0];
+        let bestProb = -1;
+        for (const aid of acceptedPids) {
+          const cand = game.getPlayer(aid);
+          if (!cand || !hasResources(cand.resources, game.activeTrade.want)) continue;
+          const ev = evaluateWinWinTrade(game, proposer, cand, game.activeTrade.give, game.activeTrade.want, proposer.id);
+          if (ev.proposerAfterProb > bestProb) {
+            bestProb = ev.proposerAfterProb;
+            bestPid = aid;
+          }
+        }
+        game.confirmTrade(proposer.id, bestPid);
         return true;
       }
-      return false; // 人間の応答待ち
+      game.cancelTrade(proposer.id);
+      return true;
     }
   }
 
@@ -3978,15 +4016,18 @@ function stepBot(game, weightsByPlayerId = null) {
           const wantRes = missing[0];
           const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
           if (giveRes) {
-            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手（人間・ボット両方！）を探して1:1提案
-            const partner = game.players.find((op) => {
+            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手（人間・ボット両方！）を探す
+            const winWinPartners = game.players.filter((op) => {
               if (op.id === cur.id || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
               const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 }, cur.id);
               return ev.isWinWin;
             });
-            if (partner) {
+            if (winWinPartners.length > 0) {
               game._lastBotTradeTurn = tradeTurnKey;
-              game.proposeTrade(cur.id, { [giveRes]: 1 }, { [wantRes]: 1 }, partner.id);
+              const hasHumanPartner = winWinPartners.some((op) => !op.isBot);
+              // 人間が対象に含まれていて候補が複数いる場合は全員宛で提案（人間の返答を待ってからAIが選択！）
+              const targetId = (hasHumanPartner && winWinPartners.length > 1) ? null : winWinPartners[0].id;
+              game.proposeTrade(cur.id, { [giveRes]: 1 }, { [wantRes]: 1 }, targetId);
               return true;
             }
           }

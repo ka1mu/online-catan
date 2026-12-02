@@ -238,6 +238,19 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
         deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
         breakdown: res.breakdown,
       };
+      // 2手詰めチェック：この街道を伸ばした直後に開拓地を建てて10VP勝利確定できるか？
+      if (p.settlementsLeft > 0 && game.calcVP(playerId, true) >= 9) {
+        e.owner = playerId;
+        p.resources.wood -= 1; p.resources.brick -= 1;
+        const canWinNext = hasRes(p.resources, BUILD_COSTS.settlement) && game.getValidSettlements(playerId).length > 0;
+        e.owner = null;
+        p.resources.wood += 1; p.resources.brick += 1;
+        if (canWinNext) {
+          cand.winProbPct = 100;
+          cand.deltaPct = Math.round((100 - baseWinProbPct) * 10) / 10;
+          cand.label = `🏆 街道→開拓で勝利確定! (辺#${eid})`;
+        }
+      }
       if (!bestRoadCand || cand.winProbPct > bestRoadCand.winProbPct) {
         bestRoadCand = cand;
       }
@@ -273,6 +286,18 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
         deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
         breakdown: res.breakdown,
       };
+      // 2手詰めチェック：この貿易の直後に都市化または開拓地で10VP勝利確定できるか？
+      if (game.calcVP(playerId, true) >= 9) {
+        p.resources[give] -= ratio; p.resources[want] += 1;
+        const winCity = p.citiesLeft > 0 && hasRes(p.resources, BUILD_COSTS.city) && game.getValidCities(playerId).length > 0;
+        const winSett = p.settlementsLeft > 0 && hasRes(p.resources, BUILD_COSTS.settlement) && game.getValidSettlements(playerId).length > 0;
+        p.resources[give] += ratio; p.resources[want] -= 1;
+        if (winCity || winSett) {
+          cand.winProbPct = 100;
+          cand.deltaPct = Math.round((100 - baseWinProbPct) * 10) / 10;
+          cand.label = `🏆 貿易(${RESOURCE_META[give].icon}→${RESOURCE_META[want].icon})→${winCity ? '都市' : '開拓'}で勝利確定!`;
+        }
+      }
       if (!bestTradeCand || cand.winProbPct > bestTradeCand.winProbPct) {
         bestTradeCand = cand;
       }
