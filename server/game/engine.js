@@ -1442,7 +1442,10 @@ class CatanGame {
       },
       reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
       learnedValueWeights: VALUE_WEIGHTS,
-      liveAssist: isViewerTurn && ['main', 'setup_settlement', 'setup_road', 'road_building', 'robber_move'].includes(this.phase)
+      liveAssist: (
+        (this.phase === 'discard' && this.pendingDiscards[viewerId] > 0) ||
+        (isViewerTurn && ['pre_roll', 'main', 'setup_settlement', 'setup_road', 'road_building', 'robber_move', 'robber_steal'].includes(this.phase))
+      )
         ? computeLiveAssist(this, viewerId, VALUE_WEIGHTS)
         : null,
       players: (() => {

@@ -1453,11 +1453,17 @@
     const roller = g.lastDice?.rollerName || g.currentPlayerName;
     const counts = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 
+    const aiPlan = state.showAiAssist && g.liveAssist?.phase === 'discard' ? g.liveAssist.discardPlan : null;
+    const aiPlanText = aiPlan
+      ? RESOURCES.filter((r) => aiPlan[r] > 0).map((r) => `${RES_META[r].icon}${rShort(r)}×${aiPlan[r]}`).join(' ')
+      : '';
+
     const render = () => {
       const sum = RESOURCES.reduce((s, r) => s + counts[r], 0);
       openModal('discard', `
         <h3>💥 ${escapeHtml(roller)}が7を出しました！バースト破棄</h3>
-        <p class="muted" style="margin-bottom:10px">あなたの手札は <strong>${totalNow}枚</strong>（8枚以上）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
+        <p class="muted" style="margin-bottom:8px">あなたの手札は <strong>${totalNow}枚</strong>（8枚以上）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
+        ${aiPlanText ? `<div style="background:rgba(6,78,59,0.45);border:1px solid #34d399;border-radius:8px;padding:6px 9px;margin-bottom:8px;font-size:0.78rem;color:#d1fae5">🤖 <strong>AIおすすめ破棄</strong>：${aiPlanText}</div>` : ''}
         ${RESOURCES.map((r) => `
           <div class="res-picker-row">
             <span>${RES_META[r].icon} ${RES_META[r].name}（手札 ${meP.resources[r]}）</span>
@@ -1487,7 +1493,13 @@
 
   function openStealModal(targetIds) {
     const g = state.game;
-    let selectedTargetId = targetIds[0];
+    const stealAssistMap = new Map();
+    if (state.showAiAssist && g.liveAssist?.phase === 'robber_steal' && g.liveAssist.items) {
+      for (const it of g.liveAssist.items) {
+        if (it.targetId) stealAssistMap.set(it.targetId, it.recommendPct);
+      }
+    }
+    let selectedTargetId = (state.showAiAssist && g.liveAssist?.phase === 'robber_steal' && g.liveAssist.items?.[0]?.targetId) || targetIds[0];
     let pickedIdx = -1;
     let revealedRes = null;
 
@@ -1498,10 +1510,11 @@
         ? `<div class="steal-target-tabs">
             ${targetIds.map((tid) => {
               const p = g.players.find((pl) => pl.id === tid);
+              const aiPct = stealAssistMap.get(tid);
               return `<button class="btn btn-sm ${tid === selectedTargetId ? 'btn-primary' : 'btn-outline'}"
                 ${pickedIdx >= 0 ? 'disabled' : ''}
                 onclick="window._selectStealTarget('${tid}')">
-                👤 ${escapeHtml(p.name)}（${p.resourceCount}枚）
+                👤 ${escapeHtml(p.name)}（${p.resourceCount}枚）${aiPct ? ` <strong style="color:#6ee7b7">🤖${aiPct}%</strong>` : ''}
               </button>`;
             }).join('')}
           </div>`

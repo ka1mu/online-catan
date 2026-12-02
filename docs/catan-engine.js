@@ -1534,11 +1534,255 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
   }
   if (bestTradeCand) candidates.push(bestTradeCand);
 
+  // 7. 使用可能な発展カード（メインフェーズでの使用）
+  const devCands = evaluatePlayableDevCards(game, p, weights, beforeFeat, baseWinProbPct, false);
+  for (const dc of devCands) candidates.push(dc);
+
   candidates.sort((a, b) => b.winProbPct - a.winProbPct);
   return {
     baseWinProbPct,
     candidates,
   };
+}
+
+// 発展カード（騎士・独占・収穫・街道建設）の使用価値を仮想評価
+function evaluatePlayableDevCards(game, p, weights, beforeFeat, baseWinProbPct, isPreRoll = false) {
+  if (game.devCardPlayedThisTurn) return [];
+  const playable = p.devCards.filter((c) => !c.played && c.type !== 'vp' && c.boughtTurn < game.turnNumber);
+  if (playable.length === 0) return [];
+
+  const seenTypes = new Set();
+  const out = [];
+  for (const card of playable) {
+    if (seenTypes.has(card.type)) continue;
+    seenTypes.add(card.type);
+
+    if (card.type === 'knight') {
+      // 最善の盗賊移動先（自分のブロック解除＋相手トップ妨害）＋騎士+1（最大騎士力含む）を仮想評価
+      const robberEval = evaluateRobberCandidates(game, p.id);
+      const bestHexId = robberEval.candidates[0]?.highlight?.hexId ?? game.board.robberHexId;
+      const prevRobber = game.board.robberHexId;
+      const prevKnights = p.knightsPlayed;
+      const prevArmyHolder = game.largestArmyHolder;
+      const prevArmyBest = game.largestArmyBest;
+
+      // サイコロ前に自分のマスが塞がれている場合は、今ロールで資源を取り逃さない実益ボーナスを加算
+      let ownBlockedPips = 0;
+      const curHex = game.board.hexes[prevRobber];
+      if (isPreRoll && curHex && curHex.number) {
+        for (const vid of curHex.vertexIds) {
+          const v = game.board.vertices[vid];
+          if (v.owner === p.id) ownBlockedPips += (DICE_PIPS[curHex.number] || 0) * (v.building === 'city' ? 2 : 1);
+        }
+      }
+
+      const res = evalHypothetical(
+        game, p, weights, beforeFeat,
+        () => {
+          card.played = true;
+          p.knightsPlayed += 1;
+          game.board.robberHexId = bestHexId;
+          game.updateLargestArmy();
+        },
+        () => {
+          card.played = false;
+          p.knightsPlayed = prevKnights;
+          game.board.robberHexId = prevRobber;
+          game.largestArmyHolder = prevArmyHolder;
+          game.largestArmyBest = prevArmyBest;
+        }
+      );
+      const preRollBonus = isPreRoll ? Math.round(ownBlockedPips * 0.45 * 10) / 10 : 0;
+      const wp = Math.min(99.5, Math.round((res.winProbPct + preRollBonus) * 10) / 10);
+      out.push({
+        key: 'play_dev:knight',
+        actionType: 'play_dev_card',
+        label: isPreRoll ? '⚔️ 振る前に騎士を使う' : '⚔️ 騎士を使う',
+        highlight: { hexId: bestHexId },
+        winProbPct: wp,
+        deltaPct: Math.round((wp - baseWinProbPct) * 10) / 10,
+        breakdown: res.breakdown,
+      });
+    } else if (card.type === 'monopoly') {
+      let bestMono = null;
+      for (const r of RESOURCES) {
+        const snapshots = game.players.map((pl) => ({ pl, cnt: pl.resources[r] }));
+        const totalOthers = snapshots.filter((x) => x.pl.id !== p.id).reduce((s, x) => s + x.cnt, 0);
+        if (totalOthers === 0) continue;
+        const res = evalHypothetical(
+          game, p, weights, beforeFeat,
+          () => {
+            card.played = true;
+            for (const x of snapshots) {
+              if (x.pl.id !== p.id) { x.pl.resources[r] = 0; p.resources[r] += x.cnt; }
+            }
+          },
+          () => {
+            card.played = false;
+            for (const x of snapshots) x.pl.resources[r] = x.cnt;
+          }
+        );
+        const cand = {
+          key: `play_dev:monopoly:${r}`,
+          actionType: 'play_dev_card',
+          label: `👑 独占(${RESOURCE_META[r].icon}×${totalOthers})`,
+          highlight: null,
+          winProbPct: res.winProbPct,
+          deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+          breakdown: res.breakdown,
+        };
+        if (!bestMono || cand.winProbPct > bestMono.winProbPct) bestMono = cand;
+      }
+      if (bestMono) out.push(bestMono);
+    } else if (card.type === 'year_of_plenty') {
+      let bestYop = null;
+      for (let i = 0; i < RESOURCES.length; i++) {
+        for (let j = i; j < RESOURCES.length; j++) {
+          const r1 = RESOURCES[i], r2 = RESOURCES[j];
+          const res = evalHypothetical(
+            game, p, weights, beforeFeat,
+            () => { card.played = true; p.resources[r1] += 1; p.resources[r2] += 1; },
+            () => { card.played = false; p.resources[r1] -= 1; p.resources[r2] -= 1; }
+          );
+          const cand = {
+            key: `play_dev:yop:${r1}:${r2}`,
+            actionType: 'play_dev_card',
+            label: `🎁 収穫(${RESOURCE_META[r1].icon}${RESOURCE_META[r2].icon})`,
+            highlight: null,
+            winProbPct: res.winProbPct,
+            deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+            breakdown: res.breakdown,
+          };
+          if (!bestYop || cand.winProbPct > bestYop.winProbPct) bestYop = cand;
+        }
+      }
+      if (bestYop) out.push(bestYop);
+    } else if (card.type === 'road_building') {
+      const validRoads = game.getValidRoads(p.id);
+      if (validRoads.length > 0 && p.roadsLeft > 0) {
+        const eid = validRoads[0];
+        const e = game.board.edges[eid];
+        const prevHolder = game.longestRoadHolder;
+        const prevBest = game.longestRoadBest;
+        const prevLen = p.longestRoadLength;
+        const res = evalHypothetical(
+          game, p, weights, beforeFeat,
+          () => { card.played = true; e.owner = p.id; game.updateLongestRoad(); },
+          () => { card.played = false; e.owner = null; game.longestRoadHolder = prevHolder; game.longestRoadBest = prevBest; p.longestRoadLength = prevLen; }
+        );
+        out.push({
+          key: 'play_dev:road_building',
+          actionType: 'play_dev_card',
+          label: '🛤️ 街道建設を使う',
+          highlight: { edgeId: eid },
+          winProbPct: res.winProbPct,
+          deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+          breakdown: res.breakdown,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+// サイコロ前：そのまま振る vs 発展カード（騎士等）を先に使う
+function evaluatePreRollCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  const p = game.getPlayer(playerId);
+  if (!p) return null;
+  const beforeProbs = predictWinProbs(game, weights, playerId);
+  const baseWinProbPct = Math.round((beforeProbs[playerId] || 0) * 1000) / 10;
+  const beforeFeat = extractPlayerFeatures(game, p, playerId);
+  const devCands = evaluatePlayableDevCards(game, p, weights, beforeFeat, baseWinProbPct, true);
+  if (devCands.length === 0) return null; // 使える発展カードがない時はサイコロを振る一択
+
+  const candidates = [
+    {
+      key: 'roll_dice',
+      actionType: 'roll_dice',
+      label: '🎲 そのままサイコロを振る',
+      highlight: null,
+      winProbPct: baseWinProbPct,
+      deltaPct: 0,
+      breakdown: [],
+    },
+    ...devCands,
+  ];
+  candidates.sort((a, b) => b.winProbPct - a.winProbPct);
+  return { baseWinProbPct, candidates };
+}
+
+// 盗賊強奪：誰から奪うのが一番勝率が上がるか（相手の手札の各資源を1枚奪った期待値で厳密評価）
+function evaluateStealCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  const p = game.getPlayer(playerId);
+  const targets = game.stealTargets || [];
+  if (!p || targets.length === 0) return null;
+
+  const beforeProbs = predictWinProbs(game, weights, playerId);
+  const baseWinProbPct = Math.round((beforeProbs[playerId] || 0) * 1000) / 10;
+  const candidates = [];
+
+  for (const tid of targets) {
+    const op = game.getPlayer(tid);
+    if (!op) continue;
+    const total = totalCards(op.resources);
+    if (total <= 0) continue;
+
+    let expProb = 0;
+    for (const r of RESOURCES) {
+      const cnt = op.resources[r] || 0;
+      if (cnt <= 0) continue;
+      op.resources[r] -= 1;
+      p.resources[r] += 1;
+      const after = predictWinProbs(game, weights, playerId);
+      op.resources[r] += 1;
+      p.resources[r] -= 1;
+      expProb += (cnt / total) * (after[playerId] || 0);
+    }
+    const wp = Math.round(expProb * 1000) / 10;
+    candidates.push({
+      key: `steal:${tid}`,
+      actionType: 'steal_from',
+      targetId: tid,
+      label: `👤 ${op.name} から奪う`,
+      highlight: null,
+      winProbPct: wp,
+      deltaPct: Math.round((wp - baseWinProbPct) * 10) / 10,
+      breakdown: [],
+    });
+  }
+  candidates.sort((a, b) => b.winProbPct - a.winProbPct);
+  return { baseWinProbPct, candidates };
+}
+
+// 7バースト破棄：どの資源を捨てるのが最も勝率低下が少ないか
+function evaluateDiscardAdvice(game, playerId, need, weights = DEFAULT_VALUE_WEIGHTS) {
+  const p = game.getPlayer(playerId);
+  if (!p || !need || need <= 0) return null;
+  const plan = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  const backup = { ...p.resources };
+
+  try {
+    for (let step = 0; step < need; step++) {
+      let bestRes = null;
+      let bestProb = -1;
+      for (const r of RESOURCES) {
+        if (p.resources[r] <= 0) continue;
+        p.resources[r] -= 1;
+        const prob = predictWinProbs(game, weights, playerId)[playerId] || 0;
+        p.resources[r] += 1;
+        if (prob > bestProb) {
+          bestProb = prob;
+          bestRes = r;
+        }
+      }
+      if (!bestRes) break;
+      p.resources[bestRes] -= 1;
+      plan[bestRes] += 1;
+    }
+  } finally {
+    for (const r of RESOURCES) p.resources[r] = backup[r];
+  }
+  return plan;
 }
 
 function evaluateSetupCandidates(game, playerId) {
@@ -1711,12 +1955,31 @@ function evaluateRobberCandidates(game, playerId) {
 
 // 麻雀AI（Mortal / NAGA）風のリアルタイム推奨行動％（温度付きSoftmax分布）を算出
 function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
-  if (!game || game.currentPlayer().id !== playerId) return null;
+  if (!game) return null;
+  // 7バースト破棄は自分の手番でなくても発生する
+  if (game.phase === 'discard' && game.pendingDiscards && game.pendingDiscards[playerId] > 0) {
+    const need = game.pendingDiscards[playerId];
+    const plan = evaluateDiscardAdvice(game, playerId, need, weights);
+    return {
+      phase: 'discard',
+      isSetup: false,
+      discardPlan: plan,
+      items: [],
+    };
+  }
+
+  if (game.currentPlayer().id !== playerId) return null;
   let evalRes = null;
   let temp = 2.5;
   let isSetup = false;
 
-  if (game.phase === 'setup_settlement') {
+  if (game.phase === 'pre_roll') {
+    evalRes = evaluatePreRollCandidates(game, playerId, weights);
+    temp = 1.6;
+  } else if (game.phase === 'robber_steal') {
+    evalRes = evaluateStealCandidates(game, playerId, weights);
+    temp = 1.2;
+  } else if (game.phase === 'setup_settlement') {
     evalRes = evaluateSetupCandidates(game, playerId);
     temp = 2.2;
     isSetup = true;
@@ -1750,6 +2013,7 @@ function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
   const items = top.slice(0, 3).map((c, i) => ({
     rank: i + 1,
     actionType: c.actionType,
+    targetId: c.targetId || null,
     label: c.label,
     highlight: c.highlight,
     recommendPct: Math.max(1, Math.round((exps[i] / sumE) * 100)),
@@ -3227,7 +3491,10 @@ class CatanGame {
       },
       reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
       learnedValueWeights: VALUE_WEIGHTS,
-      liveAssist: isViewerTurn && ['main', 'setup_settlement', 'setup_road', 'road_building', 'robber_move'].includes(this.phase)
+      liveAssist: (
+        (this.phase === 'discard' && this.pendingDiscards[viewerId] > 0) ||
+        (isViewerTurn && ['pre_roll', 'main', 'setup_settlement', 'setup_road', 'road_building', 'robber_move', 'robber_steal'].includes(this.phase))
+      )
         ? computeLiveAssist(this, viewerId, VALUE_WEIGHTS)
         : null,
       players: (() => {
