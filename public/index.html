@@ -9,6 +9,8 @@
 <body>
   <!-- トースト通知 -->
   <div id="toast" class="toast hidden"></div>
+  <!-- 行動評価(+/-)フローティングバッジ -->
+  <div id="action-eval-toast" class="action-eval-toast hidden"></div>
 
   <!-- ========== 画面1: トップ（部屋作成・6桁コード参加） ========== -->
   <section id="screen-home" class="screen center-screen">
@@ -70,6 +72,9 @@
           <button id="btn-toggle-winprob" class="btn btn-outline" style="flex:1">📊 試合中勝率：OFF（終了後公開）</button>
         </div>
         <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>🎲 このマップでゲーム開始（3人以上必要）</button>
+      </div>
+      <div style="margin-top:8px">
+        <button id="btn-toggle-action-eval" class="btn btn-outline btn-sm" style="width:100%">⚡ 行動評価(+/-)モード：OFF</button>
       </div>
       <p id="lobby-winprob-note" class="muted" style="margin-top:8px;font-size:0.78rem"></p>
       <p id="lobby-guest-wait" class="muted hidden">ホストがゲームを開始するのを待っています...</p>

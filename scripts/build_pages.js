@@ -147,7 +147,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           game: room.game ? room.game.getPublicState(p.id) : null,
         };
         if (p.id === myId) {
-          fire('room_update', packet);
+          try { fire('room_update', packet); } catch (e) { console.error('[UI]', e); }
         } else {
           sendBroadcast('room_update', packet);
         }

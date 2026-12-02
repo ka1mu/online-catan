@@ -26,6 +26,49 @@
     stealAnimating: false,
     diceRolling: false,
     openVpPlayerId: null,
+    showActionEval: localStorage.getItem('catan_action_eval') === '1',
+    lastActionEvalSeq: 0,
+    selectedChartIdx: null,
+  };
+
+  let actionEvalTimer = null;
+  function triggerActionEvalBadge(ev) {
+    if (!state.showActionEval || !ev || !ev.seq || ev.seq <= state.lastActionEvalSeq) return;
+    state.lastActionEvalSeq = ev.seq;
+    const el = $('action-eval-toast');
+    if (!el) return;
+    clearTimeout(actionEvalTimer);
+    const d = ev.delta || 0;
+    const sign = d > 0 ? `+${d}%` : (d < 0 ? `${d}%` : '±0.0%');
+    const cls = d >= 0.5 ? 'eval-pos' : (d <= -0.5 ? 'eval-neg' : 'eval-zero');
+    el.className = `action-eval-toast ${cls}`;
+    el.innerHTML = `<span class="eval-act">${escapeHtml(ev.action)}</span><strong class="eval-val">${sign}</strong>`;
+    actionEvalTimer = setTimeout(() => {
+      el.classList.add('hidden');
+    }, 2600);
+  }
+
+  function updateActionEvalButtons() {
+    const label = state.showActionEval
+      ? '⚡ 行動評価(+/-)モード：ON（行動ごとに勝率増減を表示）'
+      : '⚡ 行動評価(+/-)モード：OFF';
+    const btnLobby = $('btn-toggle-action-eval');
+    if (btnLobby) {
+      btnLobby.textContent = label;
+      btnLobby.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
+    }
+    const btnModal = $('btn-modal-toggle-action-eval');
+    if (btnModal) {
+      btnModal.textContent = label;
+      btnModal.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
+    }
+  }
+
+  window._toggleActionEval = () => {
+    state.showActionEval = !state.showActionEval;
+    localStorage.setItem('catan_action_eval', state.showActionEval ? '1' : '0');
+    updateActionEvalButtons();
+    showToast(state.showActionEval ? '⚡ 行動評価(+/-)モードをONにしました' : '行動評価(+/-)モードをOFFにしました', state.showActionEval);
   };
 
   let eventFxTimer = null;
@@ -58,6 +101,7 @@
   };
 
   let diceAnimTimer = null;
+  let diceLandTimer = null;
   let diceHideTimer = null;
 
   function renderBigDieHtml(val, colorClass, rolling) {
@@ -75,6 +119,7 @@
 
     const overlay = $('dice-overlay');
     clearInterval(diceAnimTimer);
+    clearTimeout(diceLandTimer);
     clearTimeout(diceHideTimer);
 
     const title = dice.kind === 'order'
@@ -115,7 +160,7 @@
           renderBoard();
         }
         // 7が出たのをしっかり見せてからバーストモーダル等を開く
-        setTimeout(() => {
+        diceLandTimer = setTimeout(() => {
           state.diceRolling = false;
           if (state.game) checkAutoModals();
         }, 550);
@@ -237,6 +282,11 @@
     });
   });
 
+  $('btn-toggle-action-eval').addEventListener('click', () => {
+    window._toggleActionEval();
+  });
+  updateActionEvalButtons();
+
   $('btn-start-game').addEventListener('click', () => {
     socket.emit('start_game', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '開始できません');
@@ -246,10 +296,11 @@
   // =========================================================================
   // ゲームアクション送信
   // =========================================================================
-  function sendAction(payload, onSuccess) {
+  function sendAction(payload, onSuccess, onError) {
     socket.emit('game_action', payload, (res) => {
       if (!res?.ok) {
         showToast(res?.error || '操作できませんでした');
+        onError?.(res);
       } else {
         onSuccess?.(res);
       }
@@ -461,6 +512,11 @@
       triggerEventEffect(g.lastEvent);
     }
 
+    // 行動評価(+/-)モード：自分の直前行動の勝率増減をポップアップ表示
+    if (g.lastMyActionEval) {
+      triggerActionEvalBadge(g.lastMyActionEval);
+    }
+
     renderOrderRollBar();
     renderTradeBanner();
     renderBoard();
@@ -500,9 +556,15 @@
     }
     if (g.phase === 'discard') {
       const need = g.pendingDiscards[state.me.id];
-      if (need) return `💥 ${need}枚破棄`;
+      return need ? `💥 ${need}枚破棄` : '💥 破棄待ち';
     }
-    return isMyTurn ? 'あなたの番' : `${g.currentPlayerName}の番`;
+    if (isMyTurn) {
+      if (g.phase === 'robber_move') return '🏴‍☠️ 盗賊移動';
+      if (g.phase === 'robber_steal') return '💰 1枚強奪';
+      if (g.phase === 'road_building') return `🛤️ 無料街道(${g.freeRoadsToPlace})`;
+      return 'あなたの番';
+    }
+    return `${g.currentPlayerName}の番`;
   }
 
   // -------------------------------------------------------------------------
@@ -544,7 +606,7 @@
       const clickable = robberClickSet.has(hex.id);
       const isRolled = showRolledGlow && hex.number === g.lastDice.sum && hex.id !== b.robberHexId;
       if (isRolled) rolledHexPolys.push(pts);
-      html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly ${clickable ? 'hex-clickable' : ''}"
+      html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly ${clickable ? 'hex-clickable hex-robber-target' : ''}"
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
@@ -904,19 +966,15 @@
   // =========================================================================
   // 🍀 運カウンター HTML ビルダー（サイドバー ＆ モーダル共通）
   // =========================================================================
-  function buildWinProbChartHtml(g) {
+  function buildWinProbChartInnerHtml(g, selectedIdx) {
     const hist = g.luckStats?.winProbHistory || [];
-    if (hist.length < 2) {
-      if (g.phase !== 'finished' && !g.showWinProbInGame) {
-        return `<div class="luck-section"><h4>📈 勝利確率の推移グラフ</h4><p class="muted" style="font-size:0.78rem">🔒 試合中の勝率表示はOFFです。ゲーム終了後の詳細リザルトで全ターンの推移グラフと行動別変化を公開します。</p></div>`;
-      }
-      return '';
-    }
+    if (hist.length < 2) return '';
 
-    const W = 440, H = 165, padL = 32, padR = 12, padT = 12, padB = 22;
+    const W = 440, H = 170, padL = 32, padR = 12, padT = 12, padB = 22;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const n = hist.length;
+    const sel = (selectedIdx !== null && selectedIdx >= 0 && selectedIdx < n) ? selectedIdx : n - 1;
 
     let grid = '';
     for (const pct of [0, 25, 50, 75, 100]) {
@@ -936,6 +994,25 @@
       lines += `<polyline fill="none" stroke="${p.color.hex}" stroke-width="2.4" stroke-linejoin="round" points="${pts}" />`;
     }
 
+    // 選択中ポイントの縦ガイド線＆各プレイヤーのマーカー
+    const selX = padL + (sel / (n - 1)) * plotW;
+    let markerSvg = `<line x1="${selX.toFixed(1)}" y1="${padT}" x2="${selX.toFixed(1)}" y2="${H - padB}" stroke="#fde047" stroke-width="1.5" stroke-dasharray="3 2" pointer-events="none" />`;
+    for (const p of g.players) {
+      const val = hist[sel].probs[p.id] ?? 25;
+      const y = padT + plotH * (1 - Math.max(0, Math.min(100, val)) / 100);
+      markerSvg += `<circle cx="${selX.toFixed(1)}" cy="${y.toFixed(1)}" r="4.2" fill="${p.color.hex}" stroke="#fff" stroke-width="1.5" pointer-events="none" />`;
+    }
+
+    // タップ用の透明ヒット領域（各ステップごと）
+    const stepW = plotW / n;
+    let hitRects = '';
+    for (let i = 0; i < n; i++) {
+      const cx = padL + (i / (n - 1)) * plotW;
+      const rx = Math.max(padL, cx - stepW / 2);
+      const rw = Math.min(W - padR, cx + stepW / 2) - rx;
+      hitRects += `<rect x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(4, rw).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer" onclick="window._selectChartPoint(${i})" />`;
+    }
+
     const legend = g.players.map((p) =>
       `<span style="display:inline-flex;align-items:center;gap:4px;font-size:0.74rem;font-weight:700">
         <span style="width:10px;height:10px;border-radius:3px;background:${p.color.hex};display:inline-block;border:1px solid #475569"></span>
@@ -943,35 +1020,81 @@
       </span>`
     ).join(' ');
 
-    // 行動ごとの大きな勝率変動ログ（直近/重要行動）
-    const actionRows = hist.slice(1).map((pt) => {
-      const summary = g.players.map((p) => {
-        const d = pt.deltas?.[p.id] || 0;
-        const val = pt.probs[p.id] ?? 0;
-        const col = d >= 3 ? '#6ee7b7' : (d <= -3 ? '#fca5a5' : '#cbd5e1');
-        return `<span style="color:${col}">${escapeHtml(p.name)}:${val}%${d !== 0 ? `(${d > 0 ? '+' : ''}${d})` : ''}</span>`;
-      }).join(' / ');
-      return `<div style="font-size:0.72rem;padding:4px 6px;background:rgba(15,23,42,0.55);border-radius:6px;margin-bottom:3px">
-        <strong>第${pt.turn}T</strong> ${escapeHtml(pt.actor)} ${escapeHtml(pt.action)}<br />
-        <span style="opacity:0.9">${summary}</span>
-      </div>`;
-    }).reverse().slice(0, 40).join('');
+    // 選択中ポイントの詳細カード（原因・各プレイヤーの勝率増減・同ターンの出来事）
+    const curPt = hist[sel];
+    const deltaBadges = g.players.map((p) => {
+      const val = curPt.probs[p.id] ?? 0;
+      const d = curPt.deltas?.[p.id] || 0;
+      const col = d >= 2 ? '#6ee7b7' : (d <= -2 ? '#fca5a5' : '#e2e8f0');
+      const dStr = d > 0 ? `+${d}%` : (d < 0 ? `${d}%` : '±0%');
+      return `<span class="wp-delta-chip" style="border-left:3px solid ${p.color.hex};color:${col}">
+        ${escapeHtml(p.name)} <strong>${val}%</strong> <small>(${dStr})</small>
+      </span>`;
+    }).join('');
+
+    // 同じターンに起きた全イベントを一覧表示（クリックでジャンプ可能）
+    const sameTurnEvents = hist
+      .map((pt, idx) => ({ pt, idx }))
+      .filter(({ pt }) => pt.turn === curPt.turn)
+      .map(({ pt, idx }) => {
+        const isCur = idx === sel;
+        const maxMover = g.players
+          .map((p) => ({ name: p.name, d: pt.deltas?.[p.id] || 0 }))
+          .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
+        const moveTxt = maxMover && Math.abs(maxMover.d) >= 0.5
+          ? ` <small style="color:${maxMover.d > 0 ? '#6ee7b7' : '#fca5a5'}">(${escapeHtml(maxMover.name)} ${maxMover.d > 0 ? '+' : ''}${maxMover.d}%)</small>`
+          : '';
+        return `<button type="button" class="wp-turn-ev ${isCur ? 'active' : ''}" onclick="window._selectChartPoint(${idx})">
+          #${idx} ${escapeHtml(pt.actor)}：${escapeHtml(pt.action)}${moveTxt}
+        </button>`;
+      }).join('');
 
     return `
-      <div class="luck-section">
-        <h4>📈 各ターンの行動による勝利確率の推移</h4>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">${legend}</div>
-        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#0b1622;border-radius:10px;border:1px solid #2a4361">
-          ${grid}
-          ${lines}
-          <text x="${padL}" y="${H - 5}" font-size="9" fill="#94a3b8">開始</text>
-          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9" fill="#94a3b8">現在 / 決着 (計${n}手)</text>
-        </svg>
-        <details style="margin-top:8px" ${g.phase === 'finished' ? 'open' : ''}>
-          <summary style="cursor:pointer;font-size:0.8rem;font-weight:700;color:#fde68a">📋 行動ごとの勝利確率ログ（最新${Math.min(40, n - 1)}件）</summary>
-          <div style="max-height:200px;overflow-y:auto;margin-top:6px">${actionRows}</div>
-        </details>
+      <h4>📈 勝利確率の推移 <small class="muted" style="font-weight:400">（グラフをタップで原因を確認）</small></h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">${legend}</div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#0b1622;border-radius:10px;border:1px solid #2a4361;touch-action:manipulation">
+        ${grid}
+        ${lines}
+        ${markerSvg}
+        ${hitRects}
+        <text x="${padL}" y="${H - 5}" font-size="9" fill="#94a3b8">開始</text>
+        <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="9" fill="#94a3b8">決着 / 現在 (計${n}手)</text>
+      </svg>
+      <div class="wp-detail-box">
+        <div class="wp-detail-head">
+          <span><strong>第${curPt.turn}ターン</strong> <small class="muted">(#${sel} / ${n - 1})</small></span>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="btn btn-sm btn-outline" ${sel <= 0 ? 'disabled' : ''} onclick="window._selectChartPoint(${sel - 1})">◀</button>
+            <button type="button" class="btn btn-sm btn-outline" ${sel >= n - 1 ? 'disabled' : ''} onclick="window._selectChartPoint(${sel + 1})">▶</button>
+          </div>
+        </div>
+        <div class="wp-detail-cause">📌 <strong>${escapeHtml(curPt.actor)}</strong>：${escapeHtml(curPt.action)}</div>
+        <div class="wp-delta-row">${deltaBadges}</div>
+        <div class="wp-turn-list">
+          <div class="muted" style="font-size:0.7rem;margin-bottom:3px">第${curPt.turn}ターンの出来事（タップで切替）</div>
+          ${sameTurnEvents}
+        </div>
       </div>`;
+  }
+
+  window._selectChartPoint = (idx) => {
+    if (!state.game) return;
+    state.selectedChartIdx = idx;
+    const root = $('wp-chart-root');
+    if (root) {
+      root.innerHTML = buildWinProbChartInnerHtml(state.game, idx);
+    }
+  };
+
+  function buildWinProbChartHtml(g) {
+    const hist = g.luckStats?.winProbHistory || [];
+    if (hist.length < 2) {
+      if (g.phase !== 'finished' && !g.showWinProbInGame) {
+        return `<div class="luck-section"><h4>📈 勝利確率の推移グラフ</h4><p class="muted" style="font-size:0.78rem">🔒 試合中の勝率表示はOFFです。ゲーム終了後の詳細リザルトで全ターンの推移グラフと行動別変化を公開します。</p></div>`;
+      }
+      return '';
+    }
+    return `<div class="luck-section" id="wp-chart-root">${buildWinProbChartInnerHtml(g, state.selectedChartIdx)}</div>`;
   }
 
   function buildLuckHtml(g) {
@@ -1046,8 +1169,14 @@
 
   function openLuckModal() {
     if (!state.game) return;
+    state.selectedChartIdx = null;
     openModal('luck', `
       <h3>🍀 リアルタイム運カウンター</h3>
+      <div style="margin-bottom:10px">
+        <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="width:100%" onclick="window._toggleActionEval()">
+          ${state.showActionEval ? '⚡ 行動評価(+/-)モード：ON（行動ごとに勝率増減を表示）' : '⚡ 行動評価(+/-)モード：OFF'}
+        </button>
+      </div>
       ${buildLuckHtml(state.game)}
       <div class="modal-actions">
         <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
@@ -1239,14 +1368,22 @@
       if (pickedIdx >= 0) return;
       pickedIdx = idx;
       state.stealAnimating = true;
-      sendAction({ type: 'steal_from', targetId: selectedTargetId }, (res) => {
-        revealedRes = res?.stolenResource || 'wood';
-        render();
-        setTimeout(() => {
+      sendAction(
+        { type: 'steal_from', targetId: selectedTargetId },
+        (res) => {
+          revealedRes = res?.stolenResource || 'wood';
+          render();
+          setTimeout(() => {
+            state.stealAnimating = false;
+            closeModal();
+          }, 1200);
+        },
+        () => {
           state.stealAnimating = false;
-          closeModal();
-        }, 1200);
-      });
+          pickedIdx = -1;
+          render();
+        }
+      );
     };
     render();
   }

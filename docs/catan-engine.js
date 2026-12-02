@@ -697,7 +697,7 @@ class CatanGame {
     this.lastEvent = { seq: this.eventSeq, kind, icon, title, subtitle, theme };
   }
 
-  _recordProbHistory(actorName, actionLabel) {
+  _recordProbHistory(actorName, actionLabel, actorId = null) {
     const probsRaw = predictWinProbs(this, VALUE_WEIGHTS, null);
     const probs = {};
     const deltas = {};
@@ -707,14 +707,27 @@ class CatanGame {
       probs[p.id] = pct;
       deltas[p.id] = prev ? Math.round((pct - (prev[p.id] || 0)) * 10) / 10 : 0;
     }
-    this.winProbHistory.push({
+    this.probSeq = (this.probSeq || 0) + 1;
+    const entry = {
+      seq: this.probSeq,
       step: this.winProbHistory.length + 1,
       turn: this.turnNumber,
       actor: actorName,
+      actorId,
       action: actionLabel,
       probs,
       deltas,
-    });
+    };
+    this.winProbHistory.push(entry);
+    if (actorId) {
+      if (!this.lastPlayerActionEval) this.lastPlayerActionEval = {};
+      this.lastPlayerActionEval[actorId] = {
+        seq: entry.seq,
+        turn: entry.turn,
+        action: entry.action,
+        delta: deltas[actorId] || 0,
+      };
+    }
     if (this.winProbHistory.length > 300) {
       // 古い履歴を間引かず先頭と直近を保持
       this.winProbHistory = [this.winProbHistory[0], ...this.winProbHistory.slice(-299)];
@@ -1216,6 +1229,7 @@ class CatanGame {
     const p = this.currentPlayer();
     const label = hex.terrain === 'desert' ? '砂漠' : `${RESOURCE_META[hex.terrain].name}(${hex.number})`;
     this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
+    this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
 
     // 隣接する他プレイヤー（手札1枚以上）を抽出
     const adjOwners = new Set();
@@ -1318,7 +1332,7 @@ class CatanGame {
     this.addLog(`🛤️ ${p.name} が街道を建設しました。`);
 
     this.updateLongestRoad();
-    this._recordProbHistory(p.name, '🛤️ 街道建設');
+    this._recordProbHistory(p.name, '🛤️ 街道建設', p.id);
 
     if (isFree) {
       this.freeRoadsToPlace -= 1;
@@ -1350,7 +1364,7 @@ class CatanGame {
 
     // 相手の街道を分断した可能性があるため最長交易路を再計算
     this.updateLongestRoad();
-    this._recordProbHistory(p.name, '🏠 開拓地建設');
+    this._recordProbHistory(p.name, '🏠 開拓地建設', p.id);
     this.checkVictory();
   }
 
@@ -1372,7 +1386,7 @@ class CatanGame {
     p.settlementsLeft += 1; // 開拓地コマが手元に戻る
     this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
     this._emitEvent('city', '🏰', '都市建設！', `${p.name} が都市にアップグレード（生産力2倍）`, 'gold');
-    this._recordProbHistory(p.name, '🏰 都市建設');
+    this._recordProbHistory(p.name, '🏰 都市建設', p.id);
 
     this.checkVictory();
   }
@@ -1399,7 +1413,7 @@ class CatanGame {
     this._recordWpaDelta(beforeProbs, 'dev', (pl, d) =>
       `第${this.turnNumber}T 発展カード引き(${p.name})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
-    this._recordProbHistory(p.name, '🃏 発展カード購入');
+    this._recordProbHistory(p.name, '🃏 発展カード購入', p.id);
     this.addLog(`🃏 ${p.name} が発展カードを1枚購入しました（残り山札: ${this.devDeck.length}枚）。`);
     this.checkVictory();
   }
@@ -1431,6 +1445,7 @@ class CatanGame {
       this.addLog(`⚔️ ${p.name} が【騎士】を使用！（累計 ${p.knightsPlayed} 枚）`);
       this._emitEvent('knight', '⚔️', '騎士発動！', `${p.name} が騎士を出撃（累計 ${p.knightsPlayed} 枚）`, 'red');
       this.updateLargestArmy();
+      this._recordProbHistory(p.name, '⚔️ 騎士発動', p.id);
       this.postRobberPhase = prevPhase;
       this.phase = 'robber_move';
       this.checkVictory();
@@ -1462,6 +1477,7 @@ class CatanGame {
       this.giveFromBank(p, r2, 1);
       this.addLog(`🎁 ${p.name} が【収穫】を使用！${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name}を獲得。`);
       this._emitEvent('year_of_plenty', '🎁', '収穫発動！', `${p.name} が ${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name} を獲得！`, 'emerald');
+      this._recordProbHistory(p.name, `🎁 収穫(${RESOURCE_META[r1].icon}${RESOURCE_META[r2].icon})`, p.id);
       return;
     }
 
@@ -1486,6 +1502,7 @@ class CatanGame {
       }
       this.addLog(`👑 ${p.name} が【独占】を発動！全員から${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name}を計 ${totalTaken} 枚回収！`);
       this._emitEvent('monopoly', '👑', '独占発動！！', `${p.name} が全員から ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を計 ${totalTaken} 枚回収！`, 'purple');
+      this._recordProbHistory(p.name, `👑 独占(${RESOURCE_META[resource].icon}×${totalTaken})`, p.id);
       return;
     }
   }
@@ -1532,6 +1549,7 @@ class CatanGame {
     this.bank[wantResource] -= 1;
     p.resources[wantResource] += 1;
     this.addLog(`⚓ ${p.name} が銀行/港貿易（${ratio}:1）：${RESOURCE_META[giveResource].icon}×${ratio} ➔ ${RESOURCE_META[wantResource].icon}×1`);
+    this._recordProbHistory(p.name, `⚓ 銀行貿易(${RESOURCE_META[giveResource].icon}→${RESOURCE_META[wantResource].icon})`, p.id);
   }
 
   proposeTrade(playerId, give, want, targetId = null) {
@@ -1621,7 +1639,7 @@ class CatanGame {
       proposer.resources[r] += this.activeTrade.want[r];
     }
     this.addLog(`✅ 交換成立！ ${proposer.name} ⇄ ${partner.name}`);
-    this._recordProbHistory(proposer.name, `🤝 ${partner.name}と交換成立`);
+    this._recordProbHistory(proposer.name, `🤝 ${partner.name}と交換成立`, proposer.id);
     this.activeTrade = null;
   }
 
@@ -1843,6 +1861,7 @@ class CatanGame {
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
       showWinProbInGame: this.showWinProbInGame,
+      lastMyActionEval: (this.lastPlayerActionEval && this.lastPlayerActionEval[viewerId]) || null,
       canUndo: isViewerTurn && this._isUndoablePhase() && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,
       validActions,
