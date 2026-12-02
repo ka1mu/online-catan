@@ -1658,9 +1658,17 @@ body {
   stroke-dasharray: 6 4;
   animation: robberHexPulse 1.3s ease-in-out infinite;
 }
+
 @keyframes robberHexPulse {
-  0%, 100% { stroke-opacity: 0.55; }
-  50% { stroke-opacity: 1; }
+
+  0%,
+  100% {
+    stroke-opacity: 0.55;
+  }
+
+  50% {
+    stroke-opacity: 1;
+  }
 }
 
 /* 行動評価(+/-)モード フローティングバッジ */
@@ -1682,30 +1690,42 @@ body {
   animation: evalPop 0.25s ease-out;
   white-space: nowrap;
 }
+
 .action-eval-toast.eval-pos {
   background: rgba(6, 78, 59, 0.95);
   border: 1.5px solid #34d399;
   color: #d1fae5;
 }
+
 .action-eval-toast.eval-neg {
   background: rgba(127, 29, 29, 0.95);
   border: 1.5px solid #f87171;
   color: #fee2e2;
 }
+
 .action-eval-toast.eval-zero {
   background: rgba(30, 41, 59, 0.95);
   border: 1.5px solid #94a3b8;
   color: #e2e8f0;
 }
+
 .action-eval-toast .eval-val {
   font-size: 0.96rem;
   padding: 1px 6px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.28);
 }
+
 @keyframes evalPop {
-  0% { opacity: 0; transform: translate(-50%, -8px) scale(0.92); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.92);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 /* インタラクティブ勝率グラフ詳細ボックス */
@@ -1716,6 +1736,7 @@ body {
   border-radius: 10px;
   padding: 8px 10px;
 }
+
 .wp-detail-head {
   display: flex;
   align-items: center;
@@ -1725,6 +1746,7 @@ body {
   font-size: 0.82rem;
   color: #fde68a;
 }
+
 .wp-detail-cause {
   font-size: 0.84rem;
   color: #f8fafc;
@@ -1734,12 +1756,14 @@ body {
   border-radius: 7px;
   border-left: 3px solid #fde047;
 }
+
 .wp-delta-row {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 7px;
 }
+
 .wp-delta-chip {
   background: rgba(15, 23, 42, 0.85);
   padding: 2px 7px;
@@ -1747,6 +1771,7 @@ body {
   font-size: 0.74rem;
   font-weight: 700;
 }
+
 .wp-turn-list {
   border-top: 1px dashed #334155;
   padding-top: 6px;
@@ -1756,6 +1781,7 @@ body {
   max-height: 120px;
   overflow-y: auto;
 }
+
 .wp-turn-ev {
   text-align: left;
   background: rgba(15, 23, 42, 0.55);
@@ -1766,6 +1792,7 @@ body {
   font-size: 0.72rem;
   cursor: pointer;
 }
+
 .wp-turn-ev.active {
   background: rgba(245, 158, 11, 0.18);
   border-color: #fbbf24;
@@ -1801,10 +1828,27 @@ body {
 .event-fx-card.shake-hit {
   animation: eventCutIn 0.28s cubic-bezier(0.16, 1, 0.3, 1), hitShake 0.45s ease-in-out 0.25s;
 }
+
 @keyframes hitShake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-10px) rotate(-1.5deg); }
-  40% { transform: translateX(10px) rotate(1.5deg); }
-  60% { transform: translateX(-7px) rotate(-1deg); }
-  80% { transform: translateX(7px) rotate(1deg); }
+
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20% {
+    transform: translateX(-10px) rotate(-1.5deg);
+  }
+
+  40% {
+    transform: translateX(10px) rotate(1.5deg);
+  }
+
+  60% {
+    transform: translateX(-7px) rotate(-1deg);
+  }
+
+  80% {
+    transform: translateX(7px) rotate(1deg);
+  }
 }

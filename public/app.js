@@ -1990,9 +1990,14 @@ ${wEntries}
         if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
         text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       } else {
+        const sbAnon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2d4b3NlbnpiYnh2dHd0Z3JqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDk4NDIsImV4cCI6MjEwODg4NTg0Mn0.8xSevsRv0u42rgyY3mKjHpb5khXeoy6RRwQTvURAH0A';
         const resp = await fetch('https://jpggxosenzbbxvtwtgrj.supabase.co/functions/v1/catan-llm-explain', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${sbAnon}`,
+            'apikey': sbAnon,
+          },
           body: JSON.stringify({ prompt }),
         });
         const json = await resp.json();
