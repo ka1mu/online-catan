@@ -446,6 +446,8 @@
       if (state.game.phase !== 'main') state.buildMode = null;
       if (prevPhase !== 'finished' && state.game.phase === 'finished') {
         state.finishedShown = false;
+        reviewState.matchSummary = '';
+        reviewState.llmCache = {};
       }
 
       // 初回ロード（リロード復帰等）は既存サイコロをアニメーション済みとして扱う
@@ -1709,6 +1711,13 @@
         <div>💀 <strong>一番不運だった王</strong>：${escapeHtml(unluckiest.name)}（運WPA ${unluckiest.luck.wpaTotal >= 0 ? '+' : ''}${unluckiest.luck.wpaTotal}%）</div>
         <div>😭 <strong>一番被害を受けた王</strong>：${escapeHtml(mostRobbed.name)}（被強奪 ${mostRobbed.luck.stolenFromCards}枚 / バースト ${mostRobbed.luck.burstLostCards}枚）</div>
       </div>
+      <div class="luck-section" style="margin-bottom:10px">
+        <h4>${t('matchSummaryTitle')}</h4>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" id="btn-run-match-llm" class="btn btn-sm btn-primary" style="flex:1" onclick="window._runMatchLlmSummary()">${t('matchSummaryBtn')}</button>
+        </div>
+        <div id="match-llm-out" style="font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;${reviewState.matchSummary ? 'background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;' : ''}">${escapeHtml(reviewState.matchSummary || '')}</div>
+      </div>
       ${buildLuckHtml(g)}
       <div class="modal-actions">
         ${(g.reviewMoments || []).length > 0 ? '<button class="btn btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り＆LLM解説</button>' : ''}
@@ -1859,7 +1868,97 @@ ${wEntries}
 上記の数値と学習重みを根拠にして、戦略的な理由（生産力・VP効率・バースト回避・テンポ等）を分かりやすく解説してください。`;
   }
 
-  let reviewState = { idx: 0, llmCache: {} };
+  let reviewState = { idx: 0, llmCache: {}, matchSummary: '' };
+
+  async function callLlmApi(prompt) {
+    const apiKey = (localStorage.getItem('catan_gemini_key') || '').trim();
+    if (apiKey) {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
+      return json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+    const sbAnon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2d4b3NlbnpiYnh2dHd0Z3JqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDk4NDIsImV4cCI6MjEwODg4NTg0Mn0.8xSevsRv0u42rgyY3mKjHpb5khXeoy6RRwQTvURAH0A';
+    const resp = await fetch('https://jpggxosenzbbxvtwtgrj.supabase.co/functions/v1/catan-llm-explain', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${sbAnon}`,
+        'apikey': sbAnon,
+      },
+      body: JSON.stringify({ prompt }),
+    });
+    const json = await resp.json();
+    if (!resp.ok) throw new Error(json?.error || `HTTP ${resp.status}`);
+    return json?.text || '';
+  }
+
+  function buildMatchSummaryPrompt(g) {
+    const winner = g.players.find((p) => p.id === g.winnerId);
+    const meP = getMePlayer();
+    const playersSummary = [...g.players]
+      .sort((a, b) => b.totalVP - a.totalVP)
+      .map((p, i) => {
+        const vb = p.vpBreakdown || {};
+        const lk = p.luck;
+        return `${i + 1}位 ${p.name}${p.id === state.me.id ? '(対象プレイヤー)' : ''}: ${p.totalVP}VP [開拓地${vb.settlements || 0}, 都市${vb.cities || 0}, 最長${vb.longestRoad ? 'あり' : 'なし'}, 最大騎士${vb.largestArmy ? 'あり' : 'なし'}, 秘密VP${vb.vpCards || 0}] | 運WPA合計:${lk.wpaTotal}% (出目:${lk.wpaDice}%, 強奪:${lk.wpaSteal}%, バースト:${lk.wpaBurst}%, 発展:${lk.wpaDevDraw}%) | 資源実獲得${lk.actualGainedByDice}/期待${lk.expectedGainedByDice.toFixed(1)} | 被奪${lk.stolenFromCards}枚 / バースト${lk.burstLostCards}枚`;
+      }).join('\n');
+
+    const tps = (g.luckStats?.turningPoints || []).slice(0, 6).map((tp) => `- ${tp.desc}`).join('\n');
+    const moments = g.reviewMoments || [];
+    const bigMistakes = [...moments]
+      .filter((m) => m.regret >= 1.5)
+      .sort((a, b) => b.regret - a.regret)
+      .slice(0, 3)
+      .map((m) => `- ${m.mode === 'setup' ? '初期配置' : `第${m.turn}T`}: 実際「${m.chosen.label}」 vs AI最善「${m.best.label}」(差-${m.regret}${m.mode === 'setup' ? '点' : '%'})`)
+      .join('\n');
+
+    return `あなたはカタンのプロ解説者・コーチです。以下の試合全体データをもとに、この試合を振り返って総評してください。${t('llmMatchLangInstruction')}
+
+【試合概要】
+- 優勝: ${winner?.name || ''}（${winner?.totalVP || 10}VP / 第${g.turnNumber}ターン決着 / 総サイコロ${g.luckStats?.totalRolls || 0}回 / 7の回数:${g.luckStats?.diceCounts?.[7] || 0}回）
+- 対象プレイヤー: ${meP?.name || ''}
+
+【全プレイヤー最終成績＆運WPA】
+${playersSummary}
+
+【試合を動かした主なターニングポイント】
+${tps || '（特記なし）'}
+
+【対象プレイヤーの主なAI分岐点】
+${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプレイ）'}`;
+  }
+
+  window._runMatchLlmSummary = async () => {
+    const g = state.game;
+    if (!g) return;
+    const outEl = $('match-llm-out');
+    const btn = $('btn-run-match-llm');
+    if (btn) btn.disabled = true;
+    if (outEl) {
+      outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#fde68a;background:rgba(30,41,59,0.7);padding:8px;border-radius:8px;';
+      outEl.textContent = t('llmLoading');
+    }
+    try {
+      const text = (await callLlmApi(buildMatchSummaryPrompt(g))) || '解説を取得できませんでした';
+      reviewState.matchSummary = text;
+      if (outEl) {
+        outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;';
+        outEl.textContent = text;
+      }
+    } catch (err) {
+      if (outEl) {
+        outEl.style.cssText = 'font-size:0.78rem;color:#fca5a5;padding:6px;';
+        outEl.textContent = `⚠️ AI分析エラー: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 
   function openReviewModal(idx = null) {
     const g = state.game;
@@ -1975,36 +2074,11 @@ ${wEntries}
     if (btn) btn.disabled = true;
     if (outEl) {
       outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#fde68a;background:rgba(30,41,59,0.7);padding:8px;border-radius:8px;';
-      outEl.textContent = '🤖 LLMが盤面と学習重みを分析中...';
+      outEl.textContent = t('llmLoading');
     }
     try {
       const prompt = buildLlmPromptForMoment(m, g);
-      let text = '';
-      if (apiKey) {
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        });
-        const json = await resp.json();
-        if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
-        text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      } else {
-        const sbAnon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2d4b3NlbnpiYnh2dHd0Z3JqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDk4NDIsImV4cCI6MjEwODg4NTg0Mn0.8xSevsRv0u42rgyY3mKjHpb5khXeoy6RRwQTvURAH0A';
-        const resp = await fetch('https://jpggxosenzbbxvtwtgrj.supabase.co/functions/v1/catan-llm-explain', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${sbAnon}`,
-            'apikey': sbAnon,
-          },
-          body: JSON.stringify({ prompt }),
-        });
-        const json = await resp.json();
-        if (!resp.ok) throw new Error(json?.error || `HTTP ${resp.status}`);
-        text = json?.text || '';
-      }
-      if (!text) text = '解説を取得できませんでした';
+      const text = (await callLlmApi(prompt)) || '解説を取得できませんでした';
       reviewState.llmCache[m.id] = text;
       if (outEl) {
         outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;';
