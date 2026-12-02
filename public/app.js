@@ -934,6 +934,9 @@
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
     $('act-buy-dev').disabled = !(isMain && g.devDeckCount > 0 && hand.sheep >= 1 && hand.wheat >= 1 && hand.ore >= 1);
+    $('act-buy-dev').innerHTML = g.devDeckCount > 0
+      ? `${t('actBuyDev')} <small>${t('costDev')}(残${g.devDeckCount})</small>`
+      : `${t('actBuyDev')} <small>売切(0)</small>`;
     $('act-bank-trade').disabled = !isMain;
     $('act-player-trade').disabled = !isMain;
     const undoBtn = $('act-undo');
