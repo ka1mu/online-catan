@@ -31,6 +31,7 @@
     diceRolling: false,
     openVpPlayerId: null,
     showActionEval: localStorage.getItem('catan_action_eval') === '1',
+    showAiAssist: localStorage.getItem('catan_ai_assist') === '1',
     lastActionEvalSeq: 0,
     selectedChartIdx: null,
   };
@@ -64,7 +65,26 @@
       btnModal.textContent = state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff');
       btnModal.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
     }
+    const assistLbl = state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff');
+    const btnAssistLobby = $('btn-toggle-ai-assist');
+    if (btnAssistLobby) {
+      btnAssistLobby.textContent = assistLbl;
+      btnAssistLobby.className = `btn btn-sm ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}`;
+    }
+    const btnAssistModal = $('btn-modal-toggle-ai-assist');
+    if (btnAssistModal) {
+      btnAssistModal.textContent = assistLbl;
+      btnAssistModal.className = `btn btn-sm ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}`;
+    }
   }
+
+  window._toggleAiAssist = () => {
+    state.showAiAssist = !state.showAiAssist;
+    localStorage.setItem('catan_ai_assist', state.showAiAssist ? '1' : '0');
+    updateActionEvalButtons();
+    if (state.game) renderAll();
+    showToast(state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff'), state.showAiAssist);
+  };
 
   function applyStaticI18n() {
     const lang = i18n ? i18n.getLang() : 'ja';
@@ -359,6 +379,9 @@
 
   $('btn-toggle-action-eval').addEventListener('click', () => {
     window._toggleActionEval();
+  });
+  $('btn-toggle-ai-assist').addEventListener('click', () => {
+    window._toggleAiAssist();
   });
   applyStaticI18n();
 
@@ -797,6 +820,23 @@
       html += `<circle cx="${v.x}" cy="${v.y}" r="11.5" class="vertex-target" onclick="window._onVertexClick(${vid})" />`;
     }
 
+    // 6.5. AIアシストON時：推奨1位の頂点/辺を盤面に緑リングでリアルタイムガイド
+    if (state.showAiAssist && isMyTurn && g.liveAssist && g.liveAssist.items?.length > 0) {
+      const topHl = g.liveAssist.items[0].highlight;
+      if (topHl && topHl.vertexId !== undefined) {
+        const v = b.vertices[topHl.vertexId];
+        if (v) {
+          html += `<circle cx="${v.x}" cy="${v.y}" r="18" fill="none" stroke="#34d399" stroke-width="3.6" stroke-dasharray="5 3" pointer-events="none" />`;
+          html += `<text x="${v.x}" y="${v.y - 21}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${g.liveAssist.items[0].recommendPct}%</text>`;
+        }
+      } else if (topHl && topHl.edgeId !== undefined) {
+        const e = b.edges[topHl.edgeId];
+        if (e) {
+          html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#34d399" stroke-width="11" stroke-linecap="round" opacity="0.6" pointer-events="none" />`;
+        }
+      }
+    }
+
     svg.innerHTML = html;
   }
 
@@ -835,6 +875,31 @@
 
     const isFinished = g.phase === 'finished';
     $('action-bar').classList.toggle('hidden', isFinished);
+
+    // 麻雀AI（Mortal / NAGA）風 リアルタイム推奨行動バー
+    const assistEl = $('ai-assist-bar');
+    if (assistEl) {
+      const la = state.showAiAssist && isMyTurn && !isFinished ? g.liveAssist : null;
+      if (!la || !la.items || la.items.length === 0) {
+        assistEl.classList.add('hidden');
+      } else {
+        assistEl.classList.remove('hidden');
+        const medals = ['🥇', '🥈', '🥉'];
+        assistEl.innerHTML = `
+          <div class="assist-head">${t('aiAssistTitle')}</div>
+          <div class="assist-list">
+            ${la.items.map((it, i) => `
+              <div class="assist-item ${i === 0 ? 'top1' : ''}">
+                <div class="assist-row">
+                  <span class="assist-lbl">${medals[i] || ''} ${escapeHtml(it.label)}</span>
+                  <strong class="assist-pct">${it.recommendPct}%</strong>
+                </div>
+                <div class="assist-gauge"><div class="assist-fill ${i === 0 ? 'top1' : ''}" style="width:${it.recommendPct}%"></div></div>
+              </div>
+            `).join('')}
+          </div>`;
+      }
+    }
     const finBar = $('finished-bar');
     finBar.classList.toggle('hidden', !isFinished);
     if (isFinished) {
@@ -1281,6 +1346,9 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
         <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleActionEval()">
           ${state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff')}
+        </button>
+        <button id="btn-modal-toggle-ai-assist" type="button" class="btn btn-sm ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleAiAssist()">
+          ${state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff')}
         </button>
         ${(state.game.reviewMoments || []).length > 0 ? `<button type="button" class="btn btn-sm btn-purple" onclick="window._openReviewModal()">${t('reviewBtn')}</button>` : ''}
       </div>

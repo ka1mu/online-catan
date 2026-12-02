@@ -1824,6 +1824,72 @@ body {
   color: #fef3c7;
 }
 
+/* 麻雀AI風リアルタイム推奨行動アシストバー */
+.ai-assist-bar {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 10px;
+  padding: 5px 8px;
+  margin-bottom: 4px;
+}
+.assist-head {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #6ee7b7;
+  margin-bottom: 4px;
+}
+.assist-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.assist-item {
+  background: rgba(30, 41, 59, 0.75);
+  border-radius: 7px;
+  padding: 3px 6px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.assist-item.top1 {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(6, 78, 59, 0.35);
+}
+.assist-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+}
+.assist-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e2e8f0;
+}
+.assist-pct {
+  color: #fde68a;
+  font-size: 0.76rem;
+  flex-shrink: 0;
+}
+.assist-item.top1 .assist-pct { color: #6ee7b7; }
+.assist-gauge {
+  height: 4px;
+  background: rgba(15, 23, 42, 0.8);
+  border-radius: 999px;
+  margin-top: 3px;
+  overflow: hidden;
+}
+.assist-fill {
+  height: 100%;
+  background: #38bdf8;
+  border-radius: 999px;
+}
+.assist-fill.top1 { background: #34d399; }
+
+@media (max-width: 900px) {
+  .assist-list { grid-template-columns: 1fr; gap: 3px; }
+}
+
 /* 盗賊強奪・独占被害の衝撃シェイク演出 */
 .event-fx-card.shake-hit {
   animation: eventCutIn 0.28s cubic-bezier(0.16, 1, 0.3, 1), hitShake 0.45s ease-in-out 0.25s;

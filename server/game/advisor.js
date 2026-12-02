@@ -341,10 +341,60 @@ function evaluateSetupCandidates(game, playerId) {
   return { baseWinProbPct: 25, candidates: scored };
 }
 
+// 麻雀AI（Mortal / NAGA）風のリアルタイム推奨行動％（温度付きSoftmax分布）を算出
+function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  if (!game || game.currentPlayer().id !== playerId) return null;
+  let evalRes = null;
+  let temp = 2.5;
+  let isSetup = false;
+
+  if (game.phase === 'setup_settlement') {
+    evalRes = evaluateSetupCandidates(game, playerId);
+    temp = 2.2;
+    isSetup = true;
+  } else if (game.phase === 'main') {
+    evalRes = evaluateMainCandidates(game, playerId, weights);
+    temp = 2.4;
+  } else {
+    return null;
+  }
+
+  if (!evalRes || !evalRes.candidates || evalRes.candidates.length === 0) return null;
+  const top = evalRes.candidates.slice(0, 4);
+  const maxVal = Math.max(...top.map((c) => c.winProbPct));
+  const exps = top.map((c) => Math.exp(Math.max(-20, Math.min(20, (c.winProbPct - maxVal) / temp))));
+  const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+
+  const items = top.slice(0, 3).map((c, i) => ({
+    rank: i + 1,
+    actionType: c.actionType,
+    label: c.label,
+    highlight: c.highlight,
+    recommendPct: Math.max(1, Math.round((exps[i] / sumE) * 100)),
+    winProbPct: c.winProbPct,
+    deltaPct: c.deltaPct,
+    isSetup,
+  }));
+
+  // 表示合計がちょうど100%になるよう1位で微調整
+  const sumPct = items.reduce((s, x) => s + x.recommendPct, 0);
+  if (items.length > 0 && sumPct !== 100) {
+    items[0].recommendPct = Math.max(1, items[0].recommendPct + (100 - sumPct));
+  }
+
+  return {
+    phase: game.phase,
+    isSetup,
+    baseWinProbPct: evalRes.baseWinProbPct,
+    items,
+  };
+}
+
 module.exports = {
   FEATURE_LABELS,
   captureSnapshot,
   evaluateMainCandidates,
   evaluateSetupCandidates,
+  computeLiveAssist,
   vertexSummary,
 };

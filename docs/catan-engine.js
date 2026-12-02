@@ -15,50 +15,683 @@
 
   __define('bot_weights.json', function(require, module) {
     module.exports = {
-  "trainedAt": "2026-12-02T16:24:52.408Z",
+  "trainedAt": "2026-12-02T18:00:40.311Z",
   "gamesSimulated": 600,
-  "valueSamples": 5737,
-  "botTradesExecuted": 594,
+  "valueSamples": 5828,
+  "botTradesExecuted": 603,
   "bestWeights": {
-    "pipWeight": 1.14,
-    "diversityWeight": 2.3,
-    "wheatOreWeight": 1.28,
-    "woodBrickWeight": 0.87,
-    "harborWeight": 1.51,
-    "cityBonus": 13.94,
-    "settlementBonus": 11.3,
-    "devCardBonus": 6.84,
-    "roadBonus": 4.29,
+    "pipWeight": 0.82,
+    "diversityWeight": 1.79,
+    "wheatOreWeight": 1.73,
+    "woodBrickWeight": 1.58,
+    "harborWeight": 2.13,
+    "cityBonus": 12.59,
+    "settlementBonus": 11.1,
+    "devCardBonus": 5.52,
+    "roadBonus": 6.1,
     "bankTradeThreshold": 5,
-    "keepWheatOreOnDiscard": 1.68
+    "keepWheatOreOnDiscard": 1.85
   },
   "valueWeights": {
-    "vp": 0.848,
-    "vpDiff": 0.279,
-    "cities": 0.536,
-    "settlements": 0.172,
-    "longestRoad": 0.326,
-    "largestArmy": 0.381,
-    "knights": 0.102,
-    "prodTotal": 0.032,
-    "prodWheatOre": 0.003,
-    "prodWoodBrick": -0.014,
-    "handTotal": 0.093,
-    "handWheatOre": 0.103,
-    "burstRisk": -0.201,
-    "unplayedDevs": 0.241,
-    "harborCount": 0.149,
-    "blockedPips": -0.027,
-    "earlyHandTotal": 0.166,
-    "earlyProdTotal": 0.031,
-    "lateVpUrgency": 0.527,
-    "maxOppUnplayedDevs": -0.149,
-    "resDiversity": 0.102,
-    "roadLength": 0.024
+    "vp": 0.849,
+    "vpDiff": 0.274,
+    "cities": 0.538,
+    "settlements": 0.181,
+    "longestRoad": 0.332,
+    "largestArmy": 0.367,
+    "knights": 0.05,
+    "prodTotal": 0.025,
+    "prodWheatOre": -0.024,
+    "prodWoodBrick": 0.039,
+    "handTotal": 0.087,
+    "handWheatOre": 0.099,
+    "burstRisk": -0.211,
+    "unplayedDevs": 0.237,
+    "harborCount": 0.153,
+    "blockedPips": -0.008,
+    "earlyHandTotal": 0.168,
+    "earlyProdTotal": 0.011,
+    "lateVpUrgency": 0.526,
+    "maxOppUnplayedDevs": -0.141,
+    "resDiversity": 0.108,
+    "roadLength": 0.052
+  },
+  "mlpWeights": {
+    "W1": [
+      [
+        0.099,
+        0.171,
+        0.063,
+        -0.139,
+        -0.007,
+        0.06,
+        0.044,
+        0.022,
+        -0.064,
+        -0.03,
+        0.122,
+        0.095,
+        -0.081,
+        -0.05,
+        -0.03,
+        -0.06,
+        0.132,
+        0.039,
+        0.039,
+        0.043,
+        0.083,
+        -0.091
+      ],
+      [
+        0.015,
+        -0.206,
+        -0.105,
+        0.03,
+        -0.205,
+        -0.094,
+        -0.14,
+        0.084,
+        -0.058,
+        -0.086,
+        -0.022,
+        -0.007,
+        0.205,
+        0.007,
+        -0.145,
+        0.062,
+        -0.005,
+        0.055,
+        0.146,
+        -0.004,
+        -0.01,
+        0.071
+      ],
+      [
+        0.136,
+        0.26,
+        -0.115,
+        0.072,
+        0.048,
+        0.262,
+        0.038,
+        -0.023,
+        0.089,
+        0.028,
+        0.113,
+        0.083,
+        0.031,
+        -0.096,
+        0.12,
+        0.03,
+        0.115,
+        -0.022,
+        0.126,
+        0.049,
+        0.128,
+        -0.111
+      ],
+      [
+        -0.041,
+        -0.279,
+        0.044,
+        -0.049,
+        -0.182,
+        -0.017,
+        -0.061,
+        -0.03,
+        0.122,
+        -0.05,
+        -0.074,
+        0.068,
+        0.039,
+        0.073,
+        -0.026,
+        0.141,
+        0.042,
+        -0.024,
+        -0.057,
+        0.032,
+        -0.027,
+        0.201
+      ],
+      [
+        0.054,
+        -0.237,
+        -0.147,
+        0.206,
+        -0.15,
+        -0.239,
+        0.152,
+        -0.033,
+        0.011,
+        -0.063,
+        -0.093,
+        -0.095,
+        0.136,
+        0.084,
+        -0.018,
+        0.065,
+        -0.204,
+        -0.111,
+        0.057,
+        -0.046,
+        0.168,
+        0.355
+      ],
+      [
+        -0.125,
+        0.004,
+        -0.047,
+        -0.075,
+        0.158,
+        0.1,
+        0.09,
+        0.017,
+        0.076,
+        -0.023,
+        0.122,
+        -0.105,
+        -0.129,
+        -0.163,
+        0.002,
+        0.072,
+        0.091,
+        -0.084,
+        -0.056,
+        0,
+        -0.074,
+        -0.058
+      ],
+      [
+        -0.018,
+        0.198,
+        0.004,
+        0.048,
+        0.028,
+        0.12,
+        -0.019,
+        -0.118,
+        -0.134,
+        0.042,
+        0.104,
+        -0.009,
+        -0.026,
+        0.052,
+        0.124,
+        -0.071,
+        0.17,
+        0.009,
+        -0.127,
+        0.031,
+        -0.014,
+        -0.077
+      ],
+      [
+        0.073,
+        0.038,
+        0,
+        -0.025,
+        0.115,
+        0.113,
+        -0.118,
+        0.088,
+        -0.026,
+        0.068,
+        0.002,
+        0.096,
+        0.032,
+        0.03,
+        -0.089,
+        0.072,
+        -0.045,
+        0.088,
+        -0.134,
+        0.111,
+        -0.117,
+        -0.133
+      ],
+      [
+        -0.079,
+        0.011,
+        -0.04,
+        0.068,
+        -0.093,
+        -0.119,
+        -0.102,
+        0.07,
+        -0.054,
+        -0.027,
+        -0.064,
+        -0.108,
+        -0.048,
+        -0.082,
+        0.002,
+        -0.117,
+        -0.034,
+        0.087,
+        -0.054,
+        -0.001,
+        -0.103,
+        0.009
+      ],
+      [
+        -0.102,
+        0.031,
+        0,
+        0.026,
+        -0.154,
+        -0.081,
+        -0.005,
+        0.107,
+        0.114,
+        -0.018,
+        0.015,
+        -0.087,
+        0.092,
+        0.034,
+        0.071,
+        -0.083,
+        -0.111,
+        -0.127,
+        -0.009,
+        0.063,
+        -0.006,
+        -0.024
+      ],
+      [
+        0.016,
+        -0.003,
+        -0.027,
+        -0.089,
+        0.073,
+        -0.115,
+        -0.051,
+        0.043,
+        0.117,
+        0.091,
+        -0.007,
+        0.116,
+        0.055,
+        0.039,
+        -0.111,
+        0.085,
+        0.065,
+        0.014,
+        0.091,
+        -0.088,
+        -0.063,
+        -0.034
+      ],
+      [
+        -0.07,
+        -0.106,
+        -0.125,
+        -0.083,
+        0.035,
+        0.034,
+        -0.062,
+        -0.004,
+        -0.07,
+        -0.068,
+        -0.011,
+        0.001,
+        -0.029,
+        -0.088,
+        0.005,
+        0.052,
+        -0.029,
+        0.066,
+        -0.049,
+        -0.119,
+        -0.055,
+        0.089
+      ],
+      [
+        -0.094,
+        -0.325,
+        -0.028,
+        0.032,
+        -0.168,
+        -0.137,
+        0.019,
+        -0.025,
+        0.192,
+        -0.119,
+        0.044,
+        -0.054,
+        0.08,
+        0.078,
+        0.013,
+        0.009,
+        -0.025,
+        0.102,
+        -0.042,
+        0.089,
+        0.038,
+        0.222
+      ],
+      [
+        -0.009,
+        0.513,
+        0.115,
+        -0.245,
+        0.423,
+        0.336,
+        -0.142,
+        -0.012,
+        0.012,
+        0.227,
+        0.019,
+        0.162,
+        -0.325,
+        -0.305,
+        0.045,
+        -0.009,
+        0.237,
+        0.088,
+        0.003,
+        -0.122,
+        -0.2,
+        -0.466
+      ],
+      [
+        0.111,
+        0.3,
+        -0.016,
+        -0.084,
+        0.268,
+        0.298,
+        0.019,
+        -0.084,
+        0.049,
+        0.071,
+        -0.032,
+        0.16,
+        0.009,
+        -0.16,
+        0.009,
+        0.075,
+        0.013,
+        -0.059,
+        0.013,
+        0.046,
+        0.023,
+        -0.162
+      ],
+      [
+        0.057,
+        -0.394,
+        -0.077,
+        0.101,
+        -0.327,
+        -0.233,
+        0,
+        0.089,
+        -0.088,
+        -0.092,
+        -0.136,
+        -0.109,
+        0.252,
+        0.162,
+        -0.053,
+        0.121,
+        -0.124,
+        -0.021,
+        0.152,
+        0.034,
+        0.167,
+        0.277
+      ],
+      [
+        -0.09,
+        -0.002,
+        0.07,
+        -0.079,
+        0.018,
+        -0.103,
+        -0.104,
+        -0.067,
+        -0.027,
+        -0.09,
+        -0.061,
+        0.004,
+        0.05,
+        -0.039,
+        -0.088,
+        0.096,
+        0.048,
+        -0.073,
+        0.017,
+        0.035,
+        -0.02,
+        0.06
+      ],
+      [
+        0.13,
+        -0.105,
+        -0.044,
+        0.161,
+        -0.169,
+        0.022,
+        -0.094,
+        -0.019,
+        -0.059,
+        -0.077,
+        -0.003,
+        0.019,
+        -0.054,
+        0.092,
+        0.006,
+        0.019,
+        -0.16,
+        -0.065,
+        0.119,
+        -0.062,
+        0.092,
+        0.031
+      ],
+      [
+        0.124,
+        0.216,
+        -0.011,
+        -0.048,
+        0.112,
+        -0.018,
+        0.06,
+        0.076,
+        -0.048,
+        -0.024,
+        0.012,
+        -0.006,
+        0.007,
+        0.063,
+        0.012,
+        -0.099,
+        -0.052,
+        0.025,
+        -0.012,
+        0.06,
+        -0.086,
+        -0.115
+      ],
+      [
+        -0.115,
+        0.037,
+        0.035,
+        0.069,
+        0.122,
+        -0.025,
+        0.066,
+        -0.113,
+        -0.069,
+        0,
+        -0.028,
+        -0.069,
+        -0.055,
+        -0.099,
+        0.138,
+        -0.103,
+        -0.086,
+        0.017,
+        0.076,
+        -0.065,
+        0.071,
+        0.072
+      ],
+      [
+        0.119,
+        0.361,
+        -0.026,
+        -0.157,
+        0.388,
+        0.278,
+        0.209,
+        0.014,
+        -0.027,
+        0.096,
+        -0.001,
+        0.05,
+        -0.245,
+        -0.275,
+        0.173,
+        0.003,
+        0.166,
+        0.074,
+        0.09,
+        -0.02,
+        0.138,
+        -0.391
+      ],
+      [
+        0.124,
+        0.069,
+        -0.043,
+        -0.048,
+        0.159,
+        0.238,
+        0.087,
+        -0.13,
+        -0.151,
+        -0.177,
+        -0.081,
+        -0.007,
+        -0.006,
+        -0.106,
+        -0.037,
+        0.029,
+        0.101,
+        -0.024,
+        0.064,
+        -0.108,
+        0.077,
+        -0.12
+      ],
+      [
+        0.08,
+        0.341,
+        0.05,
+        -0.076,
+        0.298,
+        0.193,
+        -0.159,
+        0.032,
+        -0.164,
+        -0.09,
+        0.107,
+        0.002,
+        0.004,
+        -0.018,
+        0.153,
+        -0.083,
+        0.2,
+        0.088,
+        -0.158,
+        -0.129,
+        0.023,
+        -0.322
+      ],
+      [
+        0.122,
+        -0.007,
+        0.121,
+        -0.067,
+        -0.009,
+        0.006,
+        -0.116,
+        -0.037,
+        0.016,
+        0.058,
+        0.127,
+        0.124,
+        0.018,
+        -0.036,
+        -0.076,
+        0.026,
+        0.081,
+        -0.057,
+        -0.097,
+        0.004,
+        0.012,
+        0.038
+      ]
+    ],
+    "b1": [
+      0.001,
+      0.025,
+      -0.028,
+      0.038,
+      0.059,
+      -0.003,
+      -0.022,
+      -0.011,
+      -0.011,
+      0.013,
+      0.001,
+      0,
+      0.111,
+      -0.136,
+      -0.038,
+      0.031,
+      0.004,
+      0.03,
+      -0.006,
+      -0.006,
+      0.003,
+      0.002,
+      -0.011,
+      -0.002
+    ],
+    "W2": [
+      -0.209,
+      0.319,
+      -0.359,
+      0.283,
+      0.529,
+      -0.198,
+      -0.242,
+      -0.129,
+      0.095,
+      0.124,
+      0.03,
+      0.005,
+      0.394,
+      -1.008,
+      -0.463,
+      0.655,
+      0.046,
+      0.196,
+      -0.153,
+      -0.073,
+      -0.761,
+      -0.28,
+      -0.534,
+      -0.024
+    ],
+    "b2": 0
   },
   "insights": {
-    "wpaHighWinRate": 42.2,
-    "wpaLowWinRate": 16.9
+    "wpaHighWinRate": 59.3,
+    "wpaLowWinRate": 7.8
   }
 };
   });
@@ -542,19 +1175,59 @@ function dot(features, weights) {
   return s;
 }
 
+// 特徴量スケーリング係数（MLP入力を概ね [-2, +2] に収める）
+const FEATURE_SCALES = {
+  vp: 10, vpDiff: 5, cities: 4, settlements: 5,
+  longestRoad: 1, largestArmy: 1, knights: 4,
+  prodTotal: 25, prodWheatOre: 12, prodWoodBrick: 12,
+  handTotal: 10, handWheatOre: 5, burstRisk: 5,
+  unplayedDevs: 4, harborCount: 3, blockedPips: 10,
+  earlyHandTotal: 6, earlyProdTotal: 15, lateVpUrgency: 3,
+  maxOppUnplayedDevs: 4, resDiversity: 5, roadLength: 8,
+};
+
+function featuresToVec(features) {
+  return FEATURE_NAMES.map((k) => (features[k] || 0) / (FEATURE_SCALES[k] || 1));
+}
+
+// 2層残差ニューラルネットワーク（22 -> H(tanh) -> 1）の順伝播
+function mlpForward(vec, mlp) {
+  if (!mlp || !mlp.W1 || !mlp.W2) return 0;
+  const H = mlp.W1.length;
+  let out = mlp.b2 || 0;
+  for (let h = 0; h < H; h++) {
+    const row = mlp.W1[h];
+    let z = mlp.b1[h] || 0;
+    for (let j = 0; j < vec.length; j++) {
+      z += row[j] * vec[j];
+    }
+    out += mlp.W2[h] * Math.tanh(z);
+  }
+  return out;
+}
+
+let GLOBAL_MLP = null;
+function setGlobalMlp(mlp) {
+  GLOBAL_MLP = mlp || null;
+}
+
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
-// observerId を渡すと、そのプレイヤーから見える情報のみ（相手の秘密発展カードを見ない）で計算する
-function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null) {
+// Linear + 2層MLP の残差ニューラルネットワークで特徴量間の非線形相互作用まで評価する
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null, mlpOverride = undefined) {
   if (game.phase === 'finished' && game.winnerId) {
     const out = {};
     for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
     return out;
   }
 
+  const mlp = mlpOverride !== undefined ? mlpOverride : GLOBAL_MLP;
+
   const logits = game.players.map((p) => {
     const f = extractPlayerFeatures(game, p, observerId);
     if (f.vp >= 10) return { id: p.id, z: 30 };
-    return { id: p.id, z: dot(f, weights) };
+    const zLin = dot(f, weights);
+    const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
+    return { id: p.id, z: zLin + zNn };
   });
 
   const maxZ = Math.max(...logits.map((x) => x.z));
@@ -568,8 +1241,12 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
 
 module.exports = {
   FEATURE_NAMES,
+  FEATURE_SCALES,
   DEFAULT_VALUE_WEIGHTS,
   extractPlayerFeatures,
+  featuresToVec,
+  mlpForward,
+  setGlobalMlp,
   predictWinProbs,
 };
 
@@ -918,11 +1595,61 @@ function evaluateSetupCandidates(game, playerId) {
   return { baseWinProbPct: 25, candidates: scored };
 }
 
+// 麻雀AI（Mortal / NAGA）風のリアルタイム推奨行動％（温度付きSoftmax分布）を算出
+function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  if (!game || game.currentPlayer().id !== playerId) return null;
+  let evalRes = null;
+  let temp = 2.5;
+  let isSetup = false;
+
+  if (game.phase === 'setup_settlement') {
+    evalRes = evaluateSetupCandidates(game, playerId);
+    temp = 2.2;
+    isSetup = true;
+  } else if (game.phase === 'main') {
+    evalRes = evaluateMainCandidates(game, playerId, weights);
+    temp = 2.4;
+  } else {
+    return null;
+  }
+
+  if (!evalRes || !evalRes.candidates || evalRes.candidates.length === 0) return null;
+  const top = evalRes.candidates.slice(0, 4);
+  const maxVal = Math.max(...top.map((c) => c.winProbPct));
+  const exps = top.map((c) => Math.exp(Math.max(-20, Math.min(20, (c.winProbPct - maxVal) / temp))));
+  const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+
+  const items = top.slice(0, 3).map((c, i) => ({
+    rank: i + 1,
+    actionType: c.actionType,
+    label: c.label,
+    highlight: c.highlight,
+    recommendPct: Math.max(1, Math.round((exps[i] / sumE) * 100)),
+    winProbPct: c.winProbPct,
+    deltaPct: c.deltaPct,
+    isSetup,
+  }));
+
+  // 表示合計がちょうど100%になるよう1位で微調整
+  const sumPct = items.reduce((s, x) => s + x.recommendPct, 0);
+  if (items.length > 0 && sumPct !== 100) {
+    items[0].recommendPct = Math.max(1, items[0].recommendPct + (100 - sumPct));
+  }
+
+  return {
+    phase: game.phase,
+    isSetup,
+    baseWinProbPct: evalRes.baseWinProbPct,
+    items,
+  };
+}
+
 module.exports = {
   FEATURE_LABELS,
   captureSnapshot,
   evaluateMainCandidates,
   evaluateSetupCandidates,
+  computeLiveAssist,
   vertexSummary,
 };
 
@@ -942,14 +1669,17 @@ const {
   BANK_INITIAL_COUNT,
 } = require('./constants');
 const { generateBoard } = require('./board');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
-const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, vertexSummary } = require('./advisor');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp } = require('./value_model');
+const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, computeLiveAssist, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
 try {
   const saved = require('./bot_weights.json');
   if (saved && saved.valueWeights) {
     VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS, ...saved.valueWeights };
+  }
+  if (saved && saved.mlpWeights) {
+    setGlobalMlp(saved.mlpWeights);
   }
 } catch {
   // 学習前または未生成時はデフォルト重みを使用
@@ -2369,6 +3099,9 @@ class CatanGame {
       },
       reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
       learnedValueWeights: VALUE_WEIGHTS,
+      liveAssist: isViewerTurn && (this.phase === 'main' || this.phase === 'setup_settlement')
+        ? computeLiveAssist(this, viewerId, VALUE_WEIGHTS)
+        : null,
       players: (() => {
         // 試合中は observerId = viewerId（相手の秘密発展カードを見ない不完全情報で勝率算出）
         const winProbs = (isFinished || this.showWinProbInGame)

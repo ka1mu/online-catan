@@ -12,14 +12,17 @@ const {
   BANK_INITIAL_COUNT,
 } = require('./constants');
 const { generateBoard } = require('./board');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
-const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, vertexSummary } = require('./advisor');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp } = require('./value_model');
+const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, computeLiveAssist, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
 try {
   const saved = require('./bot_weights.json');
   if (saved && saved.valueWeights) {
     VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS, ...saved.valueWeights };
+  }
+  if (saved && saved.mlpWeights) {
+    setGlobalMlp(saved.mlpWeights);
   }
 } catch {
   // 学習前または未生成時はデフォルト重みを使用
@@ -1439,6 +1442,9 @@ class CatanGame {
       },
       reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
       learnedValueWeights: VALUE_WEIGHTS,
+      liveAssist: isViewerTurn && (this.phase === 'main' || this.phase === 'setup_settlement')
+        ? computeLiveAssist(this, viewerId, VALUE_WEIGHTS)
+        : null,
       players: (() => {
         // 試合中は observerId = viewerId（相手の秘密発展カードを見ない不完全情報で勝率算出）
         const winProbs = (isFinished || this.showWinProbInGame)

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx6femic" />
+  <link rel="stylesheet" href="./style.css?v=mx6fnf2w" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -87,8 +87,9 @@
         </div>
         <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>🎲 このマップでゲーム開始（3人以上必要）</button>
       </div>
-      <div style="margin-top:8px">
-        <button id="btn-toggle-action-eval" class="btn btn-outline btn-sm" style="width:100%">⚡ 行動評価(+/-)モード：OFF</button>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <button id="btn-toggle-action-eval" class="btn btn-outline btn-sm" style="flex:1">⚡ 行動評価(+/-)：OFF</button>
+        <button id="btn-toggle-ai-assist" class="btn btn-outline btn-sm" style="flex:1">🤖 AIアシスト：OFF</button>
       </div>
       <p id="lobby-winprob-note" class="muted" style="margin-top:8px;font-size:0.78rem"></p>
       <p id="lobby-guest-wait" class="muted hidden">ホストがゲームを開始するのを待っています...</p>
@@ -139,6 +140,8 @@
 
         <!-- アクションバー（スマホ版はプレイヤー欄の下に配置） -->
         <div class="hud-panel">
+          <!-- 麻雀AI風リアルタイム推奨行動アシストバー -->
+          <div id="ai-assist-bar" class="ai-assist-bar hidden"></div>
           <div class="action-bar" id="action-bar">
             <button id="act-roll" class="btn btn-primary">🎲 振る</button>
             <button id="act-road" class="btn btn-build" data-mode="road">🛤️ 街道 <small>木煉</small></button>
@@ -167,9 +170,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx6femic"></script>
-  <script src="./realtime-transport.js?v=mx6femic"></script>
-  <script src="./i18n.js?v=mx6femic"></script>
-  <script src="./app.js?v=mx6femic"></script>
+  <script src="./catan-engine.js?v=mx6fnf2w"></script>
+  <script src="./realtime-transport.js?v=mx6fnf2w"></script>
+  <script src="./i18n.js?v=mx6fnf2w"></script>
+  <script src="./app.js?v=mx6fnf2w"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { CatanGame, setValueWeights } = require('../server/game/engine');
 const { stepBot, DEFAULT_WEIGHTS } = require('../server/game/bot');
-const { FEATURE_NAMES, DEFAULT_VALUE_WEIGHTS, extractPlayerFeatures } = require('../server/game/value_model');
+const { FEATURE_NAMES, DEFAULT_VALUE_WEIGHTS, extractPlayerFeatures, featuresToVec, setGlobalMlp } = require('../server/game/value_model');
 
 const TOTAL_GAMES = Number(process.argv[2]) || 600;
 const WEIGHTS_OUT = path.join(__dirname, '..', 'server', 'game', 'bot_weights.json');
@@ -109,6 +109,112 @@ for (const k of FEATURE_NAMES) {
 setValueWeights(learnedValueWeights);
 
 // =============================================================================
+// Stage 1b: 2層残差ニューラルネットワーク (22 -> 24 tanh -> 1) の誤差逆伝播学習
+//           特徴量間の非線形相互作用（序盤×鉄麦×手札、終盤リーチ×バースト等）を自動学習
+// =============================================================================
+const D = FEATURE_NAMES.length;
+const H = 24;
+const randInit = (s) => (Math.random() - 0.5) * 2 * s;
+const mlp = {
+  W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.18))),
+  b1: new Array(H).fill(0),
+  W2: Array.from({ length: H }, () => randInit(0.08)),
+  b2: 0,
+};
+
+// 各サンプルの線形ロジットと標準化ベクトルを事前計算
+const nnSamples = samples.map((s) => ({
+  winnerIdx: s.winnerIdx,
+  linLogits: s.playerFeatures.map((f) => {
+    let z = 0;
+    for (const k of FEATURE_NAMES) z += (f[k] || 0) * learnedValueWeights[k];
+    return z;
+  }),
+  vecs: s.playerFeatures.map((f) => featuresToVec(f)),
+}));
+
+console.log(`🧠 Stage 1b: 2層残差ニューラルネット (${D}→${H}→1) を誤差逆伝播法で学習中...`);
+const nnEpochs = 60;
+const nnLr = 0.06;
+const nnL2 = 0.002;
+const batchSize = 128;
+
+for (let ep = 0; ep < nnEpochs; ep++) {
+  let totalNll = 0;
+  for (let start = 0; start < nnSamples.length; start += batchSize) {
+    const end = Math.min(nnSamples.length, start + batchSize);
+    const bs = end - start;
+    const gW1 = Array.from({ length: H }, () => new Array(D).fill(0));
+    const gb1 = new Array(H).fill(0);
+    const gW2 = new Array(H).fill(0);
+    let gb2 = 0;
+
+    for (let idx = start; idx < end; idx++) {
+      const s = nnSamples[idx];
+      const hActs = [];
+      const logits = [];
+      for (let i = 0; i < 4; i++) {
+        const v = s.vecs[i];
+        const act = new Array(H);
+        let zNn = mlp.b2;
+        for (let h = 0; h < H; h++) {
+          let z = mlp.b1[h];
+          const row = mlp.W1[h];
+          for (let j = 0; j < D; j++) z += row[j] * v[j];
+          const a = Math.tanh(z);
+          act[h] = a;
+          zNn += mlp.W2[h] * a;
+        }
+        hActs.push(act);
+        logits.push(s.linLogits[i] + zNn);
+      }
+
+      const maxZ = Math.max(...logits);
+      const exps = logits.map((z) => Math.exp(Math.max(-30, Math.min(30, z - maxZ))));
+      const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+      const probs = exps.map((e) => e / sumE);
+      totalNll -= Math.log(Math.max(1e-9, probs[s.winnerIdx]));
+
+      for (let i = 0; i < 4; i++) {
+        const dL = probs[i] - (i === s.winnerIdx ? 1 : 0);
+        const v = s.vecs[i];
+        const act = hActs[i];
+        gb2 += dL;
+        for (let h = 0; h < H; h++) {
+          gW2[h] += dL * act[h];
+          const dH = dL * mlp.W2[h] * (1 - act[h] * act[h]);
+          gb1[h] += dH;
+          const gRow = gW1[h];
+          for (let j = 0; j < D; j++) gRow[j] += dH * v[j];
+        }
+      }
+    }
+
+    const scale = nnLr / bs;
+    mlp.b2 -= scale * gb2;
+    for (let h = 0; h < H; h++) {
+      mlp.W2[h] -= scale * gW2[h] + nnLr * nnL2 * mlp.W2[h];
+      mlp.b1[h] -= scale * gb1[h];
+      for (let j = 0; j < D; j++) {
+        mlp.W1[h][j] -= scale * gW1[h][j] + nnLr * nnL2 * mlp.W1[h][j];
+      }
+    }
+  }
+  if (ep === nnEpochs - 1) {
+    console.log(`  ✓ 2層残差MLP 学習完了（最終クロスエントロピー損失=${(totalNll / nnSamples.length).toFixed(3)}）`);
+  }
+}
+
+const round3 = (v) => Math.round(v * 1000) / 1000;
+const learnedMlp = {
+  W1: mlp.W1.map((row) => row.map(round3)),
+  b1: mlp.b1.map(round3),
+  W2: mlp.W2.map(round3),
+  b2: round3(mlp.b2),
+};
+setGlobalMlp(learnedMlp);
+
+// =============================================================================
 // Stage 2: 連続報酬（VP重み付き＋運WPA補正）による進化的ボット学習
 // =============================================================================
 const GENERATIONS = 5;
@@ -186,6 +292,7 @@ const out = {
   botTradesExecuted: botTradesTotal,
   bestWeights: champion.w,
   valueWeights: learnedValueWeights,
+  mlpWeights: learnedMlp,
   insights: {
     wpaHighWinRate: pct(wpaHighWins, wpaHighPlays),
     wpaLowWinRate: pct(wpaLowWins, wpaLowPlays),

@@ -146,19 +146,59 @@ function dot(features, weights) {
   return s;
 }
 
+// 特徴量スケーリング係数（MLP入力を概ね [-2, +2] に収める）
+const FEATURE_SCALES = {
+  vp: 10, vpDiff: 5, cities: 4, settlements: 5,
+  longestRoad: 1, largestArmy: 1, knights: 4,
+  prodTotal: 25, prodWheatOre: 12, prodWoodBrick: 12,
+  handTotal: 10, handWheatOre: 5, burstRisk: 5,
+  unplayedDevs: 4, harborCount: 3, blockedPips: 10,
+  earlyHandTotal: 6, earlyProdTotal: 15, lateVpUrgency: 3,
+  maxOppUnplayedDevs: 4, resDiversity: 5, roadLength: 8,
+};
+
+function featuresToVec(features) {
+  return FEATURE_NAMES.map((k) => (features[k] || 0) / (FEATURE_SCALES[k] || 1));
+}
+
+// 2層残差ニューラルネットワーク（22 -> H(tanh) -> 1）の順伝播
+function mlpForward(vec, mlp) {
+  if (!mlp || !mlp.W1 || !mlp.W2) return 0;
+  const H = mlp.W1.length;
+  let out = mlp.b2 || 0;
+  for (let h = 0; h < H; h++) {
+    const row = mlp.W1[h];
+    let z = mlp.b1[h] || 0;
+    for (let j = 0; j < vec.length; j++) {
+      z += row[j] * vec[j];
+    }
+    out += mlp.W2[h] * Math.tanh(z);
+  }
+  return out;
+}
+
+let GLOBAL_MLP = null;
+function setGlobalMlp(mlp) {
+  GLOBAL_MLP = mlp || null;
+}
+
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
-// observerId を渡すと、そのプレイヤーから見える情報のみ（相手の秘密発展カードを見ない）で計算する
-function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null) {
+// Linear + 2層MLP の残差ニューラルネットワークで特徴量間の非線形相互作用まで評価する
+function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null, mlpOverride = undefined) {
   if (game.phase === 'finished' && game.winnerId) {
     const out = {};
     for (const p of game.players) out[p.id] = p.id === game.winnerId ? 1.0 : 0.0;
     return out;
   }
 
+  const mlp = mlpOverride !== undefined ? mlpOverride : GLOBAL_MLP;
+
   const logits = game.players.map((p) => {
     const f = extractPlayerFeatures(game, p, observerId);
     if (f.vp >= 10) return { id: p.id, z: 30 };
-    return { id: p.id, z: dot(f, weights) };
+    const zLin = dot(f, weights);
+    const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
+    return { id: p.id, z: zLin + zNn };
   });
 
   const maxZ = Math.max(...logits.map((x) => x.z));
@@ -172,7 +212,11 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
 
 module.exports = {
   FEATURE_NAMES,
+  FEATURE_SCALES,
   DEFAULT_VALUE_WEIGHTS,
   extractPlayerFeatures,
+  featuresToVec,
+  mlpForward,
+  setGlobalMlp,
   predictWinProbs,
 };
