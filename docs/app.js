@@ -1947,7 +1947,7 @@ ${wEntries}
         if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
         text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       } else {
-        const resp = await fetch('https://sffxizkioqmamfhmlckl.supabase.co/functions/v1/catan-llm-explain', {
+        const resp = await fetch('https://jpggxosenzbbxvtwtgrj.supabase.co/functions/v1/catan-llm-explain', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt }),
