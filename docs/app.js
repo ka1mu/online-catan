@@ -1,6 +1,10 @@
 // オンラインカタン クライアント（SVG盤面・6桁ルーム・運カウンター）
 (() => {
   const socket = io();
+  const i18n = window.CatanI18n;
+  const t = (k, vars) => (i18n ? i18n.t(k, vars) : k);
+  const rName = (r) => (i18n ? i18n.resMeta(r).name : RES_META[r]?.name || r);
+  const rShort = (r) => (i18n ? i18n.resMeta(r).short : RES_META[r]?.short || r);
 
   const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
   const RES_META = {
@@ -49,9 +53,7 @@
   }
 
   function updateActionEvalButtons() {
-    const label = state.showActionEval
-      ? '⚡ 行動評価(+/-)モード：ON（行動ごとに勝率増減を表示）'
-      : '⚡ 行動評価(+/-)モード：OFF';
+    const label = state.showActionEval ? t('actionEvalOn') : t('actionEvalOff');
     const btnLobby = $('btn-toggle-action-eval');
     if (btnLobby) {
       btnLobby.textContent = label;
@@ -59,10 +61,59 @@
     }
     const btnModal = $('btn-modal-toggle-action-eval');
     if (btnModal) {
-      btnModal.textContent = label;
+      btnModal.textContent = state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff');
       btnModal.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
     }
   }
+
+  function applyStaticI18n() {
+    const lang = i18n ? i18n.getLang() : 'ja';
+    document.querySelectorAll('.lang-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.lang === lang);
+    });
+    const setTxt = (id, key) => { const el = $(id); if (el) el.textContent = t(key); };
+    const setPh = (id, key) => { const el = $(id); if (el) el.placeholder = t(key); };
+    setTxt('i18n-app-title', 'appTitle');
+    setTxt('i18n-app-sub', 'appSub');
+    setTxt('i18n-label-name', 'labelName');
+    setPh('input-name', 'phName');
+    setTxt('btn-create-room', 'btnCreate');
+    setTxt('i18n-or-divider', 'orDivider');
+    setPh('input-code', 'phCode');
+    setTxt('btn-join-room', 'btnJoin');
+    setTxt('i18n-feat1', 'feat1');
+    setTxt('i18n-feat2', 'feat2');
+    setTxt('i18n-feat3', 'feat3');
+    setTxt('i18n-feat4', 'feat4');
+    setTxt('i18n-lobby-title', 'lobbyTitle');
+    setTxt('btn-copy-code', 'btnCopy');
+    setTxt('i18n-lobby-sub', 'lobbySub');
+    setTxt('i18n-map-preview', 'mapPreview');
+    setTxt('btn-reroll-map', 'btnReroll');
+    setTxt('btn-add-bot', 'btnAddBot');
+    setTxt('lobby-guest-wait', 'guestWait');
+    setTxt('hdr-turn-prefix', 'turnPrefix');
+    setTxt('btn-open-luck', 'btnLuck');
+    setTxt('btn-open-log', 'btnLog');
+
+    if ($('act-road')) $('act-road').innerHTML = `${t('actRoad')} <small>${t('costRoad')}</small>`;
+    if ($('act-settlement')) $('act-settlement').innerHTML = `${t('actSettlement')} <small>${t('costSettlement')}</small>`;
+    if ($('act-city')) $('act-city').innerHTML = `${t('actCity')} <small>${t('costCity')}</small>`;
+    if ($('act-buy-dev')) $('act-buy-dev').innerHTML = `${t('actBuyDev')} <small>${t('costDev')}</small>`;
+    setTxt('act-bank-trade', 'actBank');
+    setTxt('act-player-trade', 'actTrade');
+    setTxt('act-undo', 'actUndo');
+    setTxt('act-end-turn', 'actEnd');
+    updateActionEvalButtons();
+  }
+
+  window._setLang = (lang) => {
+    if (i18n) i18n.setLang(lang);
+    applyStaticI18n();
+    if (state.lobby && !state.game) renderLobby();
+    if (state.game) renderAll();
+    if (state.modalType === 'rules') openRulesModal();
+  };
 
   window._toggleActionEval = () => {
     state.showActionEval = !state.showActionEval;
@@ -309,7 +360,7 @@
   $('btn-toggle-action-eval').addEventListener('click', () => {
     window._toggleActionEval();
   });
-  updateActionEvalButtons();
+  applyStaticI18n();
 
   $('btn-start-game').addEventListener('click', () => {
     socket.emit('start_game', {}, (res) => {
@@ -430,7 +481,7 @@
     if (cdBtn) {
       cdBtn.classList.toggle('hidden', !isHost);
       const cdOn = !!lobby.centerDesert;
-      cdBtn.textContent = cdOn ? '🏜️ 中央砂漠：ON' : '🏜️ 中央砂漠：OFF';
+      cdBtn.textContent = cdOn ? t('centerDesertOn') : t('centerDesertOff');
       cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
     }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
@@ -438,14 +489,12 @@
     const wpOn = !!lobby.showWinProbInGame;
     const wpBtn = $('btn-toggle-winprob');
     if (wpBtn) {
-      wpBtn.textContent = wpOn ? '📊 試合中勝率：ON（常時表示）' : '📊 試合中勝率：OFF（終了後公開）';
+      wpBtn.textContent = wpOn ? t('winProbOn') : t('winProbOff');
       wpBtn.className = 'btn ' + (wpOn ? 'btn-emerald' : 'btn-outline');
     }
     const wpNote = $('lobby-winprob-note');
     if (wpNote) {
-      wpNote.textContent = wpOn
-        ? '📊 試合中も各プレイヤーの勝利確率＆推移グラフを表示します（相手の秘密カードは非公開で計算）'
-        : '🔒 試合中は勝利確率を非表示にし、終了後の詳細リザルトで全ターンの勝率推移グラフを公開します';
+      wpNote.textContent = wpOn ? t('winProbNoteOn') : t('winProbNoteOff');
     }
 
     if (lobby.previewBoard) {
@@ -455,9 +504,9 @@
     const listEl = $('lobby-players');
     listEl.innerHTML = lobby.players
       .map((p, i) => {
-        const badge = p.id === lobby.hostId ? '👑 ホスト' : (p.isBot ? '🤖 CPU' : '👤 プレイヤー');
+        const badge = p.id === lobby.hostId ? `👑 ${t('hostBadge')}` : (p.isBot ? '🤖 AI' : '👤');
         const removeBtn = isHost && p.isBot
-          ? `<button class="btn btn-sm btn-danger" onclick="window._removeBot('${p.id}')">削除</button>`
+          ? `<button class="btn btn-sm btn-danger" onclick="window._removeBot('${p.id}')">${t('removeBtn')}</button>`
           : '';
         return `
           <div class="lobby-player">
@@ -471,8 +520,8 @@
     const startBtn = $('btn-start-game');
     startBtn.disabled = !canStart;
     startBtn.textContent = canStart
-      ? `🎲 このマップでゲーム開始（${lobby.players.length}人）`
-      : `🎲 ゲーム開始（あと${3 - lobby.players.length}人必要）`;
+      ? t('startReady', { n: lobby.players.length })
+      : t('startNeedMore');
     $('btn-add-bot').disabled = lobby.players.length >= 4;
   }
 
@@ -606,19 +655,19 @@
   function getPhaseText(g, isMyTurn) {
     if (g.phase === 'finished') {
       const w = g.players.find((p) => p.id === g.winnerId);
-      return `🏆 ${w ? w.name : ''} 勝利`;
+      return t('statusVictory', { name: w ? w.name : '' });
     }
     if (g.phase === 'discard') {
       const need = g.pendingDiscards[state.me.id];
-      return need ? `💥 ${need}枚破棄` : '💥 破棄待ち';
+      return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
     if (isMyTurn) {
-      if (g.phase === 'robber_move') return '🏴‍☠️ 盗賊移動';
-      if (g.phase === 'robber_steal') return '💰 1枚強奪';
-      if (g.phase === 'road_building') return `🛤️ 無料街道(${g.freeRoadsToPlace})`;
-      return 'あなたの番';
+      if (g.phase === 'robber_move') return t('statusRobberMove');
+      if (g.phase === 'robber_steal') return t('statusRobberSteal');
+      if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
+      return t('yourTurn');
     }
-    return `${g.currentPlayerName}の番`;
+    return t('otherTurn', { name: g.currentPlayerName });
   }
 
   // -------------------------------------------------------------------------
@@ -805,7 +854,7 @@
 
     const canRoll = isMyTurn && (g.phase === 'pre_roll' || g.phase === 'order_roll');
     $('act-roll').disabled = !canRoll;
-    $('act-roll').textContent = g.phase === 'order_roll' ? '🎲 順番' : '🎲 振る';
+    $('act-roll').textContent = g.phase === 'order_roll' ? t('actOrder') : t('actRoll');
     $('act-road').disabled = !(isMain && g.validActions.roads.length > 0);
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
@@ -814,7 +863,7 @@
     $('act-player-trade').disabled = !isMain;
     const undoBtn = $('act-undo');
     undoBtn.disabled = !g.canUndo;
-    undoBtn.textContent = g.canUndo ? '↩️ 取消' : '↩️ 取消';
+    undoBtn.textContent = t('actUndo');
     $('act-end-turn').disabled = !isMain;
 
     document.querySelectorAll('.btn-build').forEach((btn) => {
@@ -897,29 +946,29 @@
       const lkCls = wpa > 1.5 ? 'luck-pos' : (wpa < -1.5 ? 'luck-neg' : 'luck-zero');
       const lkSign = wpa > 0 ? `+${wpa}%` : `${wpa}%`;
       const badges = [
-        p.hasLongestRoad ? '🛣️最長+2' : '',
-        p.hasLargestArmy ? '⚔️最大+2' : '',
+        p.hasLongestRoad ? t('longestBadge') : '',
+        p.hasLargestArmy ? t('armyBadge') : '',
       ].filter(Boolean).join(' ');
 
       const vb = p.vpBreakdown || { settlements: 0, cities: 0, longestRoad: 0, largestArmy: 0, vpCards: 0 };
       const vpParts = [];
-      if (vb.settlements > 0) vpParts.push(`<span class="vp-item">🏠開拓地 ${vb.settlements}点</span>`);
-      if (vb.cities > 0) vpParts.push(`<span class="vp-item">🏰都市 ${vb.cities * 2}点(${vb.cities})</span>`);
-      if (vb.longestRoad > 0) vpParts.push(`<span class="vp-item">🛣️最長 +2点</span>`);
-      if (vb.largestArmy > 0) vpParts.push(`<span class="vp-item">⚔️最大 +2点</span>`);
-      if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆秘密VP +${vb.vpCards}点</span>`);
+      if (vb.settlements > 0) vpParts.push(`<span class="vp-item">🏠 ${vb.settlements}${t('vpUnit')}</span>`);
+      if (vb.cities > 0) vpParts.push(`<span class="vp-item">🏰 ${vb.cities * 2}${t('vpUnit')}(${vb.cities})</span>`);
+      if (vb.longestRoad > 0) vpParts.push(`<span class="vp-item">${t('longestBadge')}</span>`);
+      if (vb.largestArmy > 0) vpParts.push(`<span class="vp-item">${t('armyBadge')}</span>`);
+      if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆 +${vb.vpCards}${t('vpUnit')}</span>`);
       const isVpOpen = state.openVpPlayerId === p.id;
       const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
       const pBurstWarn = p.resourceCount >= 8;
       const totalChipHtml = `
-        <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}" title="手札合計">
-          <span>🃏計</span><span class="cnt">${p.resourceCount}${pBurstWarn ? '⚠️' : ''}</span>
+        <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}">
+          <span>🃏${t('resTotal')}</span><span class="cnt">${p.resourceCount}${pBurstWarn ? '⚠️' : ''}</span>
         </span>`;
       const resChipsHtml = p.resources
         ? RESOURCES.map((r) => {
             const c = p.resources[r] || 0;
-            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${RES_META[r].name}"><span>${RES_META[r].icon}${RES_META[r].short}</span><span class="cnt">${c}</span></span>`;
+            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${rName(r)}"><span>${RES_META[r].icon}${rShort(r)}</span><span class="cnt">${c}</span></span>`;
           }).join('')
         : '';
 
@@ -936,17 +985,17 @@
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
             <span>${escapeHtml(p.name)}${isSelf ? ' ⭐️' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
-            <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')" title="タップで勝利点の内訳を表示">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} 点${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
+            <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} ${t('vpUnit')}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
           </div>
           ${vpBreakHtml}
           <div class="player-res-row">${totalChipHtml}${resChipsHtml}</div>
           ${myDevHtml}
           <div class="player-meta">
-            <span>📜発展 ${p.devCardCount}</span>
-            <span>⚔️騎士 ${p.knightsPlayed}</span>
-            <span>🛤️最長 ${p.longestRoadLength}</span>
-            <span class="luck-tag ${lkCls}" title="勝利期待値の増減合計（運WPA）">🍀運 ${lkSign}</span>
-            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️被奪 ${p.luck.stolenFromCards}</span>` : ''}
+            <span>📜${t('metaDev')} ${p.devCardCount}</span>
+            <span>⚔️${t('metaKnight')} ${p.knightsPlayed}</span>
+            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
+            <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>
+            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}
           </div>
         </div>`;
     }).join('');
@@ -1226,16 +1275,16 @@
     if (!state.game) return;
     state.selectedChartIdx = null;
     openModal('luck', `
-      <h3>🍀 リアルタイム運カウンター</h3>
+      <h3>${t('luckTitle')}</h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
         <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleActionEval()">
-          ${state.showActionEval ? '⚡ 行動評価(+/-)：ON' : '⚡ 行動評価(+/-)：OFF'}
+          ${state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff')}
         </button>
-        ${(state.game.reviewMoments || []).length > 0 ? '<button type="button" class="btn btn-sm btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り</button>' : ''}
+        ${(state.game.reviewMoments || []).length > 0 ? `<button type="button" class="btn btn-sm btn-purple" onclick="window._openReviewModal()">${t('reviewBtn')}</button>` : ''}
       </div>
       ${buildLuckHtml(state.game)}
       <div class="modal-actions">
-        <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
   }
@@ -1243,39 +1292,33 @@
   function openLogModal() {
     if (!state.game) return;
     openModal('log', `
-      <h3>📜 ログ・チャット</h3>
+      <h3>${t('logTitle')}</h3>
       <div id="modal-game-log" class="modal-log-list"></div>
       <form class="chat-form" style="padding:8px 0 0;border-top:1px solid var(--border)" onsubmit="window._submitChat(event)">
-        <input id="modal-chat-input" type="text" maxlength="100" placeholder="チャットを入力..." autocomplete="off" />
-        <button type="submit" class="btn btn-sm btn-primary">送信</button>
+        <input id="modal-chat-input" type="text" maxlength="100" placeholder="${t('chatPh')}" autocomplete="off" />
+        <button type="submit" class="btn btn-sm btn-primary">${t('send')}</button>
       </form>
       <div class="modal-actions" style="margin-top:10px">
-        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
     renderLogs();
   }
 
   function openRulesModal() {
+    const lang = i18n ? i18n.getLang() : 'ja';
     openModal('rules', `
-      <h3>❓ ヘルプ（ルール ＆ 建設コスト表）</h3>
+      <h3>${t('helpTitle')}</h3>
+      <div class="lang-bar" style="justify-content:flex-start;margin-bottom:10px">
+        <button type="button" class="lang-btn ${lang === 'ja' ? 'active' : ''}" data-lang="ja" onclick="window._setLang('ja')">🇯🇵 日本語</button>
+        <button type="button" class="lang-btn ${lang === 'en' ? 'active' : ''}" data-lang="en" onclick="window._setLang('en')">🇺🇸 English</button>
+        <button type="button" class="lang-btn ${lang === 'es' ? 'active' : ''}" data-lang="es" onclick="window._setLang('es')">🇲🇽 Español</button>
+      </div>
       <div class="luck-section" style="font-size:0.86rem;line-height:1.7">
-        <h4 style="margin-bottom:4px">📋 建設コスト表</h4>
-        <div><strong>🛤️ 街道（0点）</strong>：🌲木1 ＋ 🧱煉1</div>
-        <div><strong>🏠 開拓地（1点）</strong>：🌲木1 ＋ 🧱煉1 ＋ 🐑羊1 ＋ 🌾麦1</div>
-        <div><strong>🏰 都市（2点・生産2倍）</strong>：🌾麦2 ＋ ⛰️鉄3</div>
-        <div><strong>🃏 発展カード</strong>：🐑羊1 ＋ 🌾麦1 ＋ ⛰️鉄1</div>
-        <hr style="border-color:#2a4361;margin:8px 0" />
-        <h4 style="margin-bottom:4px">📖 基本ルール</h4>
-        <div>🏆 <strong>勝利条件</strong>：自分のターンに<strong>勝利点10点</strong>到達で勝利！</div>
-        <div>🛣️ <strong>最長交易路（+2点）</strong>：連続した街道5本以上</div>
-        <div>⚔️ <strong>最大騎士力（+2点）</strong>：騎士カード3枚以上使用</div>
-        <div>🏴‍☠️ <strong>7が出たら</strong>：手札8枚以上の人は半分破棄（切り捨て）➔ 盗賊移動 ➔ 1枚強奪</div>
-        <div>🃏 <strong>発展カード</strong>：サイコロ前でも使用可（購入ターンは不可／1ターン1枚まで）</div>
-        <div>⚓ <strong>銀行貿易</strong>：同じ資源4枚➔好きな資源1枚（港があれば3:1 / 2:1）</div>
+        ${t('helpHtml')}
       </div>
       <div class="modal-actions">
-        <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
   }
@@ -1796,7 +1839,7 @@
       .map(([k, v]) => `${k}=${Number(v).toFixed(3)}`)
       .join(', ');
 
-    return `あなたはカタンのプロ解説者です。以下の実戦盤面データ・AIの数値評価・学習済み価値関数モデルの重みをもとに、「なぜAIの最善手が最適なのか」「実際の手と比べてどこが違うのか」を初心者にも分かりやすく200〜300文字の日本語で解説してください。
+    return `あなたはカタンのプロ解説者です。以下の実戦盤面データ・AIの数値評価・学習済み価値関数モデルの重みをもとに、「なぜAIの最善手が最適なのか」「実際の手と比べてどこが違うのか」を解説してください。${t('llmLangInstruction')}
 
 【局面情報】
 - フェーズ: ${m.mode === 'setup' ? '初期開拓地配置' : `第${m.turn}ターン メインフェーズ`}

@@ -1773,6 +1773,30 @@ body {
   font-weight: 700;
 }
 
+/* 言語切替バー（日本語 / English / Español） */
+.lang-bar {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.lang-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.lang-btn.active {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
 /* 盗賊強奪・独占被害の衝撃シェイク演出 */
 .event-fx-card.shake-hit {
   animation: eventCutIn 0.28s cubic-bezier(0.16, 1, 0.3, 1), hitShake 0.45s ease-in-out 0.25s;

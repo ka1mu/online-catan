@@ -446,8 +446,9 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
 
 fs.writeFileSync(path.join(DOCS, 'realtime-transport.js'), realtimeTransport, 'utf8');
 
-// 3. style.css / app.js を docs/ へコピー
+// 3. style.css / i18n.js / app.js を docs/ へコピー
 fs.copyFileSync(path.join(ROOT, 'public/style.css'), path.join(DOCS, 'style.css'));
+fs.copyFileSync(path.join(ROOT, 'public/i18n.js'), path.join(DOCS, 'i18n.js'));
 fs.copyFileSync(path.join(ROOT, 'public/app.js'), path.join(DOCS, 'app.js'));
 
 // 4. docs/index.html（相対パス + キャッシュバスター + Supabase CDN + catan-engine.js + realtime-transport.js）
@@ -455,10 +456,11 @@ const buildVer = Date.now().toString(36);
 const indexHtml = read('public/index.html')
   .replace('href="/style.css"', `href="./style.css?v=${buildVer}"`)
   .replace(
-    '<script src="/socket.io/socket.io.js"></script>\n  <script src="/app.js"></script>',
+    '<script src="/socket.io/socket.io.js"></script>\n  <script src="/i18n.js"></script>\n  <script src="/app.js"></script>',
     `<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./catan-engine.js?v=${buildVer}"></script>
   <script src="./realtime-transport.js?v=${buildVer}"></script>
+  <script src="./i18n.js?v=${buildVer}"></script>
   <script src="./app.js?v=${buildVer}"></script>`
   );
 

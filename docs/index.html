@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx6ckics" />
+  <link rel="stylesheet" href="./style.css?v=mx6csrs2" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -15,30 +15,36 @@
   <!-- ========== 画面1: トップ（部屋作成・6桁コード参加） ========== -->
   <section id="screen-home" class="screen center-screen">
     <div class="hero-card">
+      <div class="lang-bar">
+        <button type="button" class="lang-btn" data-lang="ja" onclick="window._setLang('ja')">🇯🇵 日本語</button>
+        <button type="button" class="lang-btn" data-lang="en" onclick="window._setLang('en')">🇺🇸 EN</button>
+        <button type="button" class="lang-btn" data-lang="es" onclick="window._setLang('es')">🇲🇽 ES</button>
+      </div>
       <div class="hero-badge">BOARD GAME ONLINE</div>
-      <h1 class="hero-title">🏝️ オンラインカタン</h1>
-      <p class="hero-sub">6桁の部屋コードで友達とリアルタイム対戦・運カウンター搭載</p>
+      <h1 id="i18n-app-title" class="hero-title">🏝️ オンラインカタン</h1>
+      <p id="i18n-app-sub" class="hero-sub">6桁の部屋コードで友達とリアルタイム対戦・運カウンター搭載</p>
 
       <div class="form-group">
-        <label for="input-name">あなたの名前</label>
+        <label id="i18n-label-name" for="input-name">あなたの名前</label>
         <input id="input-name" type="text" maxlength="16" placeholder="例：かずさ" autocomplete="off" />
       </div>
 
       <div class="home-actions">
-        <button id="btn-create-room" class="btn btn-primary btn-lg">🏠 新しい部屋を作る</button>
+        <button id="btn-create-room" class="btn btn-primary btn-lg">🏠 新しく部屋を作る</button>
 
-        <div class="divider"><span>または 6桁コードで参加</span></div>
+        <div class="divider"><span id="i18n-or-divider">または</span></div>
 
         <div class="join-row">
-          <input id="input-code" type="text" inputmode="numeric" maxlength="6" placeholder="6桁コード (例: 482917)" autocomplete="off" />
+          <input id="input-code" type="text" inputmode="numeric" maxlength="6" placeholder="6桁の部屋コード" autocomplete="off" />
           <button id="btn-join-room" class="btn btn-emerald">参加する</button>
         </div>
       </div>
 
       <div class="home-features">
-        <span>🎲 公式ルール完全準拠（10点先取）</span>
-        <span>⚓ 港・交渉・発展カード対応</span>
-        <span>🍀 運カウンター（出目・強奪・有利度）</span>
+        <span id="i18n-feat1">🎲 公式カタン完全ルール</span>
+        <span id="i18n-feat2">🍀 運カウンター＆勝率分析</span>
+        <span id="i18n-feat3">🤖 学習済み最強AI対戦</span>
+        <span id="i18n-feat4">🧠 AI盤面振り返り＆LLM解説</span>
       </div>
     </div>
   </section>
@@ -46,19 +52,24 @@
   <!-- ========== 画面2: ロビー（待機室） ========== -->
   <section id="screen-lobby" class="screen center-screen hidden">
     <div class="hero-card lobby-card">
+      <div class="lang-bar">
+        <button type="button" class="lang-btn" data-lang="ja" onclick="window._setLang('ja')">🇯🇵 日本語</button>
+        <button type="button" class="lang-btn" data-lang="en" onclick="window._setLang('en')">🇺🇸 EN</button>
+        <button type="button" class="lang-btn" data-lang="es" onclick="window._setLang('es')">🇲🇽 ES</button>
+      </div>
       <div class="hero-badge">WAITING LOBBY</div>
-      <h2>部屋コード（6桁）</h2>
+      <h2 id="i18n-lobby-title">部屋コード（6桁）</h2>
       <div class="room-code-box">
         <span id="lobby-code">000000</span>
         <button id="btn-copy-code" class="btn btn-sm btn-outline">コピー</button>
       </div>
-      <p class="muted">友達にこの6桁の数字を伝えて参加してもらってください（3〜4人）</p>
+      <p id="i18n-lobby-sub" class="muted">友達にこの6桁の数字を伝えて参加してもらってください（3〜4人）</p>
 
       <div id="lobby-players" class="lobby-players"></div>
 
       <div class="lobby-map-section">
         <div class="lobby-map-header">
-          <span>🗺️ マッププレビュー</span>
+          <span id="i18n-map-preview">🗺️ マッププレビュー</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button id="btn-toggle-center-desert" class="btn btn-sm btn-outline hidden">🏜️ 中央砂漠：OFF</button>
             <button id="btn-reroll-map" class="btn btn-sm btn-amber hidden">🔀 作り直す</button>
@@ -90,7 +101,7 @@
     <header class="game-header">
       <div class="header-left-group">
         <span class="room-pill"><strong id="hdr-code">000000</strong></span>
-        <span class="turn-pill">ターン<span id="hdr-turn">1</span></span>
+        <span class="turn-pill"><span id="hdr-turn-prefix">ターン</span><span id="hdr-turn">1</span></span>
         <div id="hdr-status" class="status-banner">準備中</div>
       </div>
       <div class="header-actions">
@@ -156,8 +167,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx6ckics"></script>
-  <script src="./realtime-transport.js?v=mx6ckics"></script>
-  <script src="./app.js?v=mx6ckics"></script>
+  <script src="./catan-engine.js?v=mx6csrs2"></script>
+  <script src="./realtime-transport.js?v=mx6csrs2"></script>
+  <script src="./i18n.js?v=mx6csrs2"></script>
+  <script src="./app.js?v=mx6csrs2"></script>
 </body>
 </html>
