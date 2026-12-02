@@ -439,9 +439,9 @@ function stepBot(game, weightsByPlayerId = null) {
           const wantRes = missing[0];
           const giveRes = RESOURCES.find((r) => r !== wantRes && cur.resources[r] - (cost[r] || 0) >= 1);
           if (giveRes) {
-            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手ボットを探して1:1提案
+            // 互いに Win-Win（自分の視点のV(s)勝率が両方プラス）になる相手（人間・ボット両方！）を探して1:1提案
             const partner = game.players.find((op) => {
-              if (op.id === cur.id || !op.isBot || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
+              if (op.id === cur.id || op.resources[wantRes] < 1 || game.calcVP(op.id, false) >= 9) return false;
               const ev = evaluateWinWinTrade(game, cur, op, { [giveRes]: 1 }, { [wantRes]: 1 }, cur.id);
               return ev.isWinWin;
             });

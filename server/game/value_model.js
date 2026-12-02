@@ -3,25 +3,32 @@
 const { RESOURCES, DICE_PIPS } = require('./constants');
 
 const FEATURE_NAMES = [
-  'vp',              // 自分の現在VP (0〜10)
-  'vpDiff',          // 自分VP − 他プレイヤー最大VP
-  'cities',          // 都市数
-  'settlements',     // 開拓地数
-  'longestRoad',     // 最長交易路保持 (0/1)
-  'largestArmy',     // 最大騎士力保持 (0/1)
-  'knights',         // 使用済み騎士数
-  'prodTotal',       // 非ブロック総ピップ生産力
-  'prodWheatOre',    // 小麦＋鉄鉱石のピップ生産力
-  'prodWoodBrick',   // 木材＋レンガのピップ生産力
-  'handTotal',       // 手札合計枚数
-  'handWheatOre',    // 手札の小麦＋鉄鉱石枚数
-  'burstRisk',       // 8枚以上の超過枚数（7バースト危険度）
-  'unplayedDevs',    // 未使用発展カード枚数
-  'harborCount',     // 所有港数
-  'blockedPips',     // 盗賊に塞がれている自分のピップ数
+  'vp',                 // 自分の現在VP (0〜10)
+  'vpDiff',             // 自分VP − 他プレイヤー最大VP
+  'cities',             // 都市数
+  'settlements',        // 開拓地数
+  'longestRoad',        // 最長交易路保持 (0/1)
+  'largestArmy',        // 最大騎士力保持 (0/1)
+  'knights',            // 使用済み騎士数
+  'prodTotal',          // 非ブロック総ピップ生産力
+  'prodWheatOre',       // 小麦＋鉄鉱石のピップ生産力
+  'prodWoodBrick',      // 木材＋レンガのピップ生産力
+  'handTotal',          // 手札合計枚数
+  'handWheatOre',       // 手札の小麦＋鉄鉱石枚数
+  'burstRisk',          // 8枚以上の超過枚数（7バースト危険度）
+  'unplayedDevs',       // 未使用発展カード枚数
+  'harborCount',        // 所有港数
+  'blockedPips',        // 盗賊に塞がれている自分のピップ数
+  // 局面進行・相手の脅威・多様性に関する拡張特徴量
+  'earlyHandTotal',     // 序盤(T1〜T8)の手札枚数（序盤1枚のテンポ価値・序盤強奪の痛さ）
+  'earlyProdTotal',     // 序盤(T1〜T8)の生産ピップ（序盤の立ち上がり速度）
+  'lateVpUrgency',      // 終盤リーチ圧力（7〜9VP圏の勝利近接度）
+  'maxOppUnplayedDevs', // 他プレイヤーの未使用発展カード最大枚数（秘密VP・騎士・独占の脅威）
+  'resDiversity',       // 所持資源の種類数 (0〜5)
+  'roadLength',         // 自分の最長街道長（最長交易路ポテンシャル）
 ];
 
-// 学習前の初期重み（学習後は value_weights.json で上書きされる）
+// 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
 const DEFAULT_VALUE_WEIGHTS = {
   vp: 0.95,
   vpDiff: 0.45,
@@ -39,6 +46,12 @@ const DEFAULT_VALUE_WEIGHTS = {
   unplayedDevs: 0.22,
   harborCount: 0.15,
   blockedPips: -0.09,
+  earlyHandTotal: 0.18,
+  earlyProdTotal: 0.05,
+  lateVpUrgency: 0.55,
+  maxOppUnplayedDevs: -0.14,
+  resDiversity: 0.10,
+  roadLength: 0.05,
 };
 
 function extractPlayerFeatures(game, player, observerId = null) {
@@ -47,12 +60,16 @@ function extractPlayerFeatures(game, player, observerId = null) {
 
   const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
+  let maxOppUnplayedDevs = 0;
   for (const op of game.players) {
     if (op.id !== player.id) {
       const ovp = game.calcVP(op.id, canSeeSecret(op.id));
       if (ovp > maxOtherVP) maxOtherVP = ovp;
+      const opDevs = op.devCards.filter((c) => !c.played).length;
+      if (opDevs > maxOppUnplayedDevs) maxOppUnplayedDevs = opDevs;
     }
   }
+  const maxAllVP = Math.max(vb.total, maxOtherVP);
 
   let prodTotal = 0;
   let prodWheatOre = 0;
@@ -80,11 +97,20 @@ function extractPlayerFeatures(game, player, observerId = null) {
 
   const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
   const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
+  const resDiversity = RESOURCES.filter((r) => (player.resources[r] || 0) > 0).length;
   const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
   // 相手の発展カード中身を見ない場合、未使用の総枚数だけを使う
   const unplayedDevs = canSeeSecret(player.id)
     ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
     : player.devCards.filter((c) => !c.played).length;
+
+  // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
+  const turn = Math.max(1, game.turnNumber || 1);
+  const earlyFactor = Math.max(0, 1 - (turn - 1) / 8);
+  const lateFactor = Math.min(1, Math.max(0, (maxAllVP - 5) / 4));
+  const earlyHandTotal = Math.round(handTotal * earlyFactor * 100) / 100;
+  const earlyProdTotal = Math.round(prodTotal * earlyFactor * 100) / 100;
+  const lateVpUrgency = Math.round(Math.max(0, vb.total - 6) * lateFactor * 100) / 100;
 
   return {
     vp: vb.total,
@@ -103,6 +129,12 @@ function extractPlayerFeatures(game, player, observerId = null) {
     unplayedDevs,
     harborCount: harborSet.size,
     blockedPips,
+    earlyHandTotal,
+    earlyProdTotal,
+    lateVpUrgency,
+    maxOppUnplayedDevs,
+    resDiversity,
+    roadLength: player.longestRoadLength || 0,
   };
 }
 

@@ -19,6 +19,12 @@ const FEATURE_LABELS = {
   unplayedDevs: '未使用発展カード',
   harborCount: '所有港数',
   blockedPips: '盗賊ブロック損失',
+  earlyHandTotal: '序盤の手札テンポ価値',
+  earlyProdTotal: '序盤の生産力価値',
+  lateVpUrgency: '終盤リーチ圧力',
+  maxOppUnplayedDevs: '相手の発展カード脅威',
+  resDiversity: '所持資源の多様性',
+  roadLength: '最長街道長',
 };
 
 function totalCards(res) {
