@@ -1822,7 +1822,7 @@
       </div>
       ${buildLuckHtml(g)}
       <div class="modal-actions">
-        ${(g.reviewMoments || []).length > 0 ? '<button class="btn btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り＆LLM解説</button>' : ''}
+        ${(g.reviewMoments || []).length > 0 ? `<button class="btn btn-purple" onclick="window._openReviewModal()">${t('reviewBtnFull')}</button>` : ''}
         <button class="btn btn-outline" onclick="window._closeModal()">盤面を見る</button>
         ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
         ${isHost ? '<button class="btn btn-primary" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
@@ -2115,7 +2115,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const autoText = buildAutoWeightExplanation(m);
 
     openModal('review', `
-      <h3>🧠 AI盤面振り返り ＆ LLM解説</h3>
+      <h3>${t('reviewTitle')}</h3>
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px;max-height:64px;overflow-y:auto">${navChips}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.82rem">
         <strong>${m.mode === 'setup' ? '🏠 初期開拓地配置' : `第${m.turn}ターン`}（${escapeHtml(m.playerName)}）</strong>
@@ -2134,11 +2134,11 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         ${candRows}
       </div>
       <div class="luck-section" style="margin-bottom:8px">
-        <h4>🤖 AI重み解説 ＆ LLM深掘り解説</h4>
+        <h4>🤖 AI解説</h4>
         <div style="font-size:0.78rem;line-height:1.55;white-space:pre-line;margin-bottom:8px;color:#e2e8f0">${escapeHtml(autoText)}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-          <button type="button" id="btn-run-llm" class="btn btn-sm btn-primary" style="flex:1" onclick="window._runLlmExplain(${m.id})">✨ LLMに解説させる（ワンタップ）</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="window._copyLlmPrompt(${m.id})">📋 プロンプトコピー</button>
+          <button type="button" id="btn-run-llm" class="btn btn-sm btn-primary" style="flex:1" onclick="window._runLlmExplain(${m.id})">${t('llmBtn')}</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="window._copyLlmPrompt(${m.id})">${t('llmCopy')}</button>
         </div>
         <details style="margin-bottom:6px">
           <summary class="muted" style="font-size:0.72rem;cursor:pointer">⚙️ 自前のGemini APIキーを使う場合（任意）</summary>
@@ -2160,7 +2160,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (!m) return;
     const prompt = buildLlmPromptForMoment(m, g);
     navigator.clipboard?.writeText(prompt);
-    showToast('📋 LLM解説用プロンプトをコピーしました！GeminiやChatGPTに貼り付けできます', true);
+    showToast('📋 AI解説用プロンプトをコピーしました！', true);
   };
 
   window._runLlmExplain = async (momentId) => {
@@ -2189,7 +2189,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     } catch (err) {
       if (outEl) {
         outEl.style.cssText = 'font-size:0.78rem;color:#fca5a5;padding:6px;';
-        outEl.textContent = `⚠️ LLM呼び出しエラー: ${err.message}（「📋 プロンプトコピー」でも解説できます）`;
+        outEl.textContent = `⚠️ AI解説エラー: ${err.message}`;
       }
     } finally {
       if (btn) btn.disabled = false;
