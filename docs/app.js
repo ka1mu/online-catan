@@ -76,18 +76,38 @@
     if (!ev || !ev.seq || ev.seq <= state.lastAnimatedEventSeq) return;
     state.lastAnimatedEventSeq = ev.seq;
 
+    const myId = state.me?.id;
+    // 被害者専用エフェクト（盗賊で奪われたとき等）は本人以外には表示しない
+    if (ev.onlyVictim && ev.victimId !== myId) return;
+
+    let icon = ev.icon;
+    let title = ev.title;
+    let subtitle = ev.subtitle;
+    let theme = ev.theme || 'gold';
+    let shake = !!ev.shake;
+
+    // 独占で自分が実際に資源を奪われた場合は、自分専用の被害エフェクトに切り替え！
+    if (ev.kind === 'monopoly' && myId && ev.victimCounts && ev.victimCounts[myId] > 0) {
+      const taken = ev.victimCounts[myId];
+      icon = '😱';
+      title = '独占で奪われた！！';
+      subtitle = `${ev.actorName} に ${ev.resLabel} を ${taken}枚 すべて奪われました…`;
+      theme = 'red';
+      shake = true;
+    }
+
     const overlay = $('event-fx-overlay');
     clearTimeout(eventFxTimer);
     overlay.innerHTML = `
-      <div class="event-fx-card theme-${escapeHtml(ev.theme || 'gold')}">
-        <div class="event-fx-icon">${ev.icon}</div>
-        <div class="event-fx-title">${escapeHtml(ev.title)}</div>
-        <div class="event-fx-sub">${escapeHtml(ev.subtitle)}</div>
+      <div class="event-fx-card theme-${escapeHtml(theme)} ${shake ? 'shake-hit' : ''}">
+        <div class="event-fx-icon">${icon}</div>
+        <div class="event-fx-title">${escapeHtml(title)}</div>
+        <div class="event-fx-sub">${escapeHtml(subtitle)}</div>
       </div>`;
     overlay.classList.remove('hidden');
     eventFxTimer = setTimeout(() => {
       overlay.classList.add('hidden');
-    }, 1850);
+    }, shake ? 2300 : 1850);
   }
 
   // 3x3 サイコロの目配置
@@ -152,12 +172,9 @@
         clearInterval(diceAnimTimer);
         renderStage(dice.d1, dice.d2, false, true);
         state.diceLandedSeq = dice.seq;
+        // サイコロ着地と同時に手札増加・資源・水色枠・ボタン等を一斉に反映！
         if (state.game) {
-          $('die-1').textContent = dice.d1;
-          $('die-2').textContent = dice.d2;
-          $('die-sum').textContent = `= ${dice.sum}`;
-          $('dice-display').classList.remove('hidden');
-          renderBoard();
+          renderAll();
         }
         // 7が出たのをしっかり見せてからバーストモーダル等を開く
         diceLandTimer = setTimeout(() => {
@@ -355,11 +372,15 @@
   socket.on('room_update', (data) => {
     state.lobby = data.lobby;
     state.me = data.me;
-    const prevPhase = state.game?.phase;
+    const prevGame = state.game;
+    const prevPhase = prevGame?.phase;
     state.game = data.game;
 
     if (!state.game) {
       state.finishedShown = false;
+      state.lastAnimatedRollSeq = 0;
+      state.diceLandedSeq = 0;
+      state.lastAnimatedEventSeq = 0;
       showScreen('lobby');
       renderLobby();
     } else {
@@ -368,6 +389,25 @@
       if (prevPhase !== 'finished' && state.game.phase === 'finished') {
         state.finishedShown = false;
       }
+
+      // 初回ロード（リロード復帰等）は既存サイコロをアニメーション済みとして扱う
+      if (!prevGame && state.game.lastDice) {
+        state.lastAnimatedRollSeq = state.game.lastDice.seq;
+        state.diceLandedSeq = state.game.lastDice.seq;
+      }
+      if (!prevGame && state.game.lastEvent) {
+        state.lastAnimatedEventSeq = state.game.lastEvent.seq;
+      }
+
+      // 新しいサイコロロール発生時：転がり終わるまで手札・資源・盤面の更新を保留（ネタバレ完全防止）
+      if (state.game.lastDice && state.game.lastDice.seq > state.lastAnimatedRollSeq) {
+        triggerDiceEffect(state.game.lastDice);
+        return;
+      }
+      if (state.game.lastDice && state.game.lastDice.seq > state.diceLandedSeq) {
+        return;
+      }
+
       renderAll();
       checkAutoModals();
     }

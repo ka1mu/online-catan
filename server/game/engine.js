@@ -170,9 +170,9 @@ class CatanGame {
     if (this.logs.length > 150) this.logs.shift();
   }
 
-  _emitEvent(kind, icon, title, subtitle, theme = 'gold') {
+  _emitEvent(kind, icon, title, subtitle, theme = 'gold', extra = null) {
     this.eventSeq += 1;
-    this.lastEvent = { seq: this.eventSeq, kind, icon, title, subtitle, theme };
+    this.lastEvent = { seq: this.eventSeq, kind, icon, title, subtitle, theme, ...(extra || {}) };
   }
 
   _recordProbHistory(actorName, actionLabel, actorId = null) {
@@ -778,6 +778,14 @@ class CatanGame {
       `第${this.turnNumber}T 盗賊強奪(${thief.name}←${victim.name}・${RESOURCE_META[picked].icon})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
     this._recordProbHistory(thief.name, `🏴‍☠️ ${victim.name}から${RESOURCE_META[picked].icon}強奪`);
+    this._emitEvent(
+      'stolen',
+      '😱',
+      '盗賊に奪われた！',
+      `${thief.name} に ${RESOURCE_META[picked].icon}${RESOURCE_META[picked].name} を1枚奪われました…`,
+      'red',
+      { victimId: victim.id, onlyVictim: true, shake: true }
+    );
     this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
     return picked;
   }
@@ -967,6 +975,7 @@ class CatanGame {
         throw new Error('独占する資源を1つ選んでください');
       }
       let totalTaken = 0;
+      const victimCounts = {};
       for (const op of this.players) {
         if (op.id === p.id) continue;
         const cnt = op.resources[resource];
@@ -975,11 +984,23 @@ class CatanGame {
           p.resources[resource] += cnt;
           op.luck.monopolyLostCards += cnt;
           p.luck.monopolyGainedCards += cnt;
+          victimCounts[op.id] = cnt;
           totalTaken += cnt;
         }
       }
       this.addLog(`👑 ${p.name} が【独占】を発動！全員から${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name}を計 ${totalTaken} 枚回収！`);
-      this._emitEvent('monopoly', '👑', '独占発動！！', `${p.name} が全員から ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を計 ${totalTaken} 枚回収！`, 'purple');
+      this._emitEvent(
+        'monopoly',
+        '👑',
+        '独占発動！！',
+        `${p.name} が全員から ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を計 ${totalTaken} 枚回収！`,
+        'purple',
+        {
+          actorName: p.name,
+          resLabel: `${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name}`,
+          victimCounts,
+        }
+      );
       this._recordProbHistory(p.name, `👑 独占(${RESOURCE_META[resource].icon}×${totalTaken})`, p.id);
       return;
     }
