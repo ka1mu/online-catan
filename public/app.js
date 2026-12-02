@@ -644,9 +644,9 @@
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
       html += `
         <g transform="translate(${h.x},${h.y})">
-          <circle r="20" fill="${fill}" stroke="#f8fafc" stroke-width="2.2" />
-          <text y="-2" text-anchor="middle" font-size="14">${icon}</text>
-          <text y="13" text-anchor="middle" font-size="11" font-weight="900" fill="#fff">${h.ratio}:1</text>
+          <circle r="24" fill="${fill}" stroke="#f8fafc" stroke-width="2.4" />
+          <text y="-3" text-anchor="middle" font-size="16">${icon}</text>
+          <text y="15" text-anchor="middle" font-size="14" font-weight="900" fill="#fff">${h.ratio}:1</text>
         </g>`;
     }
 
@@ -664,7 +664,7 @@
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
-      html += `<text x="${hex.x}" y="${hex.y - 20}" text-anchor="middle" font-size="24" pointer-events="none">${meta.icon}</text>`;
+      html += `<text x="${hex.x}" y="${hex.y - 22}" text-anchor="middle" font-size="26" pointer-events="none">${meta.icon}</text>`;
 
       // 数字トークン
       if (hex.number) {
@@ -672,9 +672,9 @@
         const pips = '•'.repeat(DICE_PIPS[hex.number] || 0);
         html += `
           <g transform="translate(${hex.x},${hex.y + 13})" pointer-events="none">
-            <circle r="22" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2.4" />
-            <text y="5" text-anchor="middle" font-size="20" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
-            <text y="16" text-anchor="middle" font-size="10" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
+            <circle r="25" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2.6" />
+            <text y="7" text-anchor="middle" font-size="24" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
+            <text y="19" text-anchor="middle" font-size="12" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
           </g>`;
       }
 
@@ -682,8 +682,8 @@
       if (hex.id === b.robberHexId) {
         html += `
           <g transform="translate(${hex.x + 22},${hex.y - 18})" pointer-events="none">
-            <circle r="19" fill="#0f172a" stroke="#ef4444" stroke-width="2.8" />
-            <text y="7" text-anchor="middle" font-size="21">🏴‍☠️</text>
+            <circle r="22" fill="#0f172a" stroke="#ef4444" stroke-width="3" />
+            <text y="8" text-anchor="middle" font-size="25">🏴‍☠️</text>
           </g>`;
       }
     }
