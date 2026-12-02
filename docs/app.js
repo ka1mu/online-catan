@@ -1893,10 +1893,13 @@ ${wEntries}
         <h4>🤖 AI重み解説 ＆ LLM深掘り解説</h4>
         <div style="font-size:0.78rem;line-height:1.55;white-space:pre-line;margin-bottom:8px;color:#e2e8f0">${escapeHtml(autoText)}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-          <input id="input-gemini-key" type="password" value="${escapeHtml(savedKey)}" placeholder="Gemini APIキー（任意・ブラウザ内保存）" style="flex:1;min-width:160px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:#fff;font-size:0.76rem" />
-          <button type="button" id="btn-run-llm" class="btn btn-sm btn-primary" onclick="window._runLlmExplain(${m.id})">✨ LLMに解説させる</button>
+          <button type="button" id="btn-run-llm" class="btn btn-sm btn-primary" style="flex:1" onclick="window._runLlmExplain(${m.id})">✨ LLMに解説させる（ワンタップ）</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="window._copyLlmPrompt(${m.id})">📋 プロンプトコピー</button>
         </div>
+        <details style="margin-bottom:6px">
+          <summary class="muted" style="font-size:0.72rem;cursor:pointer">⚙️ 自前のGemini APIキーを使う場合（任意）</summary>
+          <input id="input-gemini-key" type="password" value="${escapeHtml(savedKey)}" placeholder="空欄のままでもサーバー経由で解説できます" style="width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:#fff;font-size:0.76rem" />
+        </details>
         <div id="llm-explain-out" style="font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;${cachedLlm ? 'background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;' : ''}">${escapeHtml(cachedLlm)}</div>
       </div>
       <div class="modal-actions">
@@ -1922,11 +1925,8 @@ ${wEntries}
     if (!m) return;
     const keyInput = $('input-gemini-key');
     const apiKey = (keyInput?.value || '').trim();
-    if (!apiKey) {
-      showToast('Gemini APIキーを入力するか、「📋 プロンプトコピー」を使ってください');
-      return;
-    }
-    localStorage.setItem('catan_gemini_key', apiKey);
+    if (apiKey) localStorage.setItem('catan_gemini_key', apiKey);
+
     const outEl = $('llm-explain-out');
     const btn = $('btn-run-llm');
     if (btn) btn.disabled = true;
@@ -1936,16 +1936,27 @@ ${wEntries}
     }
     try {
       const prompt = buildLlmPromptForMoment(m, g);
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-      });
-      const json = await resp.json();
-      if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '解説を取得できませんでした';
+      let text = '';
+      if (apiKey) {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        });
+        const json = await resp.json();
+        if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
+        text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      } else {
+        const resp = await fetch('https://sffxizkioqmamfhmlckl.supabase.co/functions/v1/catan-llm-explain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt }),
+        });
+        const json = await resp.json();
+        if (!resp.ok) throw new Error(json?.error || `HTTP ${resp.status}`);
+        text = json?.text || '';
+      }
+      if (!text) text = '解説を取得できませんでした';
       reviewState.llmCache[m.id] = text;
       if (outEl) {
         outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;';
