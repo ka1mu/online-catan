@@ -911,13 +911,8 @@
     const finBar = $('finished-bar');
     finBar.classList.toggle('hidden', !isFinished);
     if (isFinished) {
-      const isHost = state.lobby.hostId === state.me.id;
       finBar.innerHTML = `
-        <button class="btn btn-primary" onclick="window._openVictoryModal()">🏆 リザルト</button>
-        <button class="btn btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り</button>
-        <button class="btn btn-amber" onclick="window._openLuckModal()">🍀 運</button>
-        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次へ</button>' : ''}
-        ${isHost ? '<button class="btn btn-outline" onclick="window._rematch()">🔄 再戦</button>' : ''}
+        <button class="btn btn-primary" style="flex:1" onclick="window._openVictoryModal()">${t('resultBtn')}</button>
       `;
     }
 
@@ -957,11 +952,25 @@
       else closeModal();
     });
   };
-  window._rematch = () => {
-    socket.emit('rematch', {}, (res) => {
+  window._rematch = (sameMap = false) => {
+    socket.emit('rematch', { sameMap: !!sameMap }, (res) => {
       if (!res?.ok) showToast(res?.error || '再戦できません');
       else closeModal();
     });
+  };
+  window._openRematchChoice = () => {
+    openModal('rematch_choice', `
+      <h3>🔄 再戦する — マップ設定</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:12px">次の試合のマップをどうしますか？</p>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ マップを作り直して再戦（ロビーへ）</button>
+        <button class="btn btn-primary" onclick="window._rematch(false)">🔀 新しいランダムマップですぐ再戦</button>
+        <button class="btn btn-outline" onclick="window._rematch(true)">♻️ このマップのままもう1戦</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._openVictoryModal()">← リザルトに戻る</button>
+      </div>
+    `);
   };
 
   window._openDevCardDetail = (cardId) => {
@@ -1827,8 +1836,7 @@
       <div class="modal-actions">
         ${(g.reviewMoments || []).length > 0 ? `<button class="btn btn-purple" onclick="window._openReviewModal()">${t('reviewBtnFull')}</button>` : ''}
         <button class="btn btn-outline" onclick="window._closeModal()">盤面を見る</button>
-        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
-        ${isHost ? '<button class="btn btn-primary" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
+        ${isHost ? '<button class="btn btn-primary" onclick="window._openRematchChoice()">🔄 再戦する</button>' : ''}
       </div>
     `);
   }

@@ -317,7 +317,10 @@
             return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
-          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard({ centerDesert: !!room.centerDesert });
+          const boardToUse = (ev === 'start_game' || (ev === 'rematch' && data?.sameMap))
+            ? room.previewBoard
+            : generateBoard({ centerDesert: !!room.centerDesert });
+          room.previewBoard = boardToUse;
           room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
           cb?.({ ok: true });
           hostBroadcastState();

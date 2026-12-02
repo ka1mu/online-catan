@@ -226,14 +226,18 @@ io.on('connection', (socket) => {
     scheduleBotIfNeeded(room);
   });
 
-  socket.on('rematch', (_, cb) => {
+  socket.on('rematch', (data, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ再戦できます' });
     if (room.botTimer) {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
-    room.game = new CatanGame(room.players, generateBoard({ centerDesert: !!room.centerDesert }), { showWinProbInGame: room.showWinProbInGame });
+    const boardToUse = data?.sameMap && room.previewBoard
+      ? room.previewBoard
+      : generateBoard({ centerDesert: !!room.centerDesert });
+    room.previewBoard = boardToUse;
+    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
