@@ -185,7 +185,8 @@ const AXIAL_DIRS = [
   [-1, 0], [-1, 1], [0, 1],
 ];
 
-function generateBoard() {
+function generateBoard(options = {}) {
+  const centerDesert = !!options?.centerDesert;
   // 1. 19枚のヘクス座標（半径2の六角形）
   const coords = [];
   for (let r = -2; r <= 2; r++) {
@@ -196,8 +197,24 @@ function generateBoard() {
     }
   }
 
-  // 2. 地形配置
-  const terrains = shuffle(TERRAIN_DISTRIBUTION);
+  // 2. 地形配置（centerDesert === true のときは中央 (q=0, r=0) に砂漠を固定）
+  let terrains;
+  if (centerDesert) {
+    const others = [];
+    let removedDesert = false;
+    for (const t of TERRAIN_DISTRIBUTION) {
+      if (t === 'desert' && !removedDesert) {
+        removedDesert = true;
+      } else {
+        others.push(t);
+      }
+    }
+    const shuffledOthers = shuffle(others);
+    let oi = 0;
+    terrains = coords.map((c) => (c.q === 0 && c.r === 0 ? 'desert' : shuffledOthers[oi++]));
+  } else {
+    terrains = shuffle(TERRAIN_DISTRIBUTION);
+  }
   const hexes = coords.map((c, idx) => {
     const { x, y } = axialToPixel(c.q, c.r);
     return {
@@ -519,6 +536,353 @@ module.exports = {
 };
 
   });
+  __define('advisor', function(require, module, exports) {
+// 盤面スナップショット＆AI最善手（数値ベース＋学習重み寄与度）解析モジュール
+const { RESOURCES, RESOURCE_META, BUILD_COSTS, DICE_PIPS } = require('./constants');
+const { FEATURE_NAMES, DEFAULT_VALUE_WEIGHTS, extractPlayerFeatures, predictWinProbs } = require('./value_model');
+
+const FEATURE_LABELS = {
+  vp: '勝利点(VP)',
+  vpDiff: 'トップとのVP差',
+  cities: '都市数',
+  settlements: '開拓地数',
+  longestRoad: '最長交易路',
+  largestArmy: '最大騎士力',
+  knights: '騎士使用数',
+  prodTotal: '総資源生産力(ピップ)',
+  prodWheatOre: '小麦・鉄生産力',
+  prodWoodBrick: '木・煉瓦生産力',
+  handTotal: '手札枚数',
+  handWheatOre: '手札の小麦・鉄',
+  burstRisk: '7バースト危険度',
+  unplayedDevs: '未使用発展カード',
+  harborCount: '所有港数',
+  blockedPips: '盗賊ブロック損失',
+};
+
+function totalCards(res) {
+  return RESOURCES.reduce((s, r) => s + (res[r] || 0), 0);
+}
+
+function hasRes(res, cost) {
+  return RESOURCES.every((r) => (res[r] || 0) >= (cost[r] || 0));
+}
+
+function vertexSummary(board, vid) {
+  const v = board.vertices[vid];
+  if (!v) return `頂点#${vid}`;
+  const parts = v.hexIds.map((hid) => {
+    const h = board.hexes[hid];
+    if (h.terrain === 'desert') return '🏜️砂';
+    return `${RESOURCE_META[h.terrain].icon}${h.number}`;
+  });
+  const port = v.harbor ? `(${v.harbor.type === 'any' ? '3:1港' : RESOURCE_META[v.harbor.type].icon + '2:1港'})` : '';
+  return `[${parts.join('/')}]${port}`;
+}
+
+function captureSnapshot(game) {
+  return {
+    robberHexId: game.board.robberHexId,
+    vertices: game.board.vertices
+      .filter((v) => v.owner)
+      .map((v) => ({ id: v.id, owner: v.owner, building: v.building })),
+    edges: game.board.edges
+      .filter((e) => e.owner)
+      .map((e) => ({ id: e.id, owner: e.owner })),
+    players: game.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      vp: game.calcVP(p.id, true),
+      hand: { ...p.resources },
+      handTotal: totalCards(p.resources),
+      devCount: p.devCards.filter((c) => !c.played).length,
+    })),
+  };
+}
+
+function computeWeightBreakdown(beforeFeat, afterFeat, weights) {
+  const items = [];
+  for (const k of FEATURE_NAMES) {
+    const diff = Math.round(((afterFeat[k] || 0) - (beforeFeat[k] || 0)) * 100) / 100;
+    if (diff === 0) continue;
+    const w = Math.round((weights[k] || 0) * 1000) / 1000;
+    const impact = Math.round(diff * w * 1000) / 1000;
+    if (Math.abs(impact) < 0.005) continue;
+    items.push({
+      key: k,
+      label: FEATURE_LABELS[k] || k,
+      weight: w,
+      diff,
+      impact,
+    });
+  }
+  items.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+  return items.slice(0, 5);
+}
+
+// 1手仮想適用して V_theta(s, p) と学習重み寄与度を算出（必ず原状復帰）
+function evalHypothetical(game, player, weights, beforeFeat, applyFn, revertFn) {
+  applyFn();
+  const afterProbs = predictWinProbs(game, weights, player.id);
+  const afterFeat = extractPlayerFeatures(game, player, player.id);
+  revertFn();
+  return {
+    winProbPct: Math.round((afterProbs[player.id] || 0) * 1000) / 10,
+    breakdown: computeWeightBreakdown(beforeFeat, afterFeat, weights),
+  };
+}
+
+function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  const p = game.getPlayer(playerId);
+  if (!p) return null;
+
+  const beforeProbs = predictWinProbs(game, weights, playerId);
+  const baseWinProbPct = Math.round((beforeProbs[playerId] || 0) * 1000) / 10;
+  const beforeFeat = extractPlayerFeatures(game, p, playerId);
+  const candidates = [];
+
+  // 1. そのままターン終了（温存）
+  candidates.push({
+    key: 'end_turn',
+    actionType: 'end_turn',
+    label: '⏭️ 温存してターン終了',
+    highlight: null,
+    winProbPct: baseWinProbPct,
+    deltaPct: 0,
+    breakdown: [],
+  });
+
+  // 2. 都市建設
+  if (p.citiesLeft > 0 && hasRes(p.resources, BUILD_COSTS.city)) {
+    const validCities = game.getValidCities(playerId);
+    for (const vid of validCities) {
+      const v = game.board.vertices[vid];
+      const res = evalHypothetical(
+        game, p, weights, beforeFeat,
+        () => {
+          v.building = 'city';
+          p.resources.wheat -= 2;
+          p.resources.ore -= 3;
+        },
+        () => {
+          v.building = 'settlement';
+          p.resources.wheat += 2;
+          p.resources.ore += 3;
+        }
+      );
+      candidates.push({
+        key: `build_city:${vid}`,
+        actionType: 'build_city',
+        label: `🏰 都市化 ${vertexSummary(game.board, vid)}`,
+        highlight: { vertexId: vid },
+        winProbPct: res.winProbPct,
+        deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+        breakdown: res.breakdown,
+      });
+    }
+  }
+
+  // 3. 開拓地建設
+  if (p.settlementsLeft > 0 && hasRes(p.resources, BUILD_COSTS.settlement)) {
+    const validSetts = game.getValidSettlements(playerId);
+    for (const vid of validSetts) {
+      const v = game.board.vertices[vid];
+      const res = evalHypothetical(
+        game, p, weights, beforeFeat,
+        () => {
+          v.owner = playerId;
+          v.building = 'settlement';
+          p.resources.wood -= 1; p.resources.brick -= 1; p.resources.sheep -= 1; p.resources.wheat -= 1;
+        },
+        () => {
+          v.owner = null;
+          v.building = null;
+          p.resources.wood += 1; p.resources.brick += 1; p.resources.sheep += 1; p.resources.wheat += 1;
+        }
+      );
+      candidates.push({
+        key: `build_settlement:${vid}`,
+        actionType: 'build_settlement',
+        label: `🏠 開拓地 ${vertexSummary(game.board, vid)}`,
+        highlight: { vertexId: vid },
+        winProbPct: res.winProbPct,
+        deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+        breakdown: res.breakdown,
+      });
+    }
+  }
+
+  // 4. 発展カード購入
+  if (game.devDeck.length > 0 && hasRes(p.resources, BUILD_COSTS.devCard)) {
+    const dummyCard = { id: -999, type: 'knight', boughtTurn: game.turnNumber, played: false };
+    const res = evalHypothetical(
+      game, p, weights, beforeFeat,
+      () => {
+        p.resources.sheep -= 1; p.resources.wheat -= 1; p.resources.ore -= 1;
+        p.devCards.push(dummyCard);
+      },
+      () => {
+        p.devCards.pop();
+        p.resources.sheep += 1; p.resources.wheat += 1; p.resources.ore += 1;
+      }
+    );
+    candidates.push({
+      key: 'buy_dev_card',
+      actionType: 'buy_dev_card',
+      label: '🃏 発展カード購入',
+      highlight: null,
+      winProbPct: res.winProbPct,
+      deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+      breakdown: res.breakdown,
+    });
+  }
+
+  // 5. 街道建設（代表的な合法辺を評価）
+  if (p.roadsLeft > 0 && hasRes(p.resources, BUILD_COSTS.road)) {
+    const validRoads = game.getValidRoads(playerId).slice(0, 6);
+    let bestRoadCand = null;
+    for (const eid of validRoads) {
+      const e = game.board.edges[eid];
+      const prevHolder = game.longestRoadHolder;
+      const prevBest = game.longestRoadBest;
+      const prevLen = p.longestRoadLength;
+      const res = evalHypothetical(
+        game, p, weights, beforeFeat,
+        () => {
+          e.owner = playerId;
+          p.resources.wood -= 1; p.resources.brick -= 1;
+          game.updateLongestRoad();
+        },
+        () => {
+          e.owner = null;
+          p.resources.wood += 1; p.resources.brick += 1;
+          game.longestRoadHolder = prevHolder;
+          game.longestRoadBest = prevBest;
+          p.longestRoadLength = prevLen;
+        }
+      );
+      const cand = {
+        key: `build_road:${eid}`,
+        actionType: 'build_road',
+        label: `🛤️ 街道建設 (辺#${eid})`,
+        highlight: { edgeId: eid },
+        winProbPct: res.winProbPct,
+        deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+        breakdown: res.breakdown,
+      };
+      if (!bestRoadCand || cand.winProbPct > bestRoadCand.winProbPct) {
+        bestRoadCand = cand;
+      }
+    }
+    if (bestRoadCand) candidates.push(bestRoadCand);
+  }
+
+  // 6. 銀行/港貿易（最良の1件のみ追加）
+  const ratios = game.getTradeRatios(playerId);
+  let bestTradeCand = null;
+  for (const give of RESOURCES) {
+    const ratio = ratios[give];
+    if ((p.resources[give] || 0) < ratio) continue;
+    for (const want of RESOURCES) {
+      if (want === give || (game.bank[want] || 0) <= 0) continue;
+      const res = evalHypothetical(
+        game, p, weights, beforeFeat,
+        () => {
+          p.resources[give] -= ratio;
+          p.resources[want] += 1;
+        },
+        () => {
+          p.resources[give] += ratio;
+          p.resources[want] -= 1;
+        }
+      );
+      const cand = {
+        key: `bank_trade:${give}:${want}`,
+        actionType: 'bank_trade',
+        label: `⚓ 貿易(${ratio}:1) ${RESOURCE_META[give].icon}→${RESOURCE_META[want].icon}`,
+        highlight: null,
+        winProbPct: res.winProbPct,
+        deltaPct: Math.round((res.winProbPct - baseWinProbPct) * 10) / 10,
+        breakdown: res.breakdown,
+      };
+      if (!bestTradeCand || cand.winProbPct > bestTradeCand.winProbPct) {
+        bestTradeCand = cand;
+      }
+    }
+  }
+  if (bestTradeCand) candidates.push(bestTradeCand);
+
+  candidates.sort((a, b) => b.winProbPct - a.winProbPct);
+  return {
+    baseWinProbPct,
+    candidates,
+  };
+}
+
+function evaluateSetupCandidates(game, playerId) {
+  const valid = game.getValidSetupSettlements();
+  const ownedRes = new Set();
+  for (const v of game.board.vertices) {
+    if (v.owner !== playerId) continue;
+    for (const hid of v.hexIds) {
+      const h = game.board.hexes[hid];
+      if (h.terrain !== 'desert') ownedRes.add(h.terrain);
+    }
+  }
+
+  const scored = valid.map((vid) => {
+    const v = game.board.vertices[vid];
+    let pips = 0;
+    let wheatOre = 0;
+    let newTypes = 0;
+    const localSet = new Set();
+    for (const hid of v.hexIds) {
+      const h = game.board.hexes[hid];
+      if (h.terrain === 'desert' || !h.number) continue;
+      const dp = DICE_PIPS[h.number] || 0;
+      pips += dp;
+      if (h.terrain === 'wheat' || h.terrain === 'ore') wheatOre += dp;
+      if (!localSet.has(h.terrain)) {
+        localSet.add(h.terrain);
+        if (!ownedRes.has(h.terrain)) newTypes += 1;
+      }
+    }
+    const portBonus = v.harbor ? (v.harbor.type === 'any' ? 1.8 : 2.2) : 0;
+    const score = Math.round((pips * 1.15 + wheatOre * 0.45 + newTypes * 2.1 + portBonus) * 10) / 10;
+    const breakdown = [
+      { key: 'prodTotal', label: '総生産ピップ', weight: 1.15, diff: pips, impact: Math.round(pips * 1.15 * 10) / 10 },
+      { key: 'prodWheatOre', label: '小麦・鉄ピップ', weight: 0.45, diff: wheatOre, impact: Math.round(wheatOre * 0.45 * 10) / 10 },
+      { key: 'diversity', label: '新規資源種数', weight: 2.1, diff: newTypes, impact: Math.round(newTypes * 2.1 * 10) / 10 },
+    ];
+    if (portBonus > 0) {
+      breakdown.push({ key: 'harborCount', label: '港ボーナス', weight: portBonus, diff: 1, impact: portBonus });
+    }
+    return {
+      key: `setup_settlement:${vid}`,
+      actionType: 'setup_settlement',
+      label: `🏠 初期開拓地 ${vertexSummary(game.board, vid)}`,
+      highlight: { vertexId: vid },
+      winProbPct: score, // 初期配置は評価スコア表示
+      isSetupScore: true,
+      deltaPct: 0,
+      breakdown,
+    };
+  });
+
+  scored.sort((a, b) => b.winProbPct - a.winProbPct);
+  return { baseWinProbPct: 25, candidates: scored };
+}
+
+module.exports = {
+  FEATURE_LABELS,
+  captureSnapshot,
+  evaluateMainCandidates,
+  evaluateSetupCandidates,
+  vertexSummary,
+};
+
+  });
   __define('engine', function(require, module, exports) {
 // カタン完全ルールエンジン ＋ 運カウンター（Luck Counter）
 const {
@@ -535,6 +899,7 @@ const {
 } = require('./constants');
 const { generateBoard } = require('./board');
 const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
+const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
 try {
@@ -597,6 +962,8 @@ class CatanGame {
     // playerDefs: [{ id, name, isBot }] (3〜4人)
     this.board = customBoard ? JSON.parse(JSON.stringify(customBoard)) : generateBoard();
     this.showWinProbInGame = !!options.showWinProbInGame;
+    this.reviewMoments = [];
+    this.reviewSeq = 0;
     this.bank = {};
     RESOURCES.forEach((r) => {
       this.bank[r] = BANK_INITIAL_COUNT;
@@ -731,6 +1098,58 @@ class CatanGame {
     if (this.winProbHistory.length > 300) {
       // 古い履歴を間引かず先頭と直近を保持
       this.winProbHistory = [this.winProbHistory[0], ...this.winProbHistory.slice(-299)];
+    }
+  }
+
+  // 人間プレイヤーの重要選択直前に、盤面スナップショット＋AI最善手Top3＋学習重み寄与度を記録
+  _recordReviewMoment(player, mode, chosenKey, chosenLabel, chosenHighlight = null) {
+    if (!player || player.isBot) return;
+    try {
+      const evalRes = mode === 'setup'
+        ? evaluateSetupCandidates(this, player.id)
+        : evaluateMainCandidates(this, player.id, VALUE_WEIGHTS);
+      if (!evalRes || !evalRes.candidates || evalRes.candidates.length < 2) return;
+
+      const best = evalRes.candidates[0];
+      let chosen = evalRes.candidates.find((c) => c.key === chosenKey);
+      if (!chosen) {
+        chosen = {
+          key: chosenKey,
+          actionType: chosenKey.split(':')[0],
+          label: chosenLabel,
+          highlight: chosenHighlight,
+          winProbPct: evalRes.baseWinProbPct,
+          deltaPct: 0,
+          isSetupScore: mode === 'setup',
+          breakdown: [],
+        };
+      }
+      const regret = Math.round((best.winProbPct - chosen.winProbPct) * 10) / 10;
+      const top3 = evalRes.candidates.slice(0, 3);
+      this.reviewSeq += 1;
+      this.reviewMoments.push({
+        id: this.reviewSeq,
+        mode,
+        turn: this.turnNumber,
+        playerId: player.id,
+        playerName: player.name,
+        baseWinProbPct: evalRes.baseWinProbPct,
+        chosen,
+        best,
+        top3,
+        regret,
+        snapshot: captureSnapshot(this),
+      });
+      if (this.reviewMoments.length > 28) {
+        // 初期配置と分岐点（regret大）を優先して残す
+        const setups = this.reviewMoments.filter((m) => m.mode === 'setup');
+        const mains = this.reviewMoments.filter((m) => m.mode !== 'setup');
+        mains.sort((a, b) => (b.regret - a.regret) || (b.id - a.id));
+        const kept = [...setups, ...mains.slice(0, 24)].sort((a, b) => a.id - b.id);
+        this.reviewMoments = kept;
+      }
+    } catch {
+      // 振り返り記録の失敗でゲーム進行を止めない
     }
   }
 
@@ -988,6 +1407,7 @@ class CatanGame {
     if (!this.isDistanceRuleOk(vertexId)) throw new Error('ここには開拓地を建てられません（距離ルール）');
 
     const p = this.currentPlayer();
+    this._recordReviewMoment(p, 'setup', `setup_settlement:${vertexId}`, `🏠 初期開拓地 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '初期開拓地');
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
@@ -1330,6 +1750,7 @@ class CatanGame {
 
     if (!isFree) {
       if (!hasResources(p.resources, BUILD_COSTS.road)) throw new Error('資源が足りません');
+      this._recordReviewMoment(p, 'main', `build_road:${edgeId}`, `🛤️ 街道建設 (辺#${edgeId})`, { edgeId });
       this._pushUndo(p.id, '街道建設');
       this.payToBank(p, BUILD_COSTS.road);
     } else {
@@ -1362,6 +1783,7 @@ class CatanGame {
     if (!valid.includes(vertexId)) throw new Error('そこには開拓地を建設できません');
     if (!hasResources(p.resources, BUILD_COSTS.settlement)) throw new Error('資源が足りません');
 
+    this._recordReviewMoment(p, 'main', `build_settlement:${vertexId}`, `🏠 開拓地 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '開拓地建設');
     this.payToBank(p, BUILD_COSTS.settlement);
     const v = this.board.vertices[vertexId];
@@ -1386,6 +1808,7 @@ class CatanGame {
     if (!valid.includes(vertexId)) throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
     if (!hasResources(p.resources, BUILD_COSTS.city)) throw new Error('資源が足りません');
 
+    this._recordReviewMoment(p, 'main', `build_city:${vertexId}`, `🏰 都市化 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '都市化');
     this.payToBank(p, BUILD_COSTS.city);
     const v = this.board.vertices[vertexId];
@@ -1408,6 +1831,7 @@ class CatanGame {
     if (this.devDeck.length === 0) throw new Error('発展カードの山札が空です');
 
     const p = this.currentPlayer();
+    this._recordReviewMoment(p, 'main', 'buy_dev_card', '🃏 発展カード購入', null);
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     this.payToBank(p, BUILD_COSTS.devCard);
     this._clearUndo(); // 山札を引いた後は取り消し不可
@@ -1564,6 +1988,7 @@ class CatanGame {
       throw new Error(`銀行に${RESOURCE_META[wantResource].name}が残っていません`);
     }
 
+    this._recordReviewMoment(p, 'main', `bank_trade:${giveResource}:${wantResource}`, `⚓ 貿易(${ratio}:1) ${RESOURCE_META[giveResource].icon}→${RESOURCE_META[wantResource].icon}`, null);
     this._pushUndo(p.id, `銀行/港貿易(${ratio}:1)`);
     p.resources[giveResource] -= ratio;
     this.bank[giveResource] += ratio;
@@ -1675,6 +2100,7 @@ class CatanGame {
   endTurn(playerId) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
+    this._recordReviewMoment(this.currentPlayer(), 'main', 'end_turn', '⏭️ 温存してターン終了', null);
     this.activeTrade = null;
     this._clearUndo();
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
@@ -1897,6 +2323,8 @@ class CatanGame {
           .slice(0, 8),
         winProbHistory: (isFinished || this.showWinProbInGame) ? this.winProbHistory : [],
       },
+      reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
+      learnedValueWeights: VALUE_WEIGHTS,
       players: (() => {
         // 試合中は observerId = viewerId（相手の秘密発展カードを見ない不完全情報で勝率算出）
         const winProbs = (isFinished || this.showWinProbInGame)

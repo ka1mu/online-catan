@@ -14,6 +14,7 @@ const weightsJson = read('server/game/bot_weights.json');
 const constantsJs = read('server/game/constants.js');
 const boardJs = read('server/game/board.js');
 const valueModelJs = read('server/game/value_model.js');
+const advisorJs = read('server/game/advisor.js');
 const engineJs = read('server/game/engine.js');
 // bot.js はブラウザ用に fs/path 読み込みを埋め込み重みに置換
 const botJs = read('server/game/bot.js')
@@ -58,6 +59,9 @@ ${boardJs}
   });
   __define('value_model', function(require, module, exports) {
 ${valueModelJs}
+  });
+  __define('advisor', function(require, module, exports) {
+${advisorJs}
   });
   __define('engine', function(require, module, exports) {
 ${engineJs}
@@ -130,6 +134,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         hostId: room.hostId,
         started: !!room.game,
         showWinProbInGame: !!room.showWinProbInGame,
+        centerDesert: !!room.centerDesert,
         previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
@@ -309,6 +314,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
             hostId: myId,
             players: [{ id: myId, name: cleanName, isBot: false }],
             previewBoard: generateBoard(),
+            centerDesert: false,
             showWinProbInGame: false,
             game: null,
             botTimer: null,
@@ -355,8 +361,17 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
 
         if (ev === 'reroll_map') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
-          room.previewBoard = generateBoard();
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
           cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'toggle_center_desert') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.centerDesert = !room.centerDesert;
+          room.previewBoard = generateBoard({ centerDesert: room.centerDesert });
+          cb?.({ ok: true, centerDesert: room.centerDesert });
           hostBroadcastState();
           return;
         }
@@ -365,7 +380,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
           room.game = null;
-          room.previewBoard = generateBoard();
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
           cb?.({ ok: true });
           hostBroadcastState();
           return;
@@ -385,7 +400,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
             return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
-          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard();
+          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard({ centerDesert: !!room.centerDesert });
           room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
           cb?.({ ok: true });
           hostBroadcastState();

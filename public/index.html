@@ -58,11 +58,14 @@
 
       <div class="lobby-map-section">
         <div class="lobby-map-header">
-          <span>🗺️ マッププレビュー（この盤面で開始します）</span>
-          <button id="btn-reroll-map" class="btn btn-sm btn-amber hidden">🔀 マップを作り直す</button>
+          <span>🗺️ マッププレビュー</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="btn-toggle-center-desert" class="btn btn-sm btn-outline hidden">🏜️ 中央砂漠：OFF</button>
+            <button id="btn-reroll-map" class="btn btn-sm btn-amber hidden">🔀 作り直す</button>
+          </div>
         </div>
         <div class="lobby-map-box">
-          <svg id="lobby-map-svg" viewBox="-330 -295 660 590" xmlns="http://www.w3.org/2000/svg"></svg>
+          <svg id="lobby-map-svg" viewBox="-286 -276 572 552" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
       </div>
 

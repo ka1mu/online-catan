@@ -13,6 +13,7 @@ const {
 } = require('./constants');
 const { generateBoard } = require('./board');
 const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
+const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
 try {
@@ -75,6 +76,8 @@ class CatanGame {
     // playerDefs: [{ id, name, isBot }] (3〜4人)
     this.board = customBoard ? JSON.parse(JSON.stringify(customBoard)) : generateBoard();
     this.showWinProbInGame = !!options.showWinProbInGame;
+    this.reviewMoments = [];
+    this.reviewSeq = 0;
     this.bank = {};
     RESOURCES.forEach((r) => {
       this.bank[r] = BANK_INITIAL_COUNT;
@@ -209,6 +212,58 @@ class CatanGame {
     if (this.winProbHistory.length > 300) {
       // 古い履歴を間引かず先頭と直近を保持
       this.winProbHistory = [this.winProbHistory[0], ...this.winProbHistory.slice(-299)];
+    }
+  }
+
+  // 人間プレイヤーの重要選択直前に、盤面スナップショット＋AI最善手Top3＋学習重み寄与度を記録
+  _recordReviewMoment(player, mode, chosenKey, chosenLabel, chosenHighlight = null) {
+    if (!player || player.isBot) return;
+    try {
+      const evalRes = mode === 'setup'
+        ? evaluateSetupCandidates(this, player.id)
+        : evaluateMainCandidates(this, player.id, VALUE_WEIGHTS);
+      if (!evalRes || !evalRes.candidates || evalRes.candidates.length < 2) return;
+
+      const best = evalRes.candidates[0];
+      let chosen = evalRes.candidates.find((c) => c.key === chosenKey);
+      if (!chosen) {
+        chosen = {
+          key: chosenKey,
+          actionType: chosenKey.split(':')[0],
+          label: chosenLabel,
+          highlight: chosenHighlight,
+          winProbPct: evalRes.baseWinProbPct,
+          deltaPct: 0,
+          isSetupScore: mode === 'setup',
+          breakdown: [],
+        };
+      }
+      const regret = Math.round((best.winProbPct - chosen.winProbPct) * 10) / 10;
+      const top3 = evalRes.candidates.slice(0, 3);
+      this.reviewSeq += 1;
+      this.reviewMoments.push({
+        id: this.reviewSeq,
+        mode,
+        turn: this.turnNumber,
+        playerId: player.id,
+        playerName: player.name,
+        baseWinProbPct: evalRes.baseWinProbPct,
+        chosen,
+        best,
+        top3,
+        regret,
+        snapshot: captureSnapshot(this),
+      });
+      if (this.reviewMoments.length > 28) {
+        // 初期配置と分岐点（regret大）を優先して残す
+        const setups = this.reviewMoments.filter((m) => m.mode === 'setup');
+        const mains = this.reviewMoments.filter((m) => m.mode !== 'setup');
+        mains.sort((a, b) => (b.regret - a.regret) || (b.id - a.id));
+        const kept = [...setups, ...mains.slice(0, 24)].sort((a, b) => a.id - b.id);
+        this.reviewMoments = kept;
+      }
+    } catch {
+      // 振り返り記録の失敗でゲーム進行を止めない
     }
   }
 
@@ -466,6 +521,7 @@ class CatanGame {
     if (!this.isDistanceRuleOk(vertexId)) throw new Error('ここには開拓地を建てられません（距離ルール）');
 
     const p = this.currentPlayer();
+    this._recordReviewMoment(p, 'setup', `setup_settlement:${vertexId}`, `🏠 初期開拓地 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '初期開拓地');
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
@@ -808,6 +864,7 @@ class CatanGame {
 
     if (!isFree) {
       if (!hasResources(p.resources, BUILD_COSTS.road)) throw new Error('資源が足りません');
+      this._recordReviewMoment(p, 'main', `build_road:${edgeId}`, `🛤️ 街道建設 (辺#${edgeId})`, { edgeId });
       this._pushUndo(p.id, '街道建設');
       this.payToBank(p, BUILD_COSTS.road);
     } else {
@@ -840,6 +897,7 @@ class CatanGame {
     if (!valid.includes(vertexId)) throw new Error('そこには開拓地を建設できません');
     if (!hasResources(p.resources, BUILD_COSTS.settlement)) throw new Error('資源が足りません');
 
+    this._recordReviewMoment(p, 'main', `build_settlement:${vertexId}`, `🏠 開拓地 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '開拓地建設');
     this.payToBank(p, BUILD_COSTS.settlement);
     const v = this.board.vertices[vertexId];
@@ -864,6 +922,7 @@ class CatanGame {
     if (!valid.includes(vertexId)) throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
     if (!hasResources(p.resources, BUILD_COSTS.city)) throw new Error('資源が足りません');
 
+    this._recordReviewMoment(p, 'main', `build_city:${vertexId}`, `🏰 都市化 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '都市化');
     this.payToBank(p, BUILD_COSTS.city);
     const v = this.board.vertices[vertexId];
@@ -886,6 +945,7 @@ class CatanGame {
     if (this.devDeck.length === 0) throw new Error('発展カードの山札が空です');
 
     const p = this.currentPlayer();
+    this._recordReviewMoment(p, 'main', 'buy_dev_card', '🃏 発展カード購入', null);
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     this.payToBank(p, BUILD_COSTS.devCard);
     this._clearUndo(); // 山札を引いた後は取り消し不可
@@ -1042,6 +1102,7 @@ class CatanGame {
       throw new Error(`銀行に${RESOURCE_META[wantResource].name}が残っていません`);
     }
 
+    this._recordReviewMoment(p, 'main', `bank_trade:${giveResource}:${wantResource}`, `⚓ 貿易(${ratio}:1) ${RESOURCE_META[giveResource].icon}→${RESOURCE_META[wantResource].icon}`, null);
     this._pushUndo(p.id, `銀行/港貿易(${ratio}:1)`);
     p.resources[giveResource] -= ratio;
     this.bank[giveResource] += ratio;
@@ -1153,6 +1214,7 @@ class CatanGame {
   endTurn(playerId) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
+    this._recordReviewMoment(this.currentPlayer(), 'main', 'end_turn', '⏭️ 温存してターン終了', null);
     this.activeTrade = null;
     this._clearUndo();
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
@@ -1375,6 +1437,8 @@ class CatanGame {
           .slice(0, 8),
         winProbHistory: (isFinished || this.showWinProbInGame) ? this.winProbHistory : [],
       },
+      reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
+      learnedValueWeights: VALUE_WEIGHTS,
       players: (() => {
         // 試合中は observerId = viewerId（相手の秘密発展カードを見ない不完全情報で勝率算出）
         const winProbs = (isFinished || this.showWinProbInGame)

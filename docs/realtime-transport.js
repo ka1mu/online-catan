@@ -50,6 +50,7 @@
         hostId: room.hostId,
         started: !!room.game,
         showWinProbInGame: !!room.showWinProbInGame,
+        centerDesert: !!room.centerDesert,
         previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
@@ -229,6 +230,7 @@
             hostId: myId,
             players: [{ id: myId, name: cleanName, isBot: false }],
             previewBoard: generateBoard(),
+            centerDesert: false,
             showWinProbInGame: false,
             game: null,
             botTimer: null,
@@ -275,8 +277,17 @@
 
         if (ev === 'reroll_map') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
-          room.previewBoard = generateBoard();
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
           cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'toggle_center_desert') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.centerDesert = !room.centerDesert;
+          room.previewBoard = generateBoard({ centerDesert: room.centerDesert });
+          cb?.({ ok: true, centerDesert: room.centerDesert });
           hostBroadcastState();
           return;
         }
@@ -285,7 +296,7 @@
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
           room.game = null;
-          room.previewBoard = generateBoard();
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
           cb?.({ ok: true });
           hostBroadcastState();
           return;
@@ -305,7 +316,7 @@
             return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
-          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard();
+          const boardToUse = ev === 'start_game' ? room.previewBoard : generateBoard({ centerDesert: !!room.centerDesert });
           room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
           cb?.({ ok: true });
           hostBroadcastState();

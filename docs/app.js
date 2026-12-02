@@ -293,6 +293,13 @@
     });
   });
 
+  $('btn-toggle-center-desert').addEventListener('click', () => {
+    socket.emit('toggle_center_desert', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '変更できません');
+      else showToast(res.centerDesert ? '🏜️ 砂漠を中央に固定しました！' : '🏜️ 砂漠の位置をランダムにしました', true);
+    });
+  });
+
   $('btn-toggle-winprob').addEventListener('click', () => {
     socket.emit('toggle_win_prob', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '変更できません');
@@ -419,6 +426,13 @@
     const isHost = lobby.hostId === me.id;
     $('lobby-host-controls').classList.toggle('hidden', !isHost);
     $('btn-reroll-map').classList.toggle('hidden', !isHost);
+    const cdBtn = $('btn-toggle-center-desert');
+    if (cdBtn) {
+      cdBtn.classList.toggle('hidden', !isHost);
+      const cdOn = !!lobby.centerDesert;
+      cdBtn.textContent = cdOn ? '🏜️ 中央砂漠：ON' : '🏜️ 中央砂漠：OFF';
+      cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
+    }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
     const wpOn = !!lobby.showWinProbInGame;
@@ -775,10 +789,11 @@
     if (isFinished) {
       const isHost = state.lobby.hostId === state.me.id;
       finBar.innerHTML = `
-        <button class="btn btn-primary" onclick="window._openVictoryModal()">🏆 詳細リザルトを見る</button>
-        <button class="btn btn-amber" onclick="window._openLuckModal()">🍀 運カウンター</button>
-        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
-        ${isHost ? '<button class="btn btn-outline" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
+        <button class="btn btn-primary" onclick="window._openVictoryModal()">🏆 リザルト</button>
+        <button class="btn btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り</button>
+        <button class="btn btn-amber" onclick="window._openLuckModal()">🍀 運</button>
+        ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次へ</button>' : ''}
+        ${isHost ? '<button class="btn btn-outline" onclick="window._rematch()">🔄 再戦</button>' : ''}
       `;
     }
 
@@ -1212,10 +1227,11 @@
     state.selectedChartIdx = null;
     openModal('luck', `
       <h3>🍀 リアルタイム運カウンター</h3>
-      <div style="margin-bottom:10px">
-        <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="width:100%" onclick="window._toggleActionEval()">
-          ${state.showActionEval ? '⚡ 行動評価(+/-)モード：ON（行動ごとに勝率増減を表示）' : '⚡ 行動評価(+/-)モード：OFF'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleActionEval()">
+          ${state.showActionEval ? '⚡ 行動評価(+/-)：ON' : '⚡ 行動評価(+/-)：OFF'}
         </button>
+        ${(state.game.reviewMoments || []).length > 0 ? '<button type="button" class="btn btn-sm btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り</button>' : ''}
       </div>
       ${buildLuckHtml(state.game)}
       <div class="modal-actions">
@@ -1652,12 +1668,298 @@
       </div>
       ${buildLuckHtml(g)}
       <div class="modal-actions">
+        ${(g.reviewMoments || []).length > 0 ? '<button class="btn btn-purple" onclick="window._openReviewModal()">🧠 AI盤面振り返り＆LLM解説</button>' : ''}
         <button class="btn btn-outline" onclick="window._closeModal()">盤面を見る</button>
         ${isHost ? '<button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ 次のゲームへ（マップ作り直し）</button>' : ''}
         ${isHost ? '<button class="btn btn-primary" onclick="window._rematch()">🔄 すぐ再戦</button>' : ''}
       </div>
     `);
   }
+
+  // =========================================================================
+  // 🧠 AI盤面振り返り ＆ LLM解説モーダル
+  // =========================================================================
+  function renderSnapshotBoardSvg(board, snap, bestHl, chosenHl) {
+    const pById = new Map(snap.players.map((p) => [p.id, p]));
+    let html = '';
+
+    // 港
+    for (const h of board.harbors) {
+      const v1 = board.vertices[h.v1];
+      const v2 = board.vertices[h.v2];
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#cbd5e1" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.55" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#cbd5e1" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.55" />`;
+      const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
+      const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
+      html += `<g transform="translate(${h.x},${h.y})"><circle r="15" fill="${fill}" stroke="#f8fafc" stroke-width="1.6" /><text y="-1" text-anchor="middle" font-size="10">${icon}</text><text y="10" text-anchor="middle" font-size="8.5" font-weight="800" fill="#fff">${h.ratio}:1</text></g>`;
+    }
+
+    // ヘクス
+    for (const hex of board.hexes) {
+      const pts = hex.vertexIds.map((vid) => `${board.vertices[vid].x},${board.vertices[vid].y}`).join(' ');
+      const meta = RES_META[hex.terrain];
+      html += `<polygon points="${pts}" fill="${meta.hexFill}" stroke="#f5deb3" stroke-width="2" />`;
+      html += `<text x="${hex.x}" y="${hex.y - 16}" text-anchor="middle" font-size="18">${meta.icon}</text>`;
+      if (hex.number) {
+        const isRed = hex.number === 6 || hex.number === 8;
+        html += `<g transform="translate(${hex.x},${hex.y + 11})"><circle r="17" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="1.8" /><text y="5" text-anchor="middle" font-size="15" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text></g>`;
+      }
+      if (hex.id === snap.robberHexId) {
+        html += `<g transform="translate(${hex.x + 20},${hex.y - 16})"><circle r="14" fill="#0f172a" stroke="#ef4444" stroke-width="2" /><text y="5" text-anchor="middle" font-size="15">🏴‍☠️</text></g>`;
+      }
+    }
+
+    // 街道
+    for (const eInfo of snap.edges) {
+      const e = board.edges[eInfo.id];
+      const pl = pById.get(eInfo.owner);
+      if (!e || !pl) continue;
+      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="9" stroke-linecap="round" />`;
+      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="5.5" stroke-linecap="round" />`;
+    }
+
+    // 開拓地・都市
+    for (const vInfo of snap.vertices) {
+      const v = board.vertices[vInfo.id];
+      const pl = pById.get(vInfo.owner);
+      if (!v || !pl) continue;
+      const strokeCol = pl.color.stroke || '#fff';
+      if (vInfo.building === 'settlement') {
+        html += `<g transform="translate(${v.x},${v.y})"><polygon points="0,-11 10,-2 10,9 -10,9 -10,-2" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2" /></g>`;
+      } else {
+        html += `<g transform="translate(${v.x},${v.y})"><polygon points="-12,10 -12,-5 -4,-5 -4,-13 12,-13 12,10" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.2" /><text y="4" text-anchor="middle" font-size="10" fill="#fff" font-weight="900">★</text></g>`;
+      }
+    }
+
+    // ハイライト（黄色＝実際の手、緑＝AI最善手）
+    const drawHl = (hl, color, badge) => {
+      if (!hl) return;
+      if (hl.vertexId !== undefined) {
+        const v = board.vertices[hl.vertexId];
+        if (v) {
+          html += `<circle cx="${v.x}" cy="${v.y}" r="18" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="5 3" />`;
+          html += `<text x="${v.x}" y="${v.y - 21}" text-anchor="middle" font-size="13" font-weight="900" fill="${color}" stroke="#0f172a" stroke-width="3" paint-order="stroke">${badge}</text>`;
+        }
+      } else if (hl.edgeId !== undefined) {
+        const e = board.edges[hl.edgeId];
+        if (e) {
+          html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${color}" stroke-width="12" stroke-linecap="round" opacity="0.7" />`;
+          html += `<text x="${(e.x1 + e.x2) / 2}" y="${(e.y1 + e.y2) / 2 - 10}" text-anchor="middle" font-size="13" font-weight="900" fill="${color}" stroke="#0f172a" stroke-width="3" paint-order="stroke">${badge}</text>`;
+        }
+      }
+    };
+    if (chosenHl && JSON.stringify(chosenHl) !== JSON.stringify(bestHl)) {
+      drawHl(chosenHl, '#facc15', '実際');
+    }
+    drawHl(bestHl, '#34d399', 'AI最善');
+
+    return `<svg viewBox="-286 -276 572 552" style="width:100%;height:auto;max-height:240px;background:radial-gradient(circle,var(--ocean-1),var(--ocean-2));border-radius:10px;border:1px solid #2a4361">${html}</svg>`;
+  }
+
+  function buildAutoWeightExplanation(m) {
+    const unit = m.mode === 'setup' ? '点' : '%';
+    const best = m.best;
+    const chosen = m.chosen;
+    const same = best.key === chosen.key || m.regret <= 0.1;
+    const lines = [];
+    if (same) {
+      lines.push(`✅ あなたの選択【${chosen.label}】はAI評価でも最善手（${best.winProbPct}${unit}）と一致しています！`);
+    } else {
+      lines.push(`💡 AIの最善手は【${best.label}】（${best.winProbPct}${unit}）で、実際の手【${chosen.label}】（${chosen.winProbPct}${unit}）より +${m.regret}${unit} 高い評価です。`);
+    }
+    if (best.breakdown && best.breakdown.length > 0) {
+      const reasons = best.breakdown.slice(0, 3).map((b) => {
+        const dir = b.impact >= 0 ? '+' : '';
+        return `「${b.label}」が ${b.diff > 0 ? '+' : ''}${b.diff}（学習重み ${b.weight} × 変化量 = 寄与 ${dir}${b.impact}）`;
+      });
+      lines.push(`📊 学習済みモデルの重み分解では、${reasons.join('、')} が最大の決め手になっています。`);
+    }
+    return lines.join('\n');
+  }
+
+  function buildLlmPromptForMoment(m, g) {
+    const meSnap = m.snapshot.players.find((p) => p.id === m.playerId);
+    const handStr = meSnap
+      ? RESOURCES.map((r) => `${RES_META[r].name}:${meSnap.hand[r] || 0}`).join(', ')
+      : '';
+    const playersStr = m.snapshot.players
+      .map((p) => `- ${p.name}: ${p.vp}VP, 手札${p.handTotal}枚, 発展${p.devCount}枚`)
+      .join('\n');
+    const unit = m.mode === 'setup' ? '評価スコア' : '勝率%';
+    const topStr = m.top3.map((c, idx) => {
+      const bd = (c.breakdown || []).map((b) => `${b.label}(重み${b.weight}×変化${b.diff}=寄与${b.impact})`).join(', ');
+      return `${idx + 1}位: ${c.label} [${c.winProbPct}${unit}] / 重み寄与: ${bd || '現状維持'}`;
+    }).join('\n');
+    const wEntries = Object.entries(g.learnedValueWeights || {})
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 8)
+      .map(([k, v]) => `${k}=${Number(v).toFixed(3)}`)
+      .join(', ');
+
+    return `あなたはカタンのプロ解説者です。以下の実戦盤面データ・AIの数値評価・学習済み価値関数モデルの重みをもとに、「なぜAIの最善手が最適なのか」「実際の手と比べてどこが違うのか」を初心者にも分かりやすく200〜300文字の日本語で解説してください。
+
+【局面情報】
+- フェーズ: ${m.mode === 'setup' ? '初期開拓地配置' : `第${m.turn}ターン メインフェーズ`}
+- 対象プレイヤー: ${m.playerName}（手札: ${handStr}）
+- 全員の状況:
+${playersStr}
+
+【実際の手】
+- ${m.chosen.label}（${m.chosen.winProbPct}${unit}）
+
+【AI評価 候補手ランキング（数値ベース）】
+${topStr}
+
+【AIが数百試合の自己対戦で学習した価値関数の主要重み】
+${wEntries}
+
+上記の数値と学習重みを根拠にして、戦略的な理由（生産力・VP効率・バースト回避・テンポ等）を分かりやすく解説してください。`;
+  }
+
+  let reviewState = { idx: 0, llmCache: {} };
+
+  function openReviewModal(idx = null) {
+    const g = state.game;
+    const list = g?.reviewMoments || [];
+    if (list.length === 0) {
+      showToast('振り返り対象の局面がまだありません（ゲームを進めると自動記録されます）');
+      return;
+    }
+    if (idx === null) {
+      // デフォルトは一番大きな分岐点（regret最大）を表示！
+      let bestI = 0;
+      for (let i = 1; i < list.length; i++) {
+        if (list[i].regret > list[bestI].regret) bestI = i;
+      }
+      reviewState.idx = bestI;
+    } else {
+      reviewState.idx = Math.max(0, Math.min(list.length - 1, idx));
+    }
+
+    const m = list[reviewState.idx];
+    const unit = m.mode === 'setup' ? '点' : '%';
+    const svgHtml = renderSnapshotBoardSvg(g.board, m.snapshot, m.best.highlight, m.chosen.highlight);
+    const meSnap = m.snapshot.players.find((p) => p.id === m.playerId);
+    const handChips = meSnap
+      ? RESOURCES.map((r) => `<span class="res-chip res-chip-sm ${(meSnap.hand[r] || 0) === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}"><span>${RES_META[r].icon}${RES_META[r].short}</span><span class="cnt">${meSnap.hand[r] || 0}</span></span>`).join('')
+      : '';
+
+    const candRows = m.top3.map((c, i) => {
+      const isChosen = c.key === m.chosen.key;
+      const bdHtml = (c.breakdown || []).slice(0, 3).map((b) =>
+        `<span class="wp-delta-chip" style="color:${b.impact >= 0 ? '#6ee7b7' : '#fca5a5'}">${b.label} ${b.impact >= 0 ? '+' : ''}${b.impact}</span>`
+      ).join('');
+      return `
+        <div class="luck-player-row" style="border-left:4px solid ${i === 0 ? '#34d399' : '#64748b'};margin-bottom:5px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <strong>${i === 0 ? '🥇 AI最善' : `#${i + 1}`} ${escapeHtml(c.label)}${isChosen ? ' <span style="color:#fde047">(実際の手)</span>' : ''}</strong>
+            <strong style="color:${i === 0 ? '#6ee7b7' : '#e2e8f0'}">${c.winProbPct}${unit}</strong>
+          </div>
+          ${bdHtml ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${bdHtml}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    const navChips = list.map((item, i) => {
+      const warn = item.regret >= 2.0 ? '⚠️' : (item.regret <= 0.1 ? '✅' : '');
+      return `<button type="button" class="btn btn-sm ${i === reviewState.idx ? 'btn-primary' : 'btn-outline'}" onclick="window._openReviewModal(${i})">
+        ${item.mode === 'setup' ? '初期' : `T${item.turn}`}${warn}
+      </button>`;
+    }).join('');
+
+    const savedKey = localStorage.getItem('catan_gemini_key') || '';
+    const cachedLlm = reviewState.llmCache[m.id] || '';
+    const autoText = buildAutoWeightExplanation(m);
+
+    openModal('review', `
+      <h3>🧠 AI盤面振り返り ＆ LLM解説</h3>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px;max-height:64px;overflow-y:auto">${navChips}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.82rem">
+        <strong>${m.mode === 'setup' ? '🏠 初期開拓地配置' : `第${m.turn}ターン`}（${escapeHtml(m.playerName)}）</strong>
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-sm btn-outline" ${reviewState.idx <= 0 ? 'disabled' : ''} onclick="window._openReviewModal(${reviewState.idx - 1})">◀ 前</button>
+          <button class="btn btn-sm btn-outline" ${reviewState.idx >= list.length - 1 ? 'disabled' : ''} onclick="window._openReviewModal(${reviewState.idx + 1})">次 ▶</button>
+        </div>
+      </div>
+      ${svgHtml}
+      <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:6px 0">
+        <span class="muted" style="font-size:0.72rem">この瞬間の手札:</span>${handChips}
+      </div>
+      <div class="luck-section" style="margin-bottom:8px">
+        <h4>📊 AI数値評価（🟢最善手 vs 🟡実際の手：${m.regret > 0.1 ? `差 -${m.regret}${unit}` : '最善一致！'}）</h4>
+        <div style="font-size:0.78rem;margin-bottom:6px;color:#fde68a">🟡 実際の手：<strong>${escapeHtml(m.chosen.label)}</strong>（${m.chosen.winProbPct}${unit}）</div>
+        ${candRows}
+      </div>
+      <div class="luck-section" style="margin-bottom:8px">
+        <h4>🤖 AI重み解説 ＆ LLM深掘り解説</h4>
+        <div style="font-size:0.78rem;line-height:1.55;white-space:pre-line;margin-bottom:8px;color:#e2e8f0">${escapeHtml(autoText)}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <input id="input-gemini-key" type="password" value="${escapeHtml(savedKey)}" placeholder="Gemini APIキー（任意・ブラウザ内保存）" style="flex:1;min-width:160px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:#fff;font-size:0.76rem" />
+          <button type="button" id="btn-run-llm" class="btn btn-sm btn-primary" onclick="window._runLlmExplain(${m.id})">✨ LLMに解説させる</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="window._copyLlmPrompt(${m.id})">📋 プロンプトコピー</button>
+        </div>
+        <div id="llm-explain-out" style="font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;${cachedLlm ? 'background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;' : ''}">${escapeHtml(cachedLlm)}</div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
+      </div>
+    `);
+  }
+
+  window._openReviewModal = (idx) => openReviewModal(idx ?? null);
+
+  window._copyLlmPrompt = (momentId) => {
+    const g = state.game;
+    const m = (g?.reviewMoments || []).find((x) => x.id === momentId);
+    if (!m) return;
+    const prompt = buildLlmPromptForMoment(m, g);
+    navigator.clipboard?.writeText(prompt);
+    showToast('📋 LLM解説用プロンプトをコピーしました！GeminiやChatGPTに貼り付けできます', true);
+  };
+
+  window._runLlmExplain = async (momentId) => {
+    const g = state.game;
+    const m = (g?.reviewMoments || []).find((x) => x.id === momentId);
+    if (!m) return;
+    const keyInput = $('input-gemini-key');
+    const apiKey = (keyInput?.value || '').trim();
+    if (!apiKey) {
+      showToast('Gemini APIキーを入力するか、「📋 プロンプトコピー」を使ってください');
+      return;
+    }
+    localStorage.setItem('catan_gemini_key', apiKey);
+    const outEl = $('llm-explain-out');
+    const btn = $('btn-run-llm');
+    if (btn) btn.disabled = true;
+    if (outEl) {
+      outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#fde68a;background:rgba(30,41,59,0.7);padding:8px;border-radius:8px;';
+      outEl.textContent = '🤖 LLMが盤面と学習重みを分析中...';
+    }
+    try {
+      const prompt = buildLlmPromptForMoment(m, g);
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json?.error?.message || `HTTP ${resp.status}`);
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '解説を取得できませんでした';
+      reviewState.llmCache[m.id] = text;
+      if (outEl) {
+        outEl.style.cssText = 'font-size:0.8rem;line-height:1.6;color:#d1fae5;white-space:pre-wrap;background:rgba(6,78,59,0.45);padding:8px;border-radius:8px;border:1px solid #34d399;';
+        outEl.textContent = text;
+      }
+    } catch (err) {
+      if (outEl) {
+        outEl.style.cssText = 'font-size:0.78rem;color:#fca5a5;padding:6px;';
+        outEl.textContent = `⚠️ LLM呼び出しエラー: ${err.message}（「📋 プロンプトコピー」でも解説できます）`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 
   window._closeModal = closeModal;
 

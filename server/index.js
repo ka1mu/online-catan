@@ -38,6 +38,7 @@ function broadcastRoom(room) {
     started: !!room.game,
     showWinProbInGame: !!room.showWinProbInGame,
     previewBoard: room.game ? null : room.previewBoard,
+    centerDesert: !!room.centerDesert,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -92,6 +93,7 @@ io.on('connection', (socket) => {
       hostId: playerId,
       players: [{ id: playerId, name: cleanName, isBot: false, socketId: socket.id }],
       previewBoard: generateBoard(),
+      centerDesert: false,
       showWinProbInGame: false,
       game: null,
       botTimer: null,
@@ -188,8 +190,18 @@ io.on('connection', (socket) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
-    room.previewBoard = generateBoard();
+    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
     cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
+  socket.on('toggle_center_desert', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
+    room.centerDesert = !room.centerDesert;
+    room.previewBoard = generateBoard({ centerDesert: room.centerDesert });
+    cb?.({ ok: true, centerDesert: room.centerDesert });
     broadcastRoom(room);
   });
 
@@ -221,7 +233,7 @@ io.on('connection', (socket) => {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
-    room.game = new CatanGame(room.players, null, { showWinProbInGame: room.showWinProbInGame });
+    room.game = new CatanGame(room.players, generateBoard({ centerDesert: !!room.centerDesert }), { showWinProbInGame: room.showWinProbInGame });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);

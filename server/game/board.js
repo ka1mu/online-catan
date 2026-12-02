@@ -32,7 +32,8 @@ const AXIAL_DIRS = [
   [-1, 0], [-1, 1], [0, 1],
 ];
 
-function generateBoard() {
+function generateBoard(options = {}) {
+  const centerDesert = !!options?.centerDesert;
   // 1. 19枚のヘクス座標（半径2の六角形）
   const coords = [];
   for (let r = -2; r <= 2; r++) {
@@ -43,8 +44,24 @@ function generateBoard() {
     }
   }
 
-  // 2. 地形配置
-  const terrains = shuffle(TERRAIN_DISTRIBUTION);
+  // 2. 地形配置（centerDesert === true のときは中央 (q=0, r=0) に砂漠を固定）
+  let terrains;
+  if (centerDesert) {
+    const others = [];
+    let removedDesert = false;
+    for (const t of TERRAIN_DISTRIBUTION) {
+      if (t === 'desert' && !removedDesert) {
+        removedDesert = true;
+      } else {
+        others.push(t);
+      }
+    }
+    const shuffledOthers = shuffle(others);
+    let oi = 0;
+    terrains = coords.map((c) => (c.q === 0 && c.r === 0 ? 'desert' : shuffledOthers[oi++]));
+  } else {
+    terrains = shuffle(TERRAIN_DISTRIBUTION);
+  }
   const hexes = coords.map((c, idx) => {
     const { x, y } = axialToPixel(c.q, c.r);
     return {
