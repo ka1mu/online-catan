@@ -208,8 +208,8 @@ io.on('connection', (socket) => {
   socket.on('toggle_win_prob', (_, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
-    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
     room.showWinProbInGame = !room.showWinProbInGame;
+    if (room.game) room.game.showWinProbInGame = room.showWinProbInGame;
     cb?.({ ok: true, showWinProbInGame: room.showWinProbInGame });
     broadcastRoom(room);
   });

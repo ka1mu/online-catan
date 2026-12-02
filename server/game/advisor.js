@@ -341,6 +341,120 @@ function evaluateSetupCandidates(game, playerId) {
   return { baseWinProbPct: 25, candidates: scored };
 }
 
+// 初期街道・無料街道の方向候補を評価（先の空き開拓地ポテンシャル・港・拡張性）
+function evaluateRoadCandidates(game, playerId, edgeIds) {
+  const b = game.board;
+  const ownedRes = new Set();
+  for (const v of b.vertices) {
+    if (v.owner !== playerId) continue;
+    for (const hid of v.hexIds) {
+      const h = b.hexes[hid];
+      if (h.terrain !== 'desert') ownedRes.add(h.terrain);
+    }
+  }
+
+  const scoreVertexPotential = (vid) => {
+    const v = b.vertices[vid];
+    if (!v || !game.isDistanceRuleOk(vid)) return 0;
+    let pips = 0;
+    let newTypes = 0;
+    const seen = new Set();
+    for (const hid of v.hexIds) {
+      const h = b.hexes[hid];
+      if (h.terrain === 'desert' || !h.number) continue;
+      pips += DICE_PIPS[h.number] || 0;
+      if (!seen.has(h.terrain)) {
+        seen.add(h.terrain);
+        if (!ownedRes.has(h.terrain)) newTypes += 1;
+      }
+    }
+    const port = v.harbor ? (v.harbor.type === 'any' ? 2.0 : 2.6) : 0;
+    return pips + newTypes * 2.0 + port;
+  };
+
+  const scored = edgeIds.map((eid) => {
+    const e = b.edges[eid];
+    // どちらの頂点が伸び先かを判定
+    const v1Owned = b.vertices[e.v1].owner === playerId;
+    const tipV = v1Owned ? b.vertices[e.v2] : b.vertices[e.v1];
+
+    // 伸び先から1歩先（距離ルールを満たす将来の開拓地候補）の最良ポテンシャルを探索
+    let bestTargetScore = 0;
+    let bestTargetVid = tipV.id;
+    let openBranches = 0;
+    for (const adjVid of tipV.adjVertices) {
+      if (adjVid === (v1Owned ? e.v1 : e.v2)) continue;
+      const sc = scoreVertexPotential(adjVid);
+      if (sc > bestTargetScore) {
+        bestTargetScore = sc;
+        bestTargetVid = adjVid;
+      }
+      if (b.vertices[adjVid].owner === null) openBranches += 1;
+    }
+    // 中心寄りの拡張性（外周行き止まりより内側へ伸ばす方を優遇）
+    const distFromCenter = Math.hypot(tipV.x, tipV.y);
+    const centerBonus = Math.max(0, (220 - distFromCenter) / 80);
+    const total = Math.round((bestTargetScore * 1.0 + openBranches * 1.2 + centerBonus) * 10) / 10;
+
+    return {
+      key: `setup_road:${eid}`,
+      actionType: 'setup_road',
+      label: `🛤️ ${vertexSummary(b, bestTargetVid)}方向`,
+      highlight: { edgeId: eid },
+      winProbPct: total,
+      deltaPct: 0,
+      isSetupScore: true,
+      breakdown: [],
+    };
+  });
+
+  scored.sort((a, b) => b.winProbPct - a.winProbPct);
+  return { baseWinProbPct: 25, candidates: scored };
+}
+
+// 盗賊移動先候補の評価（トップの相手の高生産マスを止めつつ自分のマスを避ける）
+function evaluateRobberCandidates(game, playerId) {
+  const b = game.board;
+  const scored = [];
+  for (const hex of b.hexes) {
+    if (hex.id === b.robberHexId) continue;
+    const pips = hex.terrain === 'desert' || !hex.number ? 0 : (DICE_PIPS[hex.number] || 0);
+    let score = 0;
+    let selfHit = 0;
+    const victimNames = new Set();
+    for (const vid of hex.vertexIds) {
+      const v = b.vertices[vid];
+      if (!v.owner) continue;
+      const mult = v.building === 'city' ? 2 : 1;
+      if (v.owner === playerId) {
+        selfHit += pips * mult;
+      } else {
+        const op = game.getPlayer(v.owner);
+        const opVp = game.calcVP(v.owner, false);
+        const vpMult = 1 + Math.max(0, opVp - 2) * 0.25;
+        const stealBonus = totalCards(op.resources) > 0 ? 3.0 : 0;
+        score += pips * mult * vpMult + stealBonus;
+        victimNames.add(op.name);
+      }
+    }
+    score -= selfHit * 2.2;
+    const hLabel = hex.terrain === 'desert' ? '🏜️砂漠' : `${RESOURCE_META[hex.terrain].icon}${hex.number}`;
+    const vText = victimNames.size > 0 ? `(${[...victimNames].slice(0, 2).join('・')})` : '';
+    scored.push({
+      key: `move_robber:${hex.id}`,
+      actionType: 'move_robber',
+      label: `🏴‍☠️ ${hLabel}${vText}`,
+      highlight: { hexId: hex.id },
+      winProbPct: Math.round(score * 10) / 10,
+      deltaPct: 0,
+      isSetupScore: true,
+      breakdown: [],
+    });
+  }
+  scored.sort((a, b) => b.winProbPct - a.winProbPct);
+  return { baseWinProbPct: 25, candidates: scored };
+}
+
 // 麻雀AI（Mortal / NAGA）風のリアルタイム推奨行動％（温度付きSoftmax分布）を算出
 function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
   if (!game || game.currentPlayer().id !== playerId) return null;
@@ -351,6 +465,20 @@ function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
   if (game.phase === 'setup_settlement') {
     evalRes = evaluateSetupCandidates(game, playerId);
     temp = 2.2;
+    isSetup = true;
+  } else if (game.phase === 'setup_road') {
+    const valid = game.getValidSetupRoads(game.lastSetupSettlementId);
+    evalRes = evaluateRoadCandidates(game, playerId, valid);
+    temp = 2.0;
+    isSetup = true;
+  } else if (game.phase === 'road_building') {
+    const valid = game.getValidRoads(playerId);
+    evalRes = evaluateRoadCandidates(game, playerId, valid);
+    temp = 2.0;
+    isSetup = true;
+  } else if (game.phase === 'robber_move') {
+    evalRes = evaluateRobberCandidates(game, playerId);
+    temp = 4.0;
     isSetup = true;
   } else if (game.phase === 'main') {
     evalRes = evaluateMainCandidates(game, playerId, weights);

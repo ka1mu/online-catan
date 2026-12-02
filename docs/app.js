@@ -672,8 +672,7 @@
     }).join('');
     bar.innerHTML = `
       <div><strong>👑 先手決めサイコロ${g.orderRollRound > 1 ? `（同点決戦 第${g.orderRollRound}戦）` : ''}</strong></div>
-      <div class="order-roll-chips">${chips}</div>
-      ${isMyTurn ? '<button class="btn btn-sm btn-primary" onclick="window._rollForOrder()">🎲 サイコロを振る</button>' : ''}`;
+      <div class="order-roll-chips">${chips}</div>`;
   }
   window._rollForOrder = () => sendAction({ type: 'roll_for_order' });
 
@@ -820,19 +819,28 @@
       html += `<circle cx="${v.x}" cy="${v.y}" r="11.5" class="vertex-target" onclick="window._onVertexClick(${vid})" />`;
     }
 
-    // 6.5. AIアシストON時：推奨1位の頂点/辺を盤面に緑リングでリアルタイムガイド
+    // 6.5. AIアシストON時：推奨1位の頂点/辺/マスを盤面に緑でリアルタイムガイド
     if (state.showAiAssist && isMyTurn && g.liveAssist && g.liveAssist.items?.length > 0) {
-      const topHl = g.liveAssist.items[0].highlight;
+      const topItem = g.liveAssist.items[0];
+      const topHl = topItem.highlight;
       if (topHl && topHl.vertexId !== undefined) {
         const v = b.vertices[topHl.vertexId];
         if (v) {
           html += `<circle cx="${v.x}" cy="${v.y}" r="18" fill="none" stroke="#34d399" stroke-width="3.6" stroke-dasharray="5 3" pointer-events="none" />`;
-          html += `<text x="${v.x}" y="${v.y - 21}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${g.liveAssist.items[0].recommendPct}%</text>`;
+          html += `<text x="${v.x}" y="${v.y - 21}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${topItem.recommendPct}%</text>`;
         }
       } else if (topHl && topHl.edgeId !== undefined) {
         const e = b.edges[topHl.edgeId];
         if (e) {
-          html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#34d399" stroke-width="11" stroke-linecap="round" opacity="0.6" pointer-events="none" />`;
+          html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#34d399" stroke-width="11" stroke-linecap="round" opacity="0.65" pointer-events="none" />`;
+          html += `<text x="${(e.x1 + e.x2) / 2}" y="${(e.y1 + e.y2) / 2 - 10}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${topItem.recommendPct}%</text>`;
+        }
+      } else if (topHl && topHl.hexId !== undefined) {
+        const hex = b.hexes[topHl.hexId];
+        if (hex) {
+          const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
+          html += `<polygon points="${pts}" fill="none" stroke="#34d399" stroke-width="4.5" stroke-dasharray="6 3" pointer-events="none" />`;
+          html += `<text x="${hex.x}" y="${hex.y - 34}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${topItem.recommendPct}%</text>`;
         }
       }
     }
@@ -1341,9 +1349,12 @@
   function openLuckModal() {
     if (!state.game) return;
     state.selectedChartIdx = null;
+    const isHost = state.lobby && state.lobby.hostId === state.me.id;
+    const wpOn = !!state.game.showWinProbInGame;
     openModal('luck', `
       <h3>${t('luckTitle')}</h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        ${isHost ? `<button id="btn-modal-toggle-winprob" type="button" class="btn btn-sm ${wpOn ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleWinProbMidGame()">${wpOn ? t('winProbOn') : t('winProbOff')}</button>` : ''}
         <button id="btn-modal-toggle-action-eval" type="button" class="btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" style="flex:1" onclick="window._toggleActionEval()">
           ${state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff')}
         </button>
@@ -1358,6 +1369,16 @@
       </div>
     `);
   }
+
+  window._toggleWinProbMidGame = () => {
+    socket.emit('toggle_win_prob', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '変更できません');
+      else {
+        showToast(res.showWinProbInGame ? t('winProbOn') : t('winProbOff'), res.showWinProbInGame);
+        if (state.modalType === 'luck') openLuckModal();
+      }
+    });
+  };
 
   function openLogModal() {
     if (!state.game) return;

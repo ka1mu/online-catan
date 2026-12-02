@@ -387,8 +387,9 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         }
 
         if (ev === 'toggle_win_prob') {
-          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
           room.showWinProbInGame = !room.showWinProbInGame;
+          if (room.game) room.game.showWinProbInGame = room.showWinProbInGame;
           cb?.({ ok: true, showWinProbInGame: room.showWinProbInGame });
           hostBroadcastState();
           return;
