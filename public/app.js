@@ -711,15 +711,15 @@
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
       const v2 = b.vertices[h.v2];
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#f8fafc" stroke-width="2.8" stroke-dasharray="4 3" opacity="0.92" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#f8fafc" stroke-width="2.8" stroke-dasharray="4 3" opacity="0.92" />`;
       const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
       html += `
         <g transform="translate(${h.x},${h.y})">
-          <circle r="24" fill="${fill}" stroke="#f8fafc" stroke-width="2.4" />
-          <text y="-3" text-anchor="middle" font-size="16">${icon}</text>
-          <text y="15" text-anchor="middle" font-size="14" font-weight="900" fill="#fff">${h.ratio}:1</text>
+          <circle r="18.5" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
+          <text y="-2" text-anchor="middle" font-size="13">${icon}</text>
+          <text y="12.5" text-anchor="middle" font-size="11.5" font-weight="900" fill="#fff">${h.ratio}:1</text>
         </g>`;
     }
 
