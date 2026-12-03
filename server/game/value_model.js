@@ -58,6 +58,8 @@ function extractPlayerFeatures(game, player, observerId = null) {
   // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
   const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
 
+  const isCk = game.mode === 'ck';
+  const winTarget = game.winningVP || (isCk ? 13 : 10);
   const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
   let maxOppUnplayedDevs = 0;
@@ -65,7 +67,9 @@ function extractPlayerFeatures(game, player, observerId = null) {
     if (op.id !== player.id) {
       const ovp = game.calcVP(op.id, canSeeSecret(op.id));
       if (ovp > maxOtherVP) maxOtherVP = ovp;
-      const opDevs = op.devCards.filter((c) => !c.played).length;
+      const opDevs = isCk
+        ? (op.progressCards ? op.progressCards.length : 0)
+        : op.devCards.filter((c) => !c.played).length;
       if (opDevs > maxOppUnplayedDevs) maxOppUnplayedDevs = opDevs;
     }
   }
@@ -95,22 +99,37 @@ function extractPlayerFeatures(game, player, observerId = null) {
     }
   }
 
-  const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
-  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
+  const resTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
+  const commTotal = isCk && player.commodities
+    ? Object.values(player.commodities).reduce((s, v) => s + (v || 0), 0)
+    : 0;
+  const handTotal = resTotal + commTotal;
+  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0) + commTotal;
   const resDiversity = RESOURCES.filter((r) => (player.resources[r] || 0) > 0).length;
-  const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
+  const handLimit = isCk ? 7 + (player.cityWalls || 0) * 2 : 7;
+  const burstRisk = handTotal > handLimit ? (handTotal - handLimit) : 0;
   // 相手の発展カード中身を見ない場合、未使用の総枚数だけを使う
-  const unplayedDevs = canSeeSecret(player.id)
-    ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
-    : player.devCards.filter((c) => !c.played).length;
+  const unplayedDevs = isCk
+    ? (player.progressCards ? player.progressCards.length : 0)
+    : (canSeeSecret(player.id)
+        ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
+        : player.devCards.filter((c) => !c.played).length);
+
+  const trackSum = isCk && player.cityTracks
+    ? (player.cityTracks.trade || 0) + (player.cityTracks.science || 0) + (player.cityTracks.politics || 0)
+    : 0;
+  const activeKnightStr = isCk && typeof game._getActiveKnightStrength === 'function'
+    ? game._getActiveKnightStrength(player.id)
+    : 0;
+  const knightsMetric = isCk ? (activeKnightStr + trackSum * 0.5) : player.knightsPlayed;
 
   // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
   const turn = Math.max(1, game.turnNumber || 1);
   const earlyFactor = Math.max(0, 1 - (turn - 1) / 8);
-  const lateFactor = Math.min(1, Math.max(0, (maxAllVP - 5) / 4));
+  const lateFactor = Math.min(1, Math.max(0, (maxAllVP - (winTarget - 5)) / 4));
   const earlyHandTotal = Math.round(handTotal * earlyFactor * 100) / 100;
   const earlyProdTotal = Math.round(prodTotal * earlyFactor * 100) / 100;
-  const lateVpUrgency = Math.round(Math.max(0, vb.total - 6) * lateFactor * 100) / 100;
+  const lateVpUrgency = Math.round(Math.max(0, vb.total - (winTarget - 4)) * lateFactor * 100) / 100;
 
   return {
     vp: vb.total,
@@ -118,8 +137,8 @@ function extractPlayerFeatures(game, player, observerId = null) {
     cities: vb.cities,
     settlements: vb.settlements,
     longestRoad: vb.longestRoad > 0 ? 1 : 0,
-    largestArmy: vb.largestArmy > 0 ? 1 : 0,
-    knights: player.knightsPlayed,
+    largestArmy: isCk ? ((vb.metropolisVP || 0) / 2) : (vb.largestArmy > 0 ? 1 : 0),
+    knights: knightsMetric,
     prodTotal,
     prodWheatOre,
     prodWoodBrick,
@@ -178,8 +197,16 @@ function mlpForward(vec, mlp) {
 }
 
 let GLOBAL_MLP = null;
+let GLOBAL_CK_WEIGHTS = null;
+let GLOBAL_CK_MLP = null;
+
 function setGlobalMlp(mlp) {
   GLOBAL_MLP = mlp || null;
+}
+
+function setGlobalCkModel(weights, mlp) {
+  GLOBAL_CK_WEIGHTS = weights || null;
+  GLOBAL_CK_MLP = mlp || null;
 }
 
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
@@ -191,12 +218,15 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     return out;
   }
 
-  const mlp = mlpOverride !== undefined ? mlpOverride : GLOBAL_MLP;
+  const isCk = game.mode === 'ck';
+  const winTarget = game.winningVP || (isCk ? 13 : 10);
+  const useWeights = (isCk && GLOBAL_CK_WEIGHTS && weights === DEFAULT_VALUE_WEIGHTS) ? GLOBAL_CK_WEIGHTS : (isCk && GLOBAL_CK_WEIGHTS && mlpOverride === undefined ? GLOBAL_CK_WEIGHTS : weights);
+  const mlp = mlpOverride !== undefined ? mlpOverride : (isCk && GLOBAL_CK_MLP ? GLOBAL_CK_MLP : GLOBAL_MLP);
 
   const logits = game.players.map((p) => {
     const f = extractPlayerFeatures(game, p, observerId);
-    if (f.vp >= 10) return { id: p.id, z: 30 };
-    const zLin = dot(f, weights);
+    if (f.vp >= winTarget) return { id: p.id, z: 30 };
+    const zLin = dot(f, useWeights);
     const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
     return { id: p.id, z: zLin + zNn };
   });
@@ -218,5 +248,6 @@ module.exports = {
   featuresToVec,
   mlpForward,
   setGlobalMlp,
+  setGlobalCkModel,
   predictWinProbs,
 };

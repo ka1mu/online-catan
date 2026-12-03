@@ -699,7 +699,7 @@
         barbPill.classList.remove('hidden');
         const danger = g.ck.barbarianPos >= 5 && g.ck.totalActiveKnights < g.ck.totalCities;
         barbPill.classList.toggle('danger', danger);
-        barbPill.textContent = `⛵ 蛮族 ${g.ck.barbarianPos}/${g.ck.barbarianMax} | ⚔️${g.ck.totalActiveKnights} vs 🏰${g.ck.totalCities}`;
+        barbPill.innerHTML = `<div>⛵ 蛮族 ${g.ck.barbarianPos}/${g.ck.barbarianMax}</div><div>⚔️${g.ck.totalActiveKnights} vs 🏰${g.ck.totalCities}</div>`;
       } else {
         barbPill.classList.add('hidden');
       }

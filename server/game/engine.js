@@ -21,7 +21,7 @@ const {
   CK_PROGRESS_DECKS,
 } = require('./constants');
 const { generateBoard } = require('./board');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp } = require('./value_model');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp, setGlobalCkModel } = require('./value_model');
 const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, computeLiveAssist, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
@@ -32,6 +32,9 @@ try {
   }
   if (saved && saved.mlpWeights) {
     setGlobalMlp(saved.mlpWeights);
+  }
+  if (saved && (saved.ckValueWeights || saved.ckMlpWeights)) {
+    setGlobalCkModel(saved.ckValueWeights || null, saved.ckMlpWeights || null);
   }
 } catch {
   // 学習前または未生成時はデフォルト重みを使用

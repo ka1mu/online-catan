@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { RESOURCES, COMMODITIES, DICE_PIPS, BUILD_COSTS } = require('./constants');
 const { totalCards, hasResources } = require('./engine');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalCkModel } = require('./value_model');
 
 const WEIGHTS_PATH = path.join(__dirname, 'bot_weights.json');
 
@@ -19,6 +19,14 @@ const DEFAULT_WEIGHTS = {
   roadBonus: 4.5,
   bankTradeThreshold: 5,
   keepWheatOreOnDiscard: 1.8,
+  // 騎士カタン（Cities & Knights）専用戦略パラメータ
+  ckSciencePriority: 1.4,
+  ckTradePriority: 1.15,
+  ckPoliticsPriority: 1.0,
+  ckBarbarianAlertPos: 3,
+  ckKnightDefenseTarget: 2,
+  ckWallHandThreshold: 6,
+  ckPromoteTarget: 3,
 };
 
 function loadLearnedData() {
@@ -26,8 +34,12 @@ function loadLearnedData() {
     if (fs.existsSync(WEIGHTS_PATH)) {
       const data = JSON.parse(fs.readFileSync(WEIGHTS_PATH, 'utf8'));
       if (data && data.bestWeights) {
+        if (data.ckValueWeights || data.ckMlpWeights) {
+          setGlobalCkModel(data.ckValueWeights || null, data.ckMlpWeights || null);
+        }
         return {
           weights: { ...DEFAULT_WEIGHTS, ...data.bestWeights },
+          ckWeights: { ...DEFAULT_WEIGHTS, ...data.bestWeights, ...(data.ckWeights || {}) },
           valueWeights: { ...DEFAULT_VALUE_WEIGHTS, ...(data.valueWeights || {}) },
           insights: data.insights || null,
         };
@@ -36,7 +48,7 @@ function loadLearnedData() {
   } catch {
     // fallback
   }
-  return { weights: { ...DEFAULT_WEIGHTS }, valueWeights: { ...DEFAULT_VALUE_WEIGHTS }, insights: null };
+  return { weights: { ...DEFAULT_WEIGHTS }, ckWeights: { ...DEFAULT_WEIGHTS }, valueWeights: { ...DEFAULT_VALUE_WEIGHTS }, insights: null };
 }
 
 let LEARNED = loadLearnedData();
@@ -304,7 +316,8 @@ function stepBot(game, weightsByPlayerId = null) {
 
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
-  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || LEARNED.weights;
+  const defaultW = game.mode === 'ck' ? LEARNED.ckWeights : LEARNED.weights;
+  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || defaultW;
 
   // 2.5 先手決めサイコロ
   if (game.phase === 'order_roll') {
@@ -471,10 +484,14 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2. 商品が貯まっていれば都市開発（Lv1→Lv5＆メトロポリス狙い！）
+      // 2. 交易品が貯まっていれば都市開発（学習済み分野優先度でLv1→Lv5＆メトロポリス狙い！）
       const hasCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city');
       if (hasCity) {
-        const trackPairs = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
+        const trackPairs = [
+          ['science', 'paper', w.ckSciencePriority || 1.4],
+          ['trade', 'cloth', w.ckTradePriority || 1.15],
+          ['politics', 'coin', w.ckPoliticsPriority || 1.0],
+        ].sort((a, b) => b[2] - a[2]);
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
@@ -483,9 +500,12 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用
+      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動
+      const alertPos = w.ckBarbarianAlertPos || 3;
+      const defTarget = w.ckKnightDefenseTarget || 2;
+      const promTarget = w.ckPromoteTarget || 3;
       const actK = game.getValidActivateKnights(cur.id);
-      if (actK.length > 0 && (game.ck.barbarianPos >= 3 || game._getActiveKnightStrength(cur.id) < 2)) {
+      if (actK.length > 0 && (game.ck.barbarianPos >= alertPos || game._getActiveKnightStrength(cur.id) < defTarget)) {
         game.activateKnight(cur.id, actK[0]);
         return true;
       }
@@ -495,18 +515,18 @@ function stepBot(game, weightsByPlayerId = null) {
         return true;
       }
       const promK = game.getValidPromoteKnights(cur.id);
-      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < 3) {
+      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < promTarget) {
         game.promoteKnight(cur.id, promK[0]);
         return true;
       }
       const spotK = game.getValidKnightSpots(cur.id);
-      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < 2 || game.ck.barbarianPos >= 4)) {
+      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < defTarget || game.ck.barbarianPos >= Math.min(6, alertPos + 1))) {
         game.buildKnight(cur.id, spotK[0]);
         return true;
       }
       // 4. 手札が多いなら城壁建設（バースト上限+2）
       const wallV = game.getValidCityWalls(cur.id);
-      if (wallV.length > 0 && totalCards(cur.resources) >= 6) {
+      if (wallV.length > 0 && game.getPlayerHandCount(cur) >= (w.ckWallHandThreshold || 6)) {
         game.buildCityWall(cur.id, wallV[0]);
         return true;
       }

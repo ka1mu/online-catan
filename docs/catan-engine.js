@@ -692,6 +692,686 @@
   "insights": {
     "wpaHighWinRate": 59.3,
     "wpaLowWinRate": 7.8
+  },
+  "ckTrainedAt": "2026-12-03T20:23:09.154Z",
+  "ckGamesSimulated": 547,
+  "ckValueSamples": 7634,
+  "ckWeights": {
+    "pipWeight": 1.14,
+    "diversityWeight": 1.41,
+    "wheatOreWeight": 1.95,
+    "woodBrickWeight": 1.3,
+    "harborWeight": 1.02,
+    "cityBonus": 8.85,
+    "settlementBonus": 8,
+    "devCardBonus": 5.04,
+    "roadBonus": 3.18,
+    "bankTradeThreshold": 5,
+    "keepWheatOreOnDiscard": 1.43,
+    "ckSciencePriority": 1.22,
+    "ckTradePriority": 0.91,
+    "ckPoliticsPriority": 0.77,
+    "ckBarbarianAlertPos": 2,
+    "ckKnightDefenseTarget": 2,
+    "ckWallHandThreshold": 5,
+    "ckPromoteTarget": 3
+  },
+  "ckValueWeights": {
+    "vp": 0.794,
+    "vpDiff": 0.184,
+    "cities": 0.548,
+    "settlements": 0.143,
+    "longestRoad": 0.33,
+    "largestArmy": 0.368,
+    "knights": 0.12,
+    "prodTotal": -0.034,
+    "prodWheatOre": 0.067,
+    "prodWoodBrick": 0.054,
+    "handTotal": 0.078,
+    "handWheatOre": 0.101,
+    "burstRisk": -0.215,
+    "unplayedDevs": 0.207,
+    "harborCount": 0.14,
+    "blockedPips": -0.011,
+    "earlyHandTotal": 0.168,
+    "earlyProdTotal": 0.027,
+    "lateVpUrgency": 0.526,
+    "maxOppUnplayedDevs": -0.13,
+    "resDiversity": 0.113,
+    "roadLength": 0.034
+  },
+  "ckMlpWeights": {
+    "W1": [
+      [
+        -0.209,
+        -0.326,
+        -0.05,
+        -0.022,
+        -0.23,
+        -0.099,
+        0.115,
+        0.07,
+        -0.022,
+        -0.128,
+        -0.049,
+        -0.071,
+        0.13,
+        -0.085,
+        -0.221,
+        0.14,
+        -0.103,
+        -0.034,
+        -0.109,
+        0.01,
+        -0.024,
+        0.128
+      ],
+      [
+        -0.053,
+        0.38,
+        0.133,
+        -0.052,
+        0.097,
+        0.165,
+        0.041,
+        -0.266,
+        0.107,
+        -0.197,
+        -0.009,
+        0.18,
+        -0.121,
+        0.035,
+        0.083,
+        -0.172,
+        0.009,
+        0.112,
+        0.198,
+        -0.001,
+        0.027,
+        -0.25
+      ],
+      [
+        0.308,
+        0.345,
+        0.036,
+        0.025,
+        0.202,
+        0.191,
+        -0.07,
+        0.058,
+        -0.129,
+        0.169,
+        0.148,
+        -0.076,
+        -0.111,
+        0.065,
+        0.129,
+        0.141,
+        -0.016,
+        0.04,
+        0.103,
+        -0.11,
+        0.007,
+        -0.175
+      ],
+      [
+        0.035,
+        -0.217,
+        0.036,
+        -0.219,
+        -0.22,
+        -0.173,
+        -0.065,
+        0.307,
+        0.442,
+        0.186,
+        -0.07,
+        0.075,
+        -0.057,
+        -0.038,
+        0.034,
+        0.287,
+        -0.018,
+        0.037,
+        -0.109,
+        -0.015,
+        -0.042,
+        0.035
+      ],
+      [
+        -0.097,
+        -0.168,
+        0.047,
+        -0.147,
+        -0.025,
+        -0.119,
+        -0.051,
+        0.062,
+        -0.058,
+        0.063,
+        -0.073,
+        -0.007,
+        -0.009,
+        -0.101,
+        0.031,
+        0.083,
+        0.012,
+        0.015,
+        -0.035,
+        0,
+        0.004,
+        -0.019
+      ],
+      [
+        -0.225,
+        -0.288,
+        -0.284,
+        0.064,
+        -0.191,
+        -0.191,
+        0.155,
+        0.234,
+        -0.223,
+        0.015,
+        0.014,
+        -0.12,
+        0.187,
+        -0.061,
+        -0.111,
+        0.103,
+        -0.097,
+        0.024,
+        -0.068,
+        0.103,
+        -0.007,
+        0.393
+      ],
+      [
+        -0.052,
+        -0.169,
+        -0.161,
+        -0.026,
+        -0.062,
+        -0.064,
+        0.006,
+        0.041,
+        0.119,
+        -0.11,
+        -0.007,
+        -0.121,
+        0.002,
+        -0.019,
+        -0.149,
+        -0.044,
+        0.086,
+        -0.086,
+        -0.013,
+        0.028,
+        0.016,
+        0.045
+      ],
+      [
+        -0.124,
+        -0.296,
+        -0.066,
+        -0.023,
+        -0.157,
+        -0.052,
+        0.097,
+        -0.102,
+        0.079,
+        0.002,
+        -0.094,
+        -0.142,
+        0.032,
+        0.087,
+        0,
+        0.005,
+        -0.162,
+        0.013,
+        -0.102,
+        0.069,
+        0.002,
+        0.001
+      ],
+      [
+        -0.248,
+        -0.351,
+        -0.076,
+        -0.154,
+        -0.193,
+        -0.22,
+        -0.127,
+        0.221,
+        0.178,
+        -0.138,
+        -0.157,
+        -0.002,
+        0.159,
+        0.053,
+        -0.235,
+        0.099,
+        -0.068,
+        -0.097,
+        -0.026,
+        -0.157,
+        0.131,
+        0.314
+      ],
+      [
+        -0.057,
+        0.061,
+        -0.071,
+        -0.055,
+        0.061,
+        -0.075,
+        -0.036,
+        -0.009,
+        0.045,
+        -0.002,
+        0.113,
+        0.098,
+        0.021,
+        -0.016,
+        -0.082,
+        0.019,
+        -0.015,
+        -0.117,
+        0.099,
+        -0.054,
+        -0.123,
+        0.104
+      ],
+      [
+        0.043,
+        -0.176,
+        0.093,
+        -0.361,
+        -0.252,
+        -0.196,
+        -0.099,
+        0.359,
+        0.535,
+        0.05,
+        0.006,
+        0.064,
+        0.011,
+        -0.026,
+        -0.033,
+        0.193,
+        -0.132,
+        -0.081,
+        -0.123,
+        -0.087,
+        0.03,
+        -0.004
+      ],
+      [
+        -0.067,
+        0.179,
+        -0.006,
+        0.079,
+        0.101,
+        -0.058,
+        0.034,
+        -0.175,
+        -0.058,
+        -0.067,
+        0.001,
+        -0.103,
+        -0.124,
+        0.004,
+        0.025,
+        -0.012,
+        0.118,
+        -0.114,
+        -0.009,
+        0.022,
+        0.098,
+        -0.174
+      ],
+      [
+        0.106,
+        0.036,
+        0.029,
+        -0.085,
+        0.04,
+        -0.088,
+        -0.108,
+        -0.004,
+        -0.03,
+        -0.144,
+        0.119,
+        -0.069,
+        -0.083,
+        -0.098,
+        -0.074,
+        0.065,
+        0.004,
+        0.088,
+        0.12,
+        -0.046,
+        -0.058,
+        -0.123
+      ],
+      [
+        0.133,
+        0.21,
+        -0.065,
+        -0.013,
+        -0.027,
+        0.006,
+        -0.012,
+        0.023,
+        0.034,
+        0.078,
+        0.068,
+        0.011,
+        -0.128,
+        0.01,
+        0.02,
+        -0.016,
+        0.058,
+        0.015,
+        -0.073,
+        -0.005,
+        -0.03,
+        -0.108
+      ],
+      [
+        0.079,
+        -0.137,
+        -0.106,
+        0.034,
+        0.083,
+        0.006,
+        0.064,
+        0.096,
+        -0.111,
+        0.114,
+        -0.041,
+        0.059,
+        0.052,
+        -0.074,
+        0.051,
+        -0.013,
+        0.028,
+        0.048,
+        -0.018,
+        0.077,
+        0.014,
+        0.075
+      ],
+      [
+        -0.133,
+        -0.334,
+        -0.178,
+        0.036,
+        -0.163,
+        -0.19,
+        0.083,
+        0.196,
+        -0.208,
+        0.067,
+        -0.097,
+        -0.029,
+        0.173,
+        0.068,
+        -0.205,
+        0.166,
+        -0.121,
+        0.063,
+        -0.247,
+        0.137,
+        0.085,
+        0.257
+      ],
+      [
+        -0.239,
+        -0.442,
+        -0.181,
+        0.014,
+        -0.295,
+        -0.224,
+        0.138,
+        0,
+        0.118,
+        -0.185,
+        -0.195,
+        -0.05,
+        0.17,
+        0.035,
+        -0.256,
+        0.096,
+        -0.242,
+        0.11,
+        -0.131,
+        0.071,
+        -0.105,
+        0.129
+      ],
+      [
+        -0.113,
+        -0.037,
+        0.111,
+        0.098,
+        -0.004,
+        0.07,
+        0.116,
+        -0.02,
+        -0.004,
+        -0.051,
+        -0.05,
+        0.036,
+        0.106,
+        0.052,
+        0.111,
+        0.046,
+        -0.005,
+        0.085,
+        -0.072,
+        -0.117,
+        0.092,
+        0.079
+      ],
+      [
+        0.108,
+        0.005,
+        -0.112,
+        0.012,
+        -0.071,
+        0.051,
+        -0.083,
+        -0.203,
+        -0.322,
+        -0.174,
+        0.055,
+        -0.173,
+        0.044,
+        -0.104,
+        -0.002,
+        0.012,
+        -0.052,
+        -0.084,
+        -0.073,
+        -0.056,
+        -0.016,
+        -0.027
+      ],
+      [
+        -0.063,
+        0.309,
+        0.236,
+        -0.375,
+        0.189,
+        0.272,
+        -0.15,
+        -0.181,
+        0.359,
+        -0.333,
+        -0.017,
+        0.183,
+        -0.008,
+        0.211,
+        0.048,
+        -0.11,
+        0.218,
+        -0.063,
+        -0.011,
+        -0.112,
+        -0.132,
+        -0.502
+      ],
+      [
+        -0.045,
+        0.14,
+        0.105,
+        -0.02,
+        0.185,
+        0.113,
+        0.007,
+        -0.062,
+        0.087,
+        0.109,
+        -0.035,
+        -0.046,
+        -0.121,
+        0.013,
+        0.131,
+        0.031,
+        0.119,
+        -0.067,
+        0.088,
+        0.013,
+        -0.048,
+        -0.178
+      ],
+      [
+        0.117,
+        0.009,
+        -0.072,
+        0.032,
+        0.069,
+        0.101,
+        -0.105,
+        -0.104,
+        -0.018,
+        0.077,
+        0.001,
+        0.025,
+        -0.017,
+        0.118,
+        0.034,
+        -0.114,
+        -0.032,
+        -0.091,
+        -0.1,
+        0.11,
+        -0.028,
+        -0.131
+      ],
+      [
+        -0.026,
+        -0.057,
+        0.087,
+        -0.026,
+        0.121,
+        0.07,
+        0.088,
+        0.052,
+        -0.052,
+        0.002,
+        -0.029,
+        0.057,
+        -0.105,
+        0.09,
+        0.053,
+        0.103,
+        -0.066,
+        -0.024,
+        0.082,
+        -0.036,
+        -0.049,
+        -0.02
+      ],
+      [
+        0.062,
+        0.36,
+        0.07,
+        -0.02,
+        0.058,
+        0.113,
+        -0.089,
+        -0.076,
+        0.041,
+        -0.304,
+        0.192,
+        0.14,
+        -0.168,
+        0.004,
+        0.003,
+        -0.032,
+        0.138,
+        0.102,
+        0.156,
+        0.109,
+        -0.008,
+        -0.417
+      ]
+    ],
+    "b1": [
+      0.01,
+      -0.069,
+      0.095,
+      -0.135,
+      0.03,
+      0.141,
+      -0.012,
+      -0.041,
+      0.021,
+      0.001,
+      -0.102,
+      0.006,
+      -0.002,
+      -0.007,
+      -0.003,
+      0.044,
+      -0.129,
+      0.003,
+      0.037,
+      -0.235,
+      0.016,
+      -0.005,
+      -0.002,
+      0.009
+    ],
+    "W2": [
+      0.487,
+      -0.544,
+      -0.551,
+      0.676,
+      0.181,
+      0.663,
+      0.221,
+      0.293,
+      0.613,
+      0.008,
+      0.735,
+      -0.206,
+      -0.094,
+      -0.171,
+      0.105,
+      0.637,
+      0.736,
+      0.014,
+      -0.323,
+      -0.812,
+      -0.259,
+      -0.114,
+      -0.038,
+      -0.555
+    ],
+    "b2": 0
   }
 };
   });
@@ -1153,6 +1833,8 @@ function extractPlayerFeatures(game, player, observerId = null) {
   // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
   const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
 
+  const isCk = game.mode === 'ck';
+  const winTarget = game.winningVP || (isCk ? 13 : 10);
   const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
   let maxOppUnplayedDevs = 0;
@@ -1160,7 +1842,9 @@ function extractPlayerFeatures(game, player, observerId = null) {
     if (op.id !== player.id) {
       const ovp = game.calcVP(op.id, canSeeSecret(op.id));
       if (ovp > maxOtherVP) maxOtherVP = ovp;
-      const opDevs = op.devCards.filter((c) => !c.played).length;
+      const opDevs = isCk
+        ? (op.progressCards ? op.progressCards.length : 0)
+        : op.devCards.filter((c) => !c.played).length;
       if (opDevs > maxOppUnplayedDevs) maxOppUnplayedDevs = opDevs;
     }
   }
@@ -1190,22 +1874,37 @@ function extractPlayerFeatures(game, player, observerId = null) {
     }
   }
 
-  const handTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
-  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0);
+  const resTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
+  const commTotal = isCk && player.commodities
+    ? Object.values(player.commodities).reduce((s, v) => s + (v || 0), 0)
+    : 0;
+  const handTotal = resTotal + commTotal;
+  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0) + commTotal;
   const resDiversity = RESOURCES.filter((r) => (player.resources[r] || 0) > 0).length;
-  const burstRisk = handTotal >= 8 ? (handTotal - 7) : 0;
+  const handLimit = isCk ? 7 + (player.cityWalls || 0) * 2 : 7;
+  const burstRisk = handTotal > handLimit ? (handTotal - handLimit) : 0;
   // 相手の発展カード中身を見ない場合、未使用の総枚数だけを使う
-  const unplayedDevs = canSeeSecret(player.id)
-    ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
-    : player.devCards.filter((c) => !c.played).length;
+  const unplayedDevs = isCk
+    ? (player.progressCards ? player.progressCards.length : 0)
+    : (canSeeSecret(player.id)
+        ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
+        : player.devCards.filter((c) => !c.played).length);
+
+  const trackSum = isCk && player.cityTracks
+    ? (player.cityTracks.trade || 0) + (player.cityTracks.science || 0) + (player.cityTracks.politics || 0)
+    : 0;
+  const activeKnightStr = isCk && typeof game._getActiveKnightStrength === 'function'
+    ? game._getActiveKnightStrength(player.id)
+    : 0;
+  const knightsMetric = isCk ? (activeKnightStr + trackSum * 0.5) : player.knightsPlayed;
 
   // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
   const turn = Math.max(1, game.turnNumber || 1);
   const earlyFactor = Math.max(0, 1 - (turn - 1) / 8);
-  const lateFactor = Math.min(1, Math.max(0, (maxAllVP - 5) / 4));
+  const lateFactor = Math.min(1, Math.max(0, (maxAllVP - (winTarget - 5)) / 4));
   const earlyHandTotal = Math.round(handTotal * earlyFactor * 100) / 100;
   const earlyProdTotal = Math.round(prodTotal * earlyFactor * 100) / 100;
-  const lateVpUrgency = Math.round(Math.max(0, vb.total - 6) * lateFactor * 100) / 100;
+  const lateVpUrgency = Math.round(Math.max(0, vb.total - (winTarget - 4)) * lateFactor * 100) / 100;
 
   return {
     vp: vb.total,
@@ -1213,8 +1912,8 @@ function extractPlayerFeatures(game, player, observerId = null) {
     cities: vb.cities,
     settlements: vb.settlements,
     longestRoad: vb.longestRoad > 0 ? 1 : 0,
-    largestArmy: vb.largestArmy > 0 ? 1 : 0,
-    knights: player.knightsPlayed,
+    largestArmy: isCk ? ((vb.metropolisVP || 0) / 2) : (vb.largestArmy > 0 ? 1 : 0),
+    knights: knightsMetric,
     prodTotal,
     prodWheatOre,
     prodWoodBrick,
@@ -1273,8 +1972,16 @@ function mlpForward(vec, mlp) {
 }
 
 let GLOBAL_MLP = null;
+let GLOBAL_CK_WEIGHTS = null;
+let GLOBAL_CK_MLP = null;
+
 function setGlobalMlp(mlp) {
   GLOBAL_MLP = mlp || null;
+}
+
+function setGlobalCkModel(weights, mlp) {
+  GLOBAL_CK_WEIGHTS = weights || null;
+  GLOBAL_CK_MLP = mlp || null;
 }
 
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
@@ -1286,12 +1993,15 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     return out;
   }
 
-  const mlp = mlpOverride !== undefined ? mlpOverride : GLOBAL_MLP;
+  const isCk = game.mode === 'ck';
+  const winTarget = game.winningVP || (isCk ? 13 : 10);
+  const useWeights = (isCk && GLOBAL_CK_WEIGHTS && weights === DEFAULT_VALUE_WEIGHTS) ? GLOBAL_CK_WEIGHTS : (isCk && GLOBAL_CK_WEIGHTS && mlpOverride === undefined ? GLOBAL_CK_WEIGHTS : weights);
+  const mlp = mlpOverride !== undefined ? mlpOverride : (isCk && GLOBAL_CK_MLP ? GLOBAL_CK_MLP : GLOBAL_MLP);
 
   const logits = game.players.map((p) => {
     const f = extractPlayerFeatures(game, p, observerId);
-    if (f.vp >= 10) return { id: p.id, z: 30 };
-    const zLin = dot(f, weights);
+    if (f.vp >= winTarget) return { id: p.id, z: 30 };
+    const zLin = dot(f, useWeights);
     const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
     return { id: p.id, z: zLin + zNn };
   });
@@ -1313,6 +2023,7 @@ module.exports = {
   featuresToVec,
   mlpForward,
   setGlobalMlp,
+  setGlobalCkModel,
   predictWinProbs,
 };
 
@@ -2161,7 +2872,7 @@ const {
   CK_PROGRESS_DECKS,
 } = require('./constants');
 const { generateBoard } = require('./board');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp } = require('./value_model');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalMlp, setGlobalCkModel } = require('./value_model');
 const { captureSnapshot, evaluateMainCandidates, evaluateSetupCandidates, computeLiveAssist, vertexSummary } = require('./advisor');
 
 let VALUE_WEIGHTS = { ...DEFAULT_VALUE_WEIGHTS };
@@ -2172,6 +2883,9 @@ try {
   }
   if (saved && saved.mlpWeights) {
     setGlobalMlp(saved.mlpWeights);
+  }
+  if (saved && (saved.ckValueWeights || saved.ckMlpWeights)) {
+    setGlobalCkModel(saved.ckValueWeights || null, saved.ckMlpWeights || null);
   }
 } catch {
   // 学習前または未生成時はデフォルト重みを使用
@@ -4640,7 +5354,7 @@ module.exports = { CatanGame, totalCards, hasResources, emptyHand, setValueWeigh
 
 const { RESOURCES, COMMODITIES, DICE_PIPS, BUILD_COSTS } = require('./constants');
 const { totalCards, hasResources } = require('./engine');
-const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
+const { DEFAULT_VALUE_WEIGHTS, predictWinProbs, setGlobalCkModel } = require('./value_model');
 
 
 
@@ -4656,15 +5370,36 @@ const DEFAULT_WEIGHTS = {
   roadBonus: 4.5,
   bankTradeThreshold: 5,
   keepWheatOreOnDiscard: 1.8,
+  // 騎士カタン（Cities & Knights）専用戦略パラメータ
+  ckSciencePriority: 1.4,
+  ckTradePriority: 1.15,
+  ckPoliticsPriority: 1.0,
+  ckBarbarianAlertPos: 3,
+  ckKnightDefenseTarget: 2,
+  ckWallHandThreshold: 6,
+  ckPromoteTarget: 3,
 };
 
 function loadLearnedData() {
-  const data = require('./bot_weights.json');
-  return {
-    weights: { ...DEFAULT_WEIGHTS, ...(data.bestWeights || {}) },
-    valueWeights: { ...DEFAULT_VALUE_WEIGHTS, ...(data.valueWeights || {}) },
-    insights: data.insights || null,
-  };
+  try {
+    if (fs.existsSync(WEIGHTS_PATH)) {
+      const data = JSON.parse(fs.readFileSync(WEIGHTS_PATH, 'utf8'));
+      if (data && data.bestWeights) {
+        if (data.ckValueWeights || data.ckMlpWeights) {
+          setGlobalCkModel(data.ckValueWeights || null, data.ckMlpWeights || null);
+        }
+        return {
+          weights: { ...DEFAULT_WEIGHTS, ...data.bestWeights },
+          ckWeights: { ...DEFAULT_WEIGHTS, ...data.bestWeights, ...(data.ckWeights || {}) },
+          valueWeights: { ...DEFAULT_VALUE_WEIGHTS, ...(data.valueWeights || {}) },
+          insights: data.insights || null,
+        };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return { weights: { ...DEFAULT_WEIGHTS }, ckWeights: { ...DEFAULT_WEIGHTS }, valueWeights: { ...DEFAULT_VALUE_WEIGHTS }, insights: null };
 }
 
 let LEARNED = loadLearnedData();
@@ -4932,7 +5667,8 @@ function stepBot(game, weightsByPlayerId = null) {
 
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
-  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || LEARNED.weights;
+  const defaultW = game.mode === 'ck' ? LEARNED.ckWeights : LEARNED.weights;
+  const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || defaultW;
 
   // 2.5 先手決めサイコロ
   if (game.phase === 'order_roll') {
@@ -5099,10 +5835,14 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2. 商品が貯まっていれば都市開発（Lv1→Lv5＆メトロポリス狙い！）
+      // 2. 交易品が貯まっていれば都市開発（学習済み分野優先度でLv1→Lv5＆メトロポリス狙い！）
       const hasCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city');
       if (hasCity) {
-        const trackPairs = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
+        const trackPairs = [
+          ['science', 'paper', w.ckSciencePriority || 1.4],
+          ['trade', 'cloth', w.ckTradePriority || 1.15],
+          ['politics', 'coin', w.ckPoliticsPriority || 1.0],
+        ].sort((a, b) => b[2] - a[2]);
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
@@ -5111,9 +5851,12 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用
+      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動
+      const alertPos = w.ckBarbarianAlertPos || 3;
+      const defTarget = w.ckKnightDefenseTarget || 2;
+      const promTarget = w.ckPromoteTarget || 3;
       const actK = game.getValidActivateKnights(cur.id);
-      if (actK.length > 0 && (game.ck.barbarianPos >= 3 || game._getActiveKnightStrength(cur.id) < 2)) {
+      if (actK.length > 0 && (game.ck.barbarianPos >= alertPos || game._getActiveKnightStrength(cur.id) < defTarget)) {
         game.activateKnight(cur.id, actK[0]);
         return true;
       }
@@ -5123,18 +5866,18 @@ function stepBot(game, weightsByPlayerId = null) {
         return true;
       }
       const promK = game.getValidPromoteKnights(cur.id);
-      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < 3) {
+      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < promTarget) {
         game.promoteKnight(cur.id, promK[0]);
         return true;
       }
       const spotK = game.getValidKnightSpots(cur.id);
-      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < 2 || game.ck.barbarianPos >= 4)) {
+      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < defTarget || game.ck.barbarianPos >= Math.min(6, alertPos + 1))) {
         game.buildKnight(cur.id, spotK[0]);
         return true;
       }
       // 4. 手札が多いなら城壁建設（バースト上限+2）
       const wallV = game.getValidCityWalls(cur.id);
-      if (wallV.length > 0 && totalCards(cur.resources) >= 6) {
+      if (wallV.length > 0 && game.getPlayerHandCount(cur) >= (w.ckWallHandThreshold || 6)) {
         game.buildCityWall(cur.id, wallV[0]);
         return true;
       }
