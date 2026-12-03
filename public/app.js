@@ -41,7 +41,8 @@
     lobby: null,
     me: null,
     game: null,
-    buildMode: null, // 'road' | 'settlement' | 'city' | null
+    buildMode: null, // 'road' | 'settlement' | 'city' | 'ck_*' | null
+    pendingProgressCardId: null,
     modalType: null,
     finishedShown: false,
     lastAnimatedRollSeq: 0,
@@ -751,9 +752,10 @@
       return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
     if (isMyTurn) {
-      if (g.phase === 'robber_move') return t('statusRobberMove');
+      if (g.phase === 'robber_move') return g.ck?.bishopActive ? '⛪ 司教：盗賊を移動（隣接全員から1枚ずつ奪取）' : t('statusRobberMove');
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
+      if (g.phase === 'ck_place_knight') return `🏳️ 脱走兵：Lv${g.ck?.freeKnightLevel || 1}騎士を空き頂点に無料配置`;
       return t('yourTurn');
     }
     return t('otherTurn', { name: g.currentPlayerName });
@@ -849,6 +851,7 @@
       if (g.phase === 'setup_road') edgeTargets = va.setupRoads;
       else if (g.phase === 'road_building') edgeTargets = va.roads;
       else if (g.phase === 'main' && state.buildMode === 'road') edgeTargets = va.roads;
+      else if (g.phase === 'main' && state.buildMode === 'ck_diplomat') edgeTargets = va.openRoads || [];
     }
     for (const eid of edgeTargets) {
       const e = b.edges[eid];
@@ -870,12 +873,13 @@
             <polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" />
           </g>`;
       } else if (v.building === 'city') {
+        const wallStroke = pl.color.id === 'white' ? '#0f172a' : '#fff';
         html += `
           <g transform="translate(${v.x},${v.y})" ${isWallTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
             ${isWallTarget ? '<circle r="21" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
-            ${v.cityWall ? '<path d="M-21,17 L-21,-18 L-15,-18 L-15,-12 L-9,-12 L-9,-18 L-3,-18 L-3,-12 L3,-12 L3,-18 L9,-18 L9,-12 L15,-12 L15,-18 L21,-18 L21,17 Z" fill="rgba(217,119,6,0.28)" stroke="#fbbf24" stroke-width="2.4" stroke-linejoin="round" />' : ''}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
-            <text y="5" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">${v.metropolis ? '👑' : '★'}</text>
+            <text y="3" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">${v.metropolis ? '👑' : '★'}</text>
+            ${v.cityWall ? `<path d="M-19,15 L-19,4 L-14,4 L-14,8 L-9,8 L-9,4 L-4,4 L-4,8 L4,8 L4,4 L9,4 L9,8 L14,8 L14,4 L19,4 L19,15 Z" fill="${pl.color.hex}" stroke="${wallStroke}" stroke-width="1.8" stroke-linejoin="round" />` : ''}
           </g>`;
       }
     }
@@ -901,10 +905,11 @@
       }
     }
 
-    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用）
+    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用・脱走兵無料配置）
     let vertexTargets = [];
     if (isMyTurn) {
       if (g.phase === 'setup_settlement') vertexTargets = va.setupSettlements;
+      else if (g.phase === 'ck_place_knight') vertexTargets = va.freeKnightSpots || [];
       else if (g.phase === 'main' && state.buildMode === 'settlement') vertexTargets = va.settlements;
       else if (g.phase === 'main' && state.buildMode === 'ck_knight') vertexTargets = va.knights || [];
     }
@@ -945,6 +950,7 @@
   window._onVertexClick = (vid) => {
     const g = state.game;
     if (g.phase === 'setup_settlement') sendAction({ type: 'place_setup_settlement', vertexId: vid });
+    else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
     else if (g.phase === 'main' && state.buildMode === 'settlement') {
       sendAction({ type: 'build_settlement', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'city') {
@@ -969,6 +975,12 @@
     else if (g.phase === 'main' && state.buildMode === 'road') {
       // 連続タップでポンポン街道を置けるように buildMode は維持（資源切れ時に自動解除）
       sendAction({ type: 'build_road', edgeId: eid });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_diplomat' && state.pendingProgressCardId) {
+      const cid = state.pendingProgressCardId;
+      sendAction({ type: 'play_progress_card', cardId: cid, options: { edgeId: eid } }, () => {
+        state.buildMode = null;
+        state.pendingProgressCardId = null;
+      });
     }
   };
 
@@ -1194,15 +1206,18 @@
         : '';
       const myProgHtml = g.mode === 'ck' && isSelf && (p.progressCards || []).length > 0
         ? `<div class="player-dev-row">${p.progressCards.map((c) => {
-            const canUse = isMyTurnNow && g.phase === 'main';
-            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(c.meta?.desc || '')}">${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}${canUse ? '★' : ''}</button>`;
+            const canUse = isMyTurnNow && (c.type === 'alchemist' ? g.phase === 'pre_roll' : g.phase === 'main');
+            const trIcon = c.track === 'trade' ? '🟡' : (c.track === 'science' ? '🟢' : '🔵');
+            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(c.meta?.desc || '')}">${trIcon}${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}${canUse ? '★' : ''}</button>`;
           }).join('')}</div>`
         : '';
 
+      const pByTr = p.progressCardsByTrack || { trade: 0, science: 0, politics: 0 };
+      const progColorSummary = `📜進歩 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const metaHtml = g.mode === 'ck'
-        ? `<span>🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
+        ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️戦力 ${p.activeKnightStrength || 0}</span>
-           <span>📜進歩 ${p.progressCardCount || 0}</span>
+           <span>${progColorSummary}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
            <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>`
         : `<span>📜${t('metaDev')} ${p.devCardCount}</span>
@@ -2478,12 +2493,58 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   window._playProgressCard = (cardId) => {
     const g = state.game;
     const meP = getMePlayer();
-    if (!g || !meP || g.currentPlayerId !== state.me.id || g.phase !== 'main') {
-      showToast('自分のメインフェーズでのみ進歩カードを使用できます');
+    if (!g || !meP || g.currentPlayerId !== state.me.id) {
+      showToast('自分のターンでのみ進歩カードを使用できます');
       return;
     }
     const card = (meP.progressCards || []).find((c) => c.id === cardId);
     if (!card) return;
+
+    if (card.type === 'alchemist') {
+      if (g.phase !== 'pre_roll') {
+        showToast('⚗️ 錬金術はサイコロを振る前（ロール前）にのみ使用できます');
+        return;
+      }
+      let d1 = 4, d2 = 4;
+      const renderAlch = () => {
+        const numBtns = (which, curVal) => [1, 2, 3, 4, 5, 6].map((n) =>
+          `<button class="btn btn-sm ${curVal === n ? 'btn-primary' : 'btn-outline'}" onclick="window._setAlchDie('${which}', ${n})">${n}</button>`
+        ).join('');
+        openModal('ck_prog', `
+          <h3>⚗️ 錬金術（出目指定）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}</p>
+          <div style="margin-bottom:8px"><strong>🔴 赤ダイス：</strong><div style="display:flex;gap:4px;margin-top:4px">${numBtns('d1', d1)}</div></div>
+          <div style="margin-bottom:10px"><strong>🟡 黄ダイス：</strong><div style="display:flex;gap:4px;margin-top:4px">${numBtns('d2', d2)}</div></div>
+          <div style="font-weight:900;color:#fde68a;margin-bottom:10px">指定合計：${d1} ＋ ${d2} ＝ 【${d1 + d2}】</div>
+          <div class="modal-actions">
+            <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+            <button class="btn btn-emerald" onclick="window._confirmProgressCard(${cardId}, {d1:${d1}, d2:${d2}})">🎲 この出目で振る</button>
+          </div>
+        `);
+      };
+      window._setAlchDie = (which, n) => { if (which === 'd1') d1 = n; else d2 = n; renderAlch(); };
+      renderAlch();
+      return;
+    }
+
+    if (g.phase !== 'main') {
+      showToast('メインフェーズでのみ使用できます');
+      return;
+    }
+
+    if (card.type === 'merchant_fleet') {
+      const keys = activeCardKeys();
+      const btns = keys.map((k) =>
+        `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {card:'${k}'})">${cardMeta(k).icon}${cardMeta(k).name} (${cardCount(meP, k)})</button>`
+      ).join('');
+      openModal('ck_prog', `
+        <h3>⛵ 商船団（2:1貿易）</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>今ターン中 2:1 にするカードを選んでください：</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
 
     if (card.type === 'resource_monopoly') {
       const btns = RESOURCES.map((r) =>
@@ -2491,32 +2552,182 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       ).join('');
       openModal('ck_prog', `
         <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>回収する資源を選んでください：</p>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>奪う資源を選んでください：</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
       return;
     }
+
     if (card.type === 'trade_monopoly') {
       const btns = COMMODITIES.map((cm) =>
         `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {commodity:'${cm}'})">${COMM_META[cm].icon}${COMM_META[cm].name}</button>`
       ).join('');
       openModal('ck_prog', `
         <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>回収する交易品を選んでください：</p>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>奪う交易品を選んでください：</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
       return;
     }
+
+    if (card.type === 'master_merchant') {
+      const eligible = g.players.filter((op) => op.id !== meP.id && op.publicVP > meP.publicVP && op.resourceCount > 0);
+      if (eligible.length === 0) {
+        showToast('自分よりVPが高く手札を持つ相手がいません');
+        return;
+      }
+      let targetId = eligible[0].id;
+      let picked = [];
+      const renderMM = () => {
+        const target = eligible.find((op) => op.id === targetId) || eligible[0];
+        const maxPick = Math.min(2, target.resourceCount);
+        const keys = activeCardKeys().filter((k) => cardCount(target, k) > 0);
+        const targetTabs = eligible.map((op) =>
+          `<button class="btn btn-sm ${op.id === target.id ? 'btn-primary' : 'btn-outline'}" onclick="window._mmSelectTarget('${op.id}')">👤${escapeHtml(op.name)}(${op.publicVP}点)</button>`
+        ).join('');
+        const cardBtns = keys.map((k) => {
+          const used = picked.filter((x) => x === k).length;
+          const rem = cardCount(target, k) - used;
+          return `<button class="btn btn-sm btn-emerald" ${rem <= 0 || picked.length >= maxPick ? 'disabled' : ''} onclick="window._mmPickCard('${k}')">${cardMeta(k).icon}${cardMeta(k).name} (残${rem})</button>`;
+        }).join('');
+        const pickedTxt = picked.length > 0 ? picked.map((k) => `${cardMeta(k).icon}${cardMeta(k).name}`).join(' / ') : '未選択';
+        openModal('ck_prog', `
+          <h3>⚖️ 豪商（手札から2枚選択奪取）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(card.meta.desc)}</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${targetTabs}</div>
+          <div style="font-size:0.82rem;margin-bottom:6px">選択中 (${picked.length}/${maxPick})：<strong>${pickedTxt}</strong> ${picked.length > 0 ? '<button class="btn btn-sm btn-outline" onclick="window._mmReset()">リセット</button>' : ''}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${cardBtns}</div>
+          <div class="modal-actions">
+            <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+            <button class="btn btn-primary" ${picked.length < maxPick ? 'disabled' : ''} onclick="window._mmConfirm()">奪う</button>
+          </div>
+        `);
+      };
+      window._mmSelectTarget = (tid) => { targetId = tid; picked = []; renderMM(); };
+      window._mmPickCard = (k) => { picked.push(k); renderMM(); };
+      window._mmReset = () => { picked = []; renderMM(); };
+      window._mmConfirm = () => window._confirmProgressCard(cardId, { targetId, cards: picked });
+      renderMM();
+      return;
+    }
+
     if (card.type === 'crane') {
-      const btns = CK_TRACK_UI.filter((tr) => (meP.cityTracks?.[tr.key] || 0) < 5).map((tr) =>
-        `<button class="btn btn-sm btn-emerald" onclick="window._confirmProgressCard(${cardId}, {track:'${tr.key}'})">${tr.icon}${tr.name} Lv${(meP.cityTracks?.[tr.key] || 0) + 1}</button>`
-      ).join('');
+      const btns = CK_TRACK_UI.filter((tr) => (meP.cityTracks?.[tr.key] || 0) < 5).map((tr) => {
+        const lv = meP.cityTracks?.[tr.key] || 0;
+        const cost = Math.max(0, lv); // クレーンで1枚軽減 (lv+1 - 1 = lv)
+        const have = meP.commodities?.[tr.comm] || 0;
+        return `<button class="btn btn-sm btn-emerald" ${have < cost ? 'disabled' : ''} onclick="window._confirmProgressCard(${cardId}, {track:'${tr.key}'})">${tr.icon}${tr.name} Lv${lv + 1} (${cost === 0 ? '無料' : `${COMM_META[tr.comm].icon}×${cost}`})</button>`;
+      }).join('');
       openModal('ck_prog', `
-        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>無料で開発する分野を選んでください：</p>
+        <h3>🏗️ クレーン（コスト-1枚で都市開発）</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="muted">開発可能な分野がありません</span>'}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+
+    if (card.type === 'inventor') {
+      const swappable = g.board.hexes.filter((h) => h.number && ![2, 6, 8, 12].includes(h.number));
+      let sel = [];
+      const renderInv = () => {
+        const btns = swappable.map((h) => {
+          const isSel = sel.includes(h.id);
+          const m = RES_META[h.terrain] || { icon: '🗺️', name: '' };
+          return `<button class="btn btn-sm ${isSel ? 'btn-emerald' : 'btn-outline'}" onclick="window._invToggle(${h.id})">${m.icon}${m.name}【${h.number}】</button>`;
+        }).join('');
+        openModal('ck_prog', `
+          <h3>💡 発明家（数字チップ交換）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(card.meta.desc)}<br>入れ替える2つのヘクスを選択（${sel.length}/2）：</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;max-height:220px;overflow-y:auto">${btns}</div>
+          <div class="modal-actions">
+            <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+            <button class="btn btn-primary" ${sel.length !== 2 ? 'disabled' : ''} onclick="window._confirmProgressCard(${cardId}, {hex1:${sel[0] ?? -1}, hex2:${sel[1] ?? -1}})">入れ替える</button>
+          </div>
+        `);
+      };
+      window._invToggle = (hid) => {
+        if (sel.includes(hid)) sel = sel.filter((x) => x !== hid);
+        else if (sel.length < 2) sel.push(hid);
+        renderInv();
+      };
+      renderInv();
+      return;
+    }
+
+    if (card.type === 'diplomat') {
+      const openCount = (g.validActions?.openRoads || []).length;
+      if (openCount === 0) {
+        showToast('除去できる端の街道がありません');
+        return;
+      }
+      openModal('ck_prog', `
+        <h3>🤝 外交官（端の街道を除去・付け替え）</h3>
+        <div class="luck-section" style="margin-bottom:10px;font-size:0.86rem">
+          ${escapeHtml(card.meta.desc)}<br>
+          <small class="muted">※ボタンを押すと盤面上の「端の街道（${openCount}本）」が光るので、除去する1本をタップしてください。</small>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+          <button class="btn btn-primary" onclick="window._startDiplomatMode(${cardId})">盤面で街道を選ぶ</button>
+        </div>
+      `);
+      window._startDiplomatMode = (cid) => {
+        state.pendingProgressCardId = cid;
+        state.buildMode = 'ck_diplomat';
+        closeModal();
+        renderAll();
+        showToast('🤝 除去（または付け替え）する端の街道をタップしてください', true);
+      };
+      return;
+    }
+
+    if (card.type === 'spy') {
+      const targets = g.players.filter((op) => op.id !== meP.id && (op.progressCards || []).length > 0);
+      if (targets.length === 0) {
+        showToast('進歩カードを持っている相手がいません');
+        return;
+      }
+      const listHtml = targets.map((op) => `
+        <div class="luck-section" style="margin-bottom:8px;padding:8px">
+          <div style="font-weight:800;margin-bottom:6px">👤 ${escapeHtml(op.name)} の進歩カード</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${op.progressCards.map((c) => `
+              <button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {targetId:'${op.id}', targetCardId:${c.id}})">
+                ${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}
+              </button>`).join('')}
+          </div>
+        </div>
+      `).join('');
+      openModal('ck_prog', `
+        <h3>🕵️ スパイ（進歩カードを1枚奪取）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:8px">奪う相手の進歩カードを選んでください：</p>
+        ${listHtml}
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+
+    if (card.type === 'deserter') {
+      const enemyKnights = g.board.vertices.filter((v) => v.knight && v.knight.owner !== meP.id);
+      if (enemyKnights.length === 0) {
+        showToast('盤面に他プレイヤーの騎士がいません');
+        return;
+      }
+      const playerMap = new Map(g.players.map((pl) => [pl.id, pl]));
+      const btns = enemyKnights.map((v) => {
+        const owner = playerMap.get(v.knight.owner);
+        const st = v.knight.active ? '⚡活性' : '💤非活性';
+        return `<button class="btn btn-sm btn-danger" onclick="window._confirmProgressCard(${cardId}, {vertexId:${v.id}})">
+          🏳️ ${escapeHtml(owner?.name || '')} の Lv${v.knight.level}騎士（${st}）
+        </button>`;
+      }).join('');
+      openModal('ck_prog', `
+        <h3>🏳️ 脱走兵（相手の騎士を除去＆無料配置）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>脱走させる相手の騎士を選んでください：</p>
+        <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
       return;

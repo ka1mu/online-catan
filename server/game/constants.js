@@ -103,28 +103,31 @@ const CK_BARBARIAN_MAX = 7; // 7歩目でカタン島に襲来
 
 const CK_PROGRESS_META = {
   // 商業（黄）
-  merchant_fleet:    { track: 'trade',    name: '商船団',   icon: '⛵', desc: '好きな資源・商品を1枚ずつ銀行から獲得' },
-  resource_monopoly: { track: 'trade',    name: '資源独占', icon: '👑', desc: '指定した資源を他全員から最大2枚ずつ奪う' },
-  trade_monopoly:    { track: 'trade',    name: '商品独占', icon: '💰', desc: '指定した商品を他全員から最大2枚ずつ奪う' },
-  master_merchant:   { track: 'trade',    name: '豪商',     icon: '⚖️', desc: '自分よりVPの高い相手からランダムに2枚奪う' },
+  merchant_fleet:    { track: 'trade',    name: '商船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
+  resource_monopoly: { track: 'trade',    name: '資源独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
+  trade_monopoly:    { track: 'trade',    name: '交易独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
+  master_merchant:   { track: 'trade',    name: '豪商',     icon: '⚖️', desc: '自分よりVPが高い相手1人の手札を見て、好きなカードを2枚奪う' },
   // 科学（緑）
-  alchemist:         { track: 'science',  name: '錬金術',   icon: '⚗️', desc: '好きな資源を2枚銀行から獲得' },
-  crane:             { track: 'science',  name: 'クレーン', icon: '🏗️', desc: '次に進める都市開発のコストが無料（即1段階UP）' },
-  road_network:      { track: 'science',  name: '道路網',   icon: '🛤️', desc: '無料で街道を2本建設できる' },
+  alchemist:         { track: 'science',  name: '錬金術',   icon: '⚗️', desc: 'サイコロを振る前に使用。赤・黄ダイスの出目を自由に決める' },
+  crane:             { track: 'science',  name: 'クレーン', icon: '🏗️', desc: '都市開発1回の交易品コストを1枚軽減して開発する（Lv1は無料）' },
+  road_network:      { track: 'science',  name: '道路網',   icon: '🛤️', desc: '無料で街道を2本建設する' },
   printer:           { track: 'science',  name: '印刷機',   icon: '🖨️', desc: '即時＋1勝利点（自動加算）', isVP: true },
-  inventor:          { track: 'science',  name: '発明家',   icon: '💡', desc: '好きな資源1枚と商品1枚を銀行から獲得' },
+  inventor:          { track: 'science',  name: '発明家',   icon: '💡', desc: '2・12・6・8以外の数字チップ2つを選んで入れ替える' },
+  irrigation:        { track: 'science',  name: '灌漑',     icon: '🌾', desc: '自分の建物が隣接する小麦ヘクス1つにつき小麦を2枚獲得' },
+  mining:            { track: 'science',  name: '鉱山',     icon: '⛏️', desc: '自分の建物が隣接する鉄鉱石ヘクス1つにつき鉄鉱石を2枚獲得' },
   // 政治（青）
   bishop:            { track: 'politics', name: '司教',     icon: '⛪', desc: '盗賊を移動し、隣接する他プレイヤー全員から1枚ずつ奪う' },
   constitution:      { track: 'politics', name: '憲法',     icon: '🏛️', desc: '即時＋1勝利点（自動加算）', isVP: true },
-  diplomat:          { track: 'politics', name: '外交官',   icon: '🤝', desc: '無料で街道を1本建設できる' },
-  spy:               { track: 'politics', name: 'スパイ',   icon: '🕵️', desc: '他プレイヤー1人からランダムに資源/商品を1枚奪う' },
-  deserter:          { track: 'politics', name: '脱走兵',   icon: '🏳️', desc: '相手の騎士1体を弱体化（Lv1なら除去）し自分の弱騎士を配置可能に' },
+  diplomat:          { track: 'politics', name: '外交官',   icon: '🤝', desc: '端の街道を1本除去（自分の街道なら無料で別の場所に置き直し可能）' },
+  spy:               { track: 'politics', name: 'スパイ',   icon: '🕵️', desc: '他プレイヤー1人の進歩カードを見て、1枚選んで奪う' },
+  deserter:          { track: 'politics', name: '脱走兵',   icon: '🏳️', desc: '他プレイヤー1人の騎士1体を除去し、同じ強さの自分の騎士を無料配置' },
+  warlord:           { track: 'politics', name: '軍神',     icon: '⚔️', desc: '盤面上の自分の騎士すべてを無料で活性化する' },
 };
 
 const CK_PROGRESS_DECKS = {
   trade:    ['merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
-  science:  ['alchemist', 'alchemist', 'crane', 'crane', 'road_network', 'road_network', 'printer', 'inventor', 'inventor'],
-  politics: ['bishop', 'bishop', 'constitution', 'diplomat', 'diplomat', 'spy', 'spy', 'deserter', 'deserter'],
+  science:  ['alchemist', 'alchemist', 'crane', 'crane', 'road_network', 'road_network', 'printer', 'inventor', 'inventor', 'irrigation', 'irrigation', 'mining', 'mining'],
+  politics: ['bishop', 'bishop', 'constitution', 'diplomat', 'diplomat', 'spy', 'spy', 'deserter', 'deserter', 'warlord', 'warlord'],
 };
 
 module.exports = {

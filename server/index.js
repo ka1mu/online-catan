@@ -360,6 +360,9 @@ io.on('connection', (socket) => {
         case 'play_progress_card':
           g.playProgressCard(pid, payload.cardId, payload.options || payload.payload || {});
           break;
+        case 'place_free_knight':
+          g.placeFreeKnight(pid, payload.vertexId);
+          break;
         case 'end_turn':
           g.endTurn(pid);
           break;

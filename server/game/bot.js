@@ -1,7 +1,7 @@
 // 強化版カタンCPUボット（1,000試合自己対戦で学習した戦略重みを使用）
 const fs = require('fs');
 const path = require('path');
-const { RESOURCES, DICE_PIPS, BUILD_COSTS } = require('./constants');
+const { RESOURCES, COMMODITIES, DICE_PIPS, BUILD_COSTS } = require('./constants');
 const { totalCards, hasResources } = require('./engine');
 const { DEFAULT_VALUE_WEIGHTS, predictWinProbs } = require('./value_model');
 
@@ -314,8 +314,26 @@ function stepBot(game, weightsByPlayerId = null) {
     return true;
   }
 
-  // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い）
+  // 3.5 脱走兵による無料騎士配置フェーズ
+  if (game.phase === 'ck_place_knight') {
+    const spots = game.getValidFreeKnightSpots(cur.id);
+    if (spots.length > 0) {
+      game.placeFreeKnight(cur.id, spots[0]);
+      return true;
+    }
+    game.phase = 'main';
+    return true;
+  }
+
+  // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い、騎士カタンの錬金術も発動可）
   if (game.phase === 'pre_roll') {
+    if (game.mode === 'ck' && cur.progressCards) {
+      const alch = cur.progressCards.find((c) => c.type === 'alchemist');
+      if (alch) {
+        game.playProgressCard(cur.id, alch.id, { d1: 4, d2: 4 });
+        return true;
+      }
+    }
     const robberHex = game.board.hexes[game.board.robberHexId];
     const isBlockingMe = robberHex.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id);
     const knight = cur.devCards.find((c) => !c.played && c.type === 'knight' && c.boughtTurn < game.turnNumber);
@@ -416,25 +434,29 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 騎士カタン（Cities & Knights）専用アクション
     if (game.mode === 'ck') {
-      // 1. 進歩カードがあれば積極使用
+      // 1. 進歩カードがあれば積極使用（条件を満たすカードから実行）
       if (cur.progressCards && cur.progressCards.length > 0) {
-        const pc = cur.progressCards[0];
-        const leastRes = [...RESOURCES].sort((a, b) => cur.resources[a] - cur.resources[b]);
         const bestMonoRes = [...RESOURCES].sort((a, b) =>
           game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[b], 0) -
           game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[a], 0)
         )[0];
-        try {
-          game.playProgressCard(cur.id, pc.id, {
-            r1: leastRes[0],
-            r2: leastRes[1],
-            cm: ['cloth', 'paper', 'coin'][Math.floor(Math.random() * 3)],
-            resource: bestMonoRes,
-            commodity: ['cloth', 'paper', 'coin'][0],
-          });
-          return true;
-        } catch {
-          // 条件未達ならスキップ
+        const bestMonoComm = [...COMMODITIES].sort((a, b) =>
+          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[b] || 0), 0) -
+          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[a] || 0), 0)
+        )[0];
+        const mostOwnedCard = [...RESOURCES, ...COMMODITIES].sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a))[0];
+        for (const pc of cur.progressCards) {
+          if (pc.type === 'alchemist') continue; // pre_roll専用
+          try {
+            game.playProgressCard(cur.id, pc.id, {
+              card: mostOwnedCard,
+              resource: bestMonoRes,
+              commodity: bestMonoComm,
+            });
+            return true;
+          } catch {
+            // 条件未達なら次のカードを試す
+          }
         }
       }
       // 2. 商品が貯まっていれば都市開発（Lv1→Lv5＆メトロポリス狙い！）

@@ -111,6 +111,9 @@ class CatanGame {
       barbarianMax: CK_BARBARIAN_MAX,
       barbarianFirstAttackDone: false,
       lastEventDie: null,
+      merchantFleetCard: null, // 商船団で今ターン2:1交換可能なカード
+      bishopActive: false,     // 司教で盗賊移動中（隣接全員から1枚ずつ奪う）
+      freeKnightLevel: 0,      // 脱走兵で無料配置する騎士のレベル
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -648,14 +651,18 @@ class CatanGame {
   // ---------------------------------------------------------------------------
   // サイコロ＆資源生産＆運カウンター計算
   // ---------------------------------------------------------------------------
-  rollDice(playerId) {
+  rollDice(playerId, forcedDice = null) {
     this.assertTurn(playerId);
     if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
     this._clearUndo();
 
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
-    const d1 = 1 + Math.floor(Math.random() * 6);
-    const d2 = 1 + Math.floor(Math.random() * 6);
+    const d1 = forcedDice && forcedDice.d1 >= 1 && forcedDice.d1 <= 6
+      ? Math.floor(forcedDice.d1)
+      : (1 + Math.floor(Math.random() * 6));
+    const d2 = forcedDice && forcedDice.d2 >= 1 && forcedDice.d2 <= 6
+      ? Math.floor(forcedDice.d2)
+      : (1 + Math.floor(Math.random() * 6));
     const sum = d1 + d2;
     this.rollSeq += 1;
     const p = this.currentPlayer();
@@ -946,7 +953,22 @@ class CatanGame {
     }
 
     const targets = [...adjOwners];
-    if (targets.length === 0) {
+    if (this.mode === 'ck' && this.ck.bishopActive) {
+      // 司教（公式ルール）：隣接する他プレイヤー全員から1枚ずつ奪う！
+      this.ck.bishopActive = false;
+      const stolenNames = [];
+      for (const tid of targets) {
+        const vic = this.getPlayer(tid);
+        if (vic && this.getPlayerHandCount(vic) > 0) {
+          this._executeSteal(p, vic);
+          stolenNames.push(vic.name);
+        }
+      }
+      if (stolenNames.length > 0) {
+        this.addLog(`⛪ 司教の効果で ${p.name} が ${stolenNames.join('・')} 全員から1枚ずつ奪いました！`);
+      }
+      this.phase = this.postRobberPhase;
+    } else if (targets.length === 0) {
       this.phase = this.postRobberPhase;
     } else if (targets.length === 1 && p.isBot) {
       // Bot の場合のみ対象1人なら即強奪（人間はカード選択エフェクトで選ぶ）
@@ -1253,11 +1275,14 @@ class CatanGame {
         ratios[v.harbor.type] = Math.min(ratios[v.harbor.type], 2);
       }
     }
-    // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1交換可能！
+    // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1、商船団指定カードも今ターン2:1
     if (this.mode === 'ck') {
       const p = this.getPlayer(playerId);
       if (p && (p.cityTracks?.trade || 0) >= 3) {
         for (const cm of COMMODITIES) ratios[cm] = Math.min(ratios[cm], 2);
+      }
+      if (this.ck.merchantFleetCard && this.currentPlayer()?.id === playerId && ratios[this.ck.merchantFleetCard] !== undefined) {
+        ratios[this.ck.merchantFleetCard] = Math.min(ratios[this.ck.merchantFleetCard], 2);
       }
     }
     return ratios;
@@ -1403,6 +1428,11 @@ class CatanGame {
     this._recordReviewMoment(this.currentPlayer(), 'main', 'end_turn', '⏭️ 温存してターン終了', null);
     this.activeTrade = null;
     this._clearUndo();
+    if (this.mode === 'ck') {
+      this.ck.merchantFleetCard = null;
+      this.ck.bishopActive = false;
+      this.ck.freeKnightLevel = 0;
+    }
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
     if (this.currentPlayerIndex === 0) this.turnNumber += 1;
     this.phase = 'pre_roll';
@@ -1791,7 +1821,7 @@ class CatanGame {
     this._recordProbHistory(p.name, '🧱 城壁建設', p.id);
   }
 
-  upgradeCityTrack(playerId, track, isFree = false) {
+  upgradeCityTrack(playerId, track, discount = 0) {
     this.assertTurn(playerId);
     if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ開発できます');
     const meta = CK_TRACKS[track];
@@ -1801,9 +1831,10 @@ class CatanGame {
     if (!hasCity) throw new Error('都市を1つ以上所有していないと都市開発できません');
     const curLv = p.cityTracks[track] || 0;
     if (curLv >= 5) throw new Error('すでに最大レベル(Lv5)です');
-    const need = curLv + 1;
+    const disc = discount === true ? curLv + 1 : Math.max(0, Number(discount) || 0);
+    const need = Math.max(0, (curLv + 1) - disc);
     const comm = meta.commodity;
-    if (!isFree) {
+    if (need > 0) {
       if ((p.commodities[comm] || 0) < need) throw new Error(`${COMMODITY_META[comm].name}が ${need} 枚必要です`);
       p.commodities[comm] -= need;
       this.bank[comm] = (this.bank[comm] || 0) + need;
@@ -1834,93 +1865,271 @@ class CatanGame {
     this.checkVictory();
   }
 
+  // 外交官（Diplomat）で除去可能な「開いた端を持つ街道」一覧
+  getOpenRoads() {
+    if (this.mode !== 'ck') return [];
+    const openIds = [];
+    for (const e of this.board.edges) {
+      if (!e.owner) continue;
+      const owner = e.owner;
+      const isEndOpen = (vid) => {
+        const v = this.board.vertices[vid];
+        if (v.owner === owner) return false;
+        if (v.knight && v.knight.owner === owner) return false;
+        const otherOwnRoad = v.edgeIds.some((oeid) => oeid !== e.id && this.board.edges[oeid].owner === owner);
+        return !otherOwnRoad;
+      };
+      if (isEndOpen(e.v1) || isEndOpen(e.v2)) {
+        openIds.push(e.id);
+      }
+    }
+    return openIds;
+  }
+
+  // 脱走兵で除去した後に自分の騎士を無料配置できる頂点一覧
+  getValidFreeKnightSpots(playerId) {
+    if (this.mode !== 'ck') return [];
+    const spots = [];
+    for (const v of this.board.vertices) {
+      if (v.owner !== null || v.knight !== null) continue;
+      if (v.edgeIds.some((eid) => this.board.edges[eid].owner === playerId)) {
+        spots.push(v.id);
+      }
+    }
+    return spots;
+  }
+
+  placeFreeKnight(playerId, vertexId) {
+    this.assertTurn(playerId);
+    if (this.mode !== 'ck' || this.phase !== 'ck_place_knight') throw new Error('今は無料騎士の配置フェーズではありません');
+    const spots = this.getValidFreeKnightSpots(playerId);
+    if (!spots.includes(vertexId)) throw new Error('自分の街道に隣接する空き頂点を選んでください');
+    const p = this.currentPlayer();
+    let lv = this.ck.freeKnightLevel || 1;
+    while (lv > 1 && (p.knightsLeft[lv] || 0) <= 0) lv -= 1;
+    if ((p.knightsLeft[lv] || 0) <= 0) {
+      this.ck.freeKnightLevel = 0;
+      this.phase = 'main';
+      return;
+    }
+    p.knightsLeft[lv] -= 1;
+    this.board.vertices[vertexId].knight = {
+      owner: playerId,
+      level: lv,
+      active: false,
+      placedTurn: this.turnNumber,
+      promotedTurn: -1,
+    };
+    this.ck.freeKnightLevel = 0;
+    this.phase = 'main';
+    this.addLog(`🏳️ ${p.name} が脱走兵により Lv${lv} の騎士を無料配置しました！`);
+  }
+
   playProgressCard(playerId, cardId, payload = {}) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('メインフェーズでのみ進歩カードを使用できます');
+    if (this.mode !== 'ck') throw new Error('騎士カタンモード専用です');
     const p = this.currentPlayer();
     const idx = p.progressCards.findIndex((c) => c.id === cardId);
     if (idx < 0) throw new Error('その進歩カードを持っていません');
     const card = p.progressCards[idx];
-    p.progressCards.splice(idx, 1);
-    this._clearUndo();
+
+    // 錬金術はサイコロを振る前（pre_roll）専用、その他は main フェーズ専用
+    if (card.type === 'alchemist') {
+      if (this.phase !== 'pre_roll') throw new Error('錬金術はサイコロを振る前（ロール前）にのみ使用できます');
+      const d1 = Math.max(1, Math.min(6, Math.floor(Number(payload.d1) || 4)));
+      const d2 = Math.max(1, Math.min(6, Math.floor(Number(payload.d2) || 4)));
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      this.addLog(`⚗️ ${p.name} が【錬金術】を発動！サイコロを 赤${d1}＋黄${d2}（合計${d1 + d2}）に指定！`);
+      this._emitEvent('progress', '⚗️', '錬金術 発動！', `${p.name} がサイコロの出目を ${d1 + d2} に固定！`, 'emerald');
+      this.rollDice(playerId, { d1, d2 });
+      return;
+    }
+
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ進歩カードを使用できます');
 
     const meta = card.meta;
-    if (card.type === 'alchemist' || card.type === 'merchant_fleet' || card.type === 'inventor') {
-      const r1 = RESOURCES.includes(payload.r1) ? payload.r1 : RESOURCES[0];
-      const r2 = RESOURCES.includes(payload.r2) ? payload.r2 : RESOURCES[1];
-      this.giveFromBank(p, r1, 1);
-      if (card.type === 'inventor' || card.type === 'merchant_fleet') {
-        const cm = COMMODITIES.includes(payload.cm) ? payload.cm : COMMODITIES[0];
-        if ((this.bank[cm] || 0) > 0) { this.bank[cm] -= 1; p.commodities[cm] += 1; }
-      } else {
-        this.giveFromBank(p, r2, 1);
-      }
-      this.addLog(`${meta.icon} ${p.name} が進歩カード【${meta.name}】を使用！`);
-      this._emitEvent('progress', meta.icon, `${meta.name} 発動！`, `${p.name} が資源・商品を獲得！`, 'emerald');
-    } else if (card.type === 'crane') {
-      const tracks = ['trade', 'science', 'politics'].filter((tk) => (p.cityTracks[tk] || 0) < 5);
-      const bestTk = tracks.includes(payload.track) ? payload.track : tracks[0];
-      if (bestTk && this.board.vertices.some((v) => v.owner === playerId && v.building === 'city')) {
-        this.upgradeCityTrack(playerId, bestTk, true);
-      }
-    } else if (card.type === 'road_network' || card.type === 'diplomat') {
-      const avail = Math.min(card.type === 'road_network' ? 2 : 1, p.roadsLeft);
-      if (avail > 0 && this.getValidRoads(playerId).length > 0) {
-        this.freeRoadsToPlace = avail;
-        this.postRobberPhase = 'main';
-        this.phase = 'road_building';
-        this.addLog(`${meta.icon} ${p.name} が【${meta.name}】を発動！（無料街道 ${avail}本）`);
-        this._emitEvent('progress', meta.icon, `${meta.name} 発動！`, `${p.name} が無料街道 ${avail}本を獲得！`, 'blue');
-      }
+    // 事前バリデーション（エラー時にカードを消費しないよう先に検証）
+    if (card.type === 'merchant_fleet') {
+      const chosen = this._tradableKeys().includes(payload.card) ? payload.card : RESOURCES[0];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      this.ck.merchantFleetCard = chosen;
+      const cm = this._cardMeta(chosen);
+      this.addLog(`⛵ ${p.name} が【商船団】を発動！このターン中 ${cm.icon}${cm.name} を銀行と 2:1 で交換可能！`);
+      this._emitEvent('progress', '⛵', '商船団 発動！', `${p.name} はこのターン ${cm.icon}${cm.name} を 2:1 で交換可能！`, 'gold');
     } else if (card.type === 'resource_monopoly') {
       const r = RESOURCES.includes(payload.resource) ? payload.resource : RESOURCES[0];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
       let got = 0;
       for (const op of this.players) {
         if (op.id === p.id) continue;
         const take = Math.min(2, op.resources[r] || 0);
         if (take > 0) { op.resources[r] -= take; p.resources[r] += take; got += take; }
       }
-      this.addLog(`👑 ${p.name} が【資源独占】で ${RESOURCE_META[r].icon} を計 ${got}枚 回収！`);
-      this._emitEvent('progress', '👑', '資源独占 発動！', `${p.name} が ${RESOURCE_META[r].icon} を ${got}枚 回収！`, 'purple');
+      this.addLog(`👑 ${p.name} が【資源独占】で ${RESOURCE_META[r].icon}${RESOURCE_META[r].name} を他全員から計 ${got}枚 奪取！`);
+      this._emitEvent('progress', '👑', '資源独占 発動！', `${p.name} が ${RESOURCE_META[r].icon}${RESOURCE_META[r].name} を ${got}枚 奪取！`, 'purple');
     } else if (card.type === 'trade_monopoly') {
       const cm = COMMODITIES.includes(payload.commodity) ? payload.commodity : COMMODITIES[0];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
       let got = 0;
       for (const op of this.players) {
         if (op.id === p.id) continue;
-        const take = Math.min(2, op.commodities[cm] || 0);
+        const take = Math.min(1, op.commodities[cm] || 0);
         if (take > 0) { op.commodities[cm] -= take; p.commodities[cm] += take; got += take; }
       }
-      this.addLog(`💰 ${p.name} が【商品独占】で ${COMMODITY_META[cm].icon} を計 ${got}枚 回収！`);
-      this._emitEvent('progress', '💰', '商品独占 発動！', `${p.name} が ${COMMODITY_META[cm].icon} を ${got}枚 回収！`, 'purple');
+      this.addLog(`💰 ${p.name} が【交易独占】で ${COMMODITY_META[cm].icon}${COMMODITY_META[cm].name} を他全員から計 ${got}枚 奪取！`);
+      this._emitEvent('progress', '💰', '交易独占 発動！', `${p.name} が ${COMMODITY_META[cm].icon}${COMMODITY_META[cm].name} を ${got}枚 奪取！`, 'purple');
+    } else if (card.type === 'master_merchant') {
+      const myVP = this.calcVP(p.id, false);
+      const eligible = this.players.filter((op) => op.id !== p.id && this.calcVP(op.id, false) > myVP && this.getPlayerHandCount(op) > 0);
+      if (eligible.length === 0) throw new Error('自分より勝利点が高く手札を持つ相手がいません');
+      const target = eligible.find((op) => op.id === payload.targetId) || eligible[0];
+      const requested = Array.isArray(payload.cards) ? payload.cards.slice(0, 2) : [];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      const takenIcons = [];
+      for (const ck of requested) {
+        if (this._tradableKeys().includes(ck) && this._getCardCount(target, ck) > 0) {
+          this._addCard(target, ck, -1);
+          this._addCard(p, ck, 1);
+          takenIcons.push(this._cardMeta(ck).icon);
+        }
+      }
+      while (takenIcons.length < 2 && this.getPlayerHandCount(target) > 0) {
+        const avail = this._tradableKeys().find((k) => this._getCardCount(target, k) > 0);
+        if (!avail) break;
+        this._addCard(target, avail, -1);
+        this._addCard(p, avail, 1);
+        takenIcons.push(this._cardMeta(avail).icon);
+      }
+      this.addLog(`⚖️ ${p.name} が【豪商】を発動！${target.name} から ${takenIcons.join('')}（${takenIcons.length}枚）を奪取！`);
+      this._emitEvent('progress', '⚖️', '豪商 発動！', `${p.name} が ${target.name} から ${takenIcons.length}枚 を選択奪取！`, 'gold');
+    } else if (card.type === 'crane') {
+      const hasCity = this.board.vertices.some((v) => v.owner === playerId && v.building === 'city');
+      if (!hasCity) throw new Error('都市を所有していないためクレーンを使用できません');
+      const tracks = ['trade', 'science', 'politics'].filter((tk) => {
+        const lv = p.cityTracks[tk] || 0;
+        if (lv >= 5) return false;
+        const need = Math.max(0, lv); // クレーンで1枚軽減 (nextLv - 1 = lv)
+        return (p.commodities[CK_TRACKS[tk].commodity] || 0) >= need;
+      });
+      const bestTk = tracks.includes(payload.track) ? payload.track : tracks[0];
+      if (!bestTk) throw new Error('クレーン（コスト-1枚）で開発できる分野がありません');
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      this.upgradeCityTrack(playerId, bestTk, 1);
+      this.addLog(`🏗️ ${p.name} が【クレーン】でコスト1枚軽減して都市開発！`);
+    } else if (card.type === 'road_network') {
+      const avail = Math.min(2, p.roadsLeft);
+      if (avail <= 0 || this.getValidRoads(playerId).length === 0) throw new Error('建設できる街道がありません');
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      this.freeRoadsToPlace = avail;
+      this.postRobberPhase = 'main';
+      this.phase = 'road_building';
+      this.addLog(`🛤️ ${p.name} が【道路網】を発動！（無料街道 ${avail}本）`);
+      this._emitEvent('progress', '🛤️', '道路網 発動！', `${p.name} が無料街道 ${avail}本を獲得！`, 'emerald');
+    } else if (card.type === 'inventor') {
+      const swappable = this.board.hexes.filter((h) => h.number && ![2, 6, 8, 12].includes(h.number));
+      const h1 = swappable.find((h) => h.id === Number(payload.hex1)) || swappable[0];
+      const h2 = swappable.find((h) => h.id === Number(payload.hex2) && h.id !== h1?.id) || swappable.find((h) => h.id !== h1?.id);
+      if (!h1 || !h2) throw new Error('入れ替え可能な数字チップが2つありません');
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      const tmp = h1.number;
+      h1.number = h2.number;
+      h2.number = tmp;
+      this.addLog(`💡 ${p.name} が【発明家】を発動！数字チップ【${h2.number}】と【${h1.number}】を入れ替えました！`);
+      this._emitEvent('progress', '💡', '発明家 発動！', `${p.name} が数字チップ ${h2.number} ⇄ ${h1.number} を交換！`, 'emerald');
+    } else if (card.type === 'irrigation' || card.type === 'mining') {
+      const targetTerrain = card.type === 'irrigation' ? 'wheat' : 'ore';
+      let hexCount = 0;
+      for (const h of this.board.hexes) {
+        if (h.terrain !== targetTerrain) continue;
+        if (h.vertexIds.some((vid) => this.board.vertices[vid].owner === playerId)) hexCount += 1;
+      }
+      if (hexCount === 0) throw new Error(`${RESOURCE_META[targetTerrain].name}ヘクスに隣接する自分の建物がありません`);
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      const got = this.giveFromBank(p, targetTerrain, hexCount * 2);
+      this.addLog(`${meta.icon} ${p.name} が【${meta.name}】を発動！${RESOURCE_META[targetTerrain].icon}×${got} を獲得！`);
+      this._emitEvent('progress', meta.icon, `${meta.name} 発動！`, `${p.name} が ${RESOURCE_META[targetTerrain].icon}×${got} を獲得！`, 'emerald');
     } else if (card.type === 'bishop') {
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      this.ck.bishopActive = true;
       this.postRobberPhase = 'main';
       this.phase = 'robber_move';
-      this.addLog(`⛪ ${p.name} が【司教】を発動！盗賊を移動してください。`);
-    } else if (card.type === 'spy' || card.type === 'master_merchant') {
-      const others = this.players.filter((op) => op.id !== p.id && totalCards(op.resources) > 0);
-      if (others.length > 0) {
-        others.sort((a, b) => this.calcVP(b.id, false) - this.calcVP(a.id, false));
-        const target = others[0];
-        const times = card.type === 'master_merchant' ? 2 : 1;
-        for (let t = 0; t < times; t++) {
-          if (totalCards(target.resources) > 0) this._executeSteal(p, target);
-        }
+      this.addLog(`⛪ ${p.name} が【司教】を発動！盗賊を移動すると隣接する他プレイヤー全員から1枚ずつ奪えます。`);
+    } else if (card.type === 'diplomat') {
+      const openRoads = this.getOpenRoads();
+      if (openRoads.length === 0) throw new Error('除去できる端の街道がありません');
+      const eid = openRoads.includes(Number(payload.edgeId)) ? Number(payload.edgeId) : openRoads[0];
+      const edge = this.board.edges[eid];
+      const roadOwner = this.getPlayer(edge.owner);
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      edge.owner = null;
+      if (roadOwner) roadOwner.roadsLeft += 1;
+      this.updateLongestRoad();
+      if (roadOwner && roadOwner.id === p.id && this.getValidRoads(p.id).length > 0) {
+        this.freeRoadsToPlace = 1;
+        this.postRobberPhase = 'main';
+        this.phase = 'road_building';
+        this.addLog(`🤝 ${p.name} が【外交官】で自分の街道を回収！好きな場所に無料で1本置き直せます。`);
+        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が自分の街道を付け替え！`, 'blue');
+      } else {
+        this.addLog(`🤝 ${p.name} が【外交官】で ${roadOwner?.name || ''} の端の街道を1本除去しました！`);
+        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が ${roadOwner?.name || ''} の街道を除去！`, 'blue');
+      }
+    } else if (card.type === 'spy') {
+      const others = this.players.filter((op) => op.id !== p.id && op.progressCards.length > 0);
+      if (others.length === 0) throw new Error('進歩カードを持っている相手がいません');
+      const target = others.find((op) => op.id === payload.targetId) || others[0];
+      const cIdx = payload.targetCardId !== undefined
+        ? target.progressCards.findIndex((c) => c.id === Number(payload.targetCardId))
+        : 0;
+      const stolen = target.progressCards.splice(cIdx >= 0 ? cIdx : 0, 1)[0];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      if (stolen) {
+        p.progressCards.push(stolen);
+        this.addLog(`🕵️ ${p.name} が【スパイ】で ${target.name} から進歩カードを1枚奪取！`);
+        this._emitEvent('progress', '🕵️', 'スパイ 発動！', `${p.name} が ${target.name} の進歩カードを奪った！`, 'blue');
       }
     } else if (card.type === 'deserter') {
-      const enemyK = this.board.vertices.find((v) => v.knight && v.knight.owner !== p.id);
-      if (enemyK) {
-        const op = this.getPlayer(enemyK.knight.owner);
-        if (enemyK.knight.level > 1) {
-          op.knightsLeft[enemyK.knight.level] += 1;
-          enemyK.knight.level -= 1;
-          op.knightsLeft[enemyK.knight.level] -= 1;
-        } else {
-          op.knightsLeft[1] += 1;
-          enemyK.knight = null;
-        }
-        this.addLog(`🏳️ ${p.name} が【脱走兵】で ${op.name} の騎士を弱体化しました！`);
-        this._emitEvent('progress', '🏳️', '脱走兵 発動！', `${p.name} が ${op.name} の騎士を削った！`, 'red');
+      const enemyKnights = this.board.vertices.filter((v) => v.knight && v.knight.owner !== p.id);
+      if (enemyKnights.length === 0) throw new Error('盤面に他プレイヤーの騎士がいません');
+      const targetV = enemyKnights.find((v) => v.id === Number(payload.vertexId)) || enemyKnights[0];
+      const op = this.getPlayer(targetV.knight.owner);
+      const kLv = targetV.knight.level;
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      if (op) op.knightsLeft[kLv] = (op.knightsLeft[kLv] || 0) + 1;
+      targetV.knight = null;
+      this.addLog(`🏳️ ${p.name} が【脱走兵】で ${op?.name || ''} の Lv${kLv} 騎士を脱走させた！`);
+      this._emitEvent('progress', '🏳️', '脱走兵 発動！', `${op?.name || ''} の Lv${kLv} 騎士が脱走！`, 'red');
+
+      // 自分の無料配置先＆騎士コマがあれば無料配置フェーズへ
+      const spots = this.getValidFreeKnightSpots(p.id);
+      let availLv = kLv;
+      while (availLv > 1 && (p.knightsLeft[availLv] || 0) <= 0) availLv -= 1;
+      if (spots.length > 0 && (p.knightsLeft[availLv] || 0) > 0) {
+        this.ck.freeKnightLevel = availLv;
+        this.phase = 'ck_place_knight';
+        this.addLog(`⚔️ ${p.name} は脱走兵で得た Lv${availLv} 騎士を盤面に無料配置してください。`);
       }
+    } else if (card.type === 'warlord') {
+      const inactive = this.board.vertices.filter((v) => v.knight && v.knight.owner === p.id && !v.knight.active);
+      if (inactive.length === 0) throw new Error('活性化できる非活性の騎士がいません');
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      for (const v of inactive) v.knight.active = true;
+      this.addLog(`⚔️ ${p.name} が【軍神】を発動！自分の騎士 ${inactive.length}体 すべてを無料活性化！`);
+      this._emitEvent('progress', '⚔️', '軍神 発動！', `${p.name} の騎士 ${inactive.length}体 が一斉活性化！`, 'blue');
     }
     this.checkVictory();
   }
@@ -1945,6 +2154,8 @@ class CatanGame {
       promoteKnights: [],
       chaseRobberKnights: [],
       cityWalls: [],
+      freeKnightSpots: [],
+      openRoads: [],
     };
 
     if (isViewerTurn && !isFinished) {
@@ -1954,6 +2165,8 @@ class CatanGame {
         validActions.setupRoads = this.getValidSetupRoads(this.lastSetupSettlementId);
       } else if (this.phase === 'road_building') {
         validActions.roads = this.getValidRoads(viewerId);
+      } else if (this.phase === 'ck_place_knight') {
+        validActions.freeKnightSpots = this.getValidFreeKnightSpots(viewerId);
       } else if (this.phase === 'robber_move') {
         validActions.robberHexes = this.board.hexes
           .filter((h) => h.id !== this.board.robberHexId)
@@ -1974,6 +2187,7 @@ class CatanGame {
           validActions.promoteKnights = this.getValidPromoteKnights(viewerId);
           validActions.chaseRobberKnights = this.getValidChaseRobberKnights(viewerId);
           validActions.cityWalls = this.getValidCityWalls(viewerId);
+          validActions.openRoads = this.getOpenRoads();
         }
       }
     }
@@ -1989,6 +2203,9 @@ class CatanGame {
         barbarianMax: this.ck.barbarianMax,
         barbarianFirstAttackDone: this.ck.barbarianFirstAttackDone,
         lastEventDie: this.ck.lastEventDie,
+        merchantFleetCard: this.ck.merchantFleetCard,
+        bishopActive: this.ck.bishopActive,
+        freeKnightLevel: this.ck.freeKnightLevel,
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,
@@ -2062,7 +2279,14 @@ class CatanGame {
             progressVP: this.mode === 'ck' ? p.progressVP : 0,
             activeKnightStrength: this.mode === 'ck' ? this._getActiveKnightStrength(p.id) : 0,
             progressCardCount: this.mode === 'ck' ? p.progressCards.length : 0,
-            progressCards: this.mode === 'ck' && (isSelf || isFinished) ? p.progressCards : null,
+            progressCardsByTrack: this.mode === 'ck' ? {
+              trade: p.progressCards.filter((c) => c.track === 'trade').length,
+              science: p.progressCards.filter((c) => c.track === 'science').length,
+              politics: p.progressCards.filter((c) => c.track === 'politics').length,
+            } : null,
+            progressCards: this.mode === 'ck' && (
+              isSelf || isFinished || (isViewerTurn && this.phase === 'main' && cur.progressCards.some((c) => c.type === 'spy'))
+            ) ? p.progressCards : null,
             devCardCount: p.devCards.filter((c) => !c.played).length,
             devCards: isSelf || isFinished
               ? p.devCards.map((c) => ({

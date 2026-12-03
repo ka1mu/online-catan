@@ -211,6 +211,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         case 'upgrade_city_track': g.upgradeCityTrack(pid, payload.track); break;
         case 'build_city_wall': g.buildCityWall(pid, payload.vertexId); break;
         case 'play_progress_card': g.playProgressCard(pid, payload.cardId, payload.options || payload.payload || {}); break;
+        case 'place_free_knight': g.placeFreeKnight(pid, payload.vertexId); break;
         default: throw new Error('不明なアクションです');
       }
       hostBroadcastState();
