@@ -7,6 +7,7 @@
   const rShort = (r) => (i18n ? i18n.resMeta(r).short : RES_META[r]?.short || r);
 
   const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
+  const COMMODITIES = ['cloth', 'paper', 'coin'];
   const RES_META = {
     wood:   { name: '木材', short: '木', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
     brick:  { name: 'レンガ', short: '煉', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
@@ -15,6 +16,22 @@
     ore:    { name: '鉄鉱石', short: '鉄', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
     desert: { name: '砂漠', short: '砂', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
   };
+  const COMM_META = {
+    cloth: { name: '布', short: '布', icon: '🧣', color: '#ca8a04' },
+    paper: { name: '紙', short: '紙', icon: '📜', color: '#059669' },
+    coin:  { name: '貨幣', short: '貨', icon: '🪙', color: '#2563eb' },
+  };
+  const CK_EVENT_ICONS = {
+    barbarian: { icon: '⛵', label: '蛮族前進！', bg: '#1e293b' },
+    trade:     { icon: '🟡', label: '商業（布）', bg: '#854d0e' },
+    science:   { icon: '🟢', label: '科学（紙）', bg: '#065f46' },
+    politics:  { icon: '🔵', label: '政治（貨幣）', bg: '#1e3a8a' },
+  };
+  const CK_TRACK_UI = [
+    { key: 'trade',    name: '商業', icon: '🟡', comm: 'cloth', lv3: '交易品2:1交換' },
+    { key: 'science',  name: '科学', icon: '🟢', comm: 'paper', lv3: '水道橋（出目外れで+1資源）' },
+    { key: 'politics', name: '政治', icon: '🔵', comm: 'coin',  lv3: '強騎士(Lv3)解禁' },
+  ];
   const DICE_PIPS = { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:5, 9:4, 10:3, 11:2, 12:1 };
 
   let state = {
@@ -221,14 +238,19 @@
     const renderStage = (v1, v2, rolling, done) => {
       const sum = v1 + v2;
       const isSeven = done && dice.kind !== 'order' && sum === 7;
+      const evInfo = done && dice.eventFace ? CK_EVENT_ICONS[dice.eventFace] : null;
+      const evHtml = dice.eventFace
+        ? `<div class="big-die ${rolling ? 'rolling' : ''}" style="background:${evInfo ? evInfo.bg : '#1e293b'};display:flex;align-items:center;justify-content:center;font-size:2rem;border:2px solid rgba(255,255,255,0.4)">${done && evInfo ? evInfo.icon : '❓'}</div>`
+        : '';
       overlay.innerHTML = `
         <div class="dice-stage ${isSeven ? 'seven-hit' : ''}">
           <div class="dice-roller-label">${title}</div>
           <div class="dice-pair-big">
             ${renderBigDieHtml(v1, 'red', rolling)}
             ${renderBigDieHtml(v2, 'yellow', rolling)}
+            ${evHtml}
           </div>
-          <div class="dice-total-big">${done ? (isSeven ? `💥 合計 7（盗賊発動！）` : `合計 ${sum}`) : '・・・'}</div>
+          <div class="dice-total-big">${done ? (isSeven ? `💥 合計 7（盗賊発動！）` : `合計 ${sum}${evInfo ? ` / ${evInfo.icon}${evInfo.label}` : ''}`) : '・・・'}</div>
         </div>`;
       overlay.classList.remove('hidden');
     };
@@ -371,6 +393,15 @@
     });
   });
 
+  if ($('btn-toggle-game-mode')) {
+    $('btn-toggle-game-mode').addEventListener('click', () => {
+      socket.emit('toggle_game_mode', {}, (res) => {
+        if (!res?.ok) showToast(res?.error || 'モードを変更できません');
+        else showToast(res.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）モードに切り替えました！' : '🏝️ 通常カタン（10点先取）モードに切り替えました', true);
+      });
+    });
+  }
+
   $('btn-toggle-winprob').addEventListener('click', () => {
     socket.emit('toggle_win_prob', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '変更できません');
@@ -414,6 +445,8 @@
     }
   });
   $('act-buy-dev').addEventListener('click', () => sendAction({ type: 'buy_dev_card' }));
+  if ($('act-ck-knight')) $('act-ck-knight').addEventListener('click', openCkKnightModal);
+  if ($('act-ck-dev')) $('act-ck-dev').addEventListener('click', openCkDevelopModal);
   $('act-undo').addEventListener('click', () => {
     state.buildMode = null;
     sendAction({ type: 'undo' });
@@ -509,6 +542,13 @@
       cdBtn.textContent = cdOn ? t('centerDesertOn') : t('centerDesertOff');
       cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
     }
+    const modeBtn = $('btn-toggle-game-mode');
+    if (modeBtn) {
+      const isCk = lobby.gameMode === 'ck';
+      modeBtn.classList.toggle('hidden', !isHost);
+      modeBtn.textContent = isCk ? '⚔️ モード：騎士カタン（13点）' : '🏝️ モード：通常カタン（10点）';
+      modeBtn.className = 'btn btn-sm ' + (isCk ? 'btn-primary' : 'btn-outline') + (isHost ? '' : ' hidden');
+    }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
     const wpOn = !!lobby.showWinProbInGame;
@@ -557,8 +597,10 @@
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
       const v2 = b.vertices[h.v2];
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
       const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
       html += `
@@ -618,8 +660,9 @@
     statusEl.className = 'status-banner' + (isMyTurn ? ' my-turn' : '');
     statusEl.textContent = getPhaseText(g, isMyTurn);
 
-    // サイコロ表示（赤・黄）＋転がりエフェクト（まだ振られていない時は非表示、転がり中はネタバレ防止）
+    // サイコロ表示（赤・黄 ＋ 騎士カタン時はイベントダイス）
     const diceDisp = $('dice-display');
+    const dieEventEl = $('die-event');
     if (g.lastDice) {
       triggerDiceEffect(g.lastDice);
       if (g.lastDice.seq <= state.diceLandedSeq) {
@@ -627,12 +670,35 @@
         $('die-1').textContent = g.lastDice.d1;
         $('die-2').textContent = g.lastDice.d2;
         $('die-sum').textContent = `= ${g.lastDice.sum}`;
+        if (dieEventEl) {
+          if (g.mode === 'ck' && g.lastDice.eventFace && CK_EVENT_ICONS[g.lastDice.eventFace]) {
+            dieEventEl.classList.remove('hidden');
+            dieEventEl.textContent = CK_EVENT_ICONS[g.lastDice.eventFace].icon;
+            dieEventEl.title = CK_EVENT_ICONS[g.lastDice.eventFace].label;
+          } else {
+            dieEventEl.classList.add('hidden');
+          }
+        }
       }
     } else {
       diceDisp.classList.add('hidden');
       $('die-1').textContent = '-';
       $('die-2').textContent = '-';
       $('die-sum').textContent = '';
+      if (dieEventEl) dieEventEl.classList.add('hidden');
+    }
+
+    // 騎士カタン：蛮族襲来トラックピル
+    const barbPill = $('ck-barbarian-pill');
+    if (barbPill) {
+      if (g.mode === 'ck' && g.ck) {
+        barbPill.classList.remove('hidden');
+        const danger = g.ck.barbarianPos >= 5 && g.ck.totalActiveKnights < g.ck.totalCities;
+        barbPill.classList.toggle('danger', danger);
+        barbPill.textContent = `⛵ 蛮族 ${g.ck.barbarianPos}/${g.ck.barbarianMax} | ⚔️${g.ck.totalActiveKnights} vs 🏰${g.ck.totalCities}`;
+      } else {
+        barbPill.classList.add('hidden');
+      }
     }
 
     // 発展カード・特別ボーナス発動カットインエフェクト
@@ -790,11 +856,12 @@
       html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target" onclick="window._onEdgeClick(${eid})" />`;
     }
 
-    // 5. 既存の開拓地・都市
+    // 5. 既存の開拓地・都市（騎士カタンの城壁・大都市対応）
     for (const v of b.vertices) {
       if (!v.owner) continue;
       const pl = playerById.get(v.owner);
       const isCityTarget = isMyTurn && g.phase === 'main' && state.buildMode === 'city' && va.cities.includes(v.id);
+      const isWallTarget = isMyTurn && g.phase === 'main' && state.buildMode === 'ck_wall' && (va.cityWalls || []).includes(v.id);
       const strokeCol = pl.color.stroke || '#fff';
       const starCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
       if (v.building === 'settlement') {
@@ -805,18 +872,42 @@
           </g>`;
       } else if (v.building === 'city') {
         html += `
-          <g transform="translate(${v.x},${v.y})">
+          <g transform="translate(${v.x},${v.y})" ${isWallTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
+            ${isWallTarget ? '<circle r="20" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
+            ${v.cityWall ? '<rect x="-18" y="-19" width="36" height="35" rx="4" fill="none" stroke="#f59e0b" stroke-width="3" />' : ''}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
-            <text y="5" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">★</text>
+            <text y="5" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">${v.metropolis ? '👑' : '★'}</text>
           </g>`;
       }
     }
 
-    // 6. クリック可能な頂点ターゲット（開拓地）
+    // 5.5. 騎士カタン：盤面上の騎士コマ
+    if (g.mode === 'ck') {
+      const actSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_activate' ? (va.activateKnights || []) : []);
+      const proSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_promote' ? (va.promoteKnights || []) : []);
+      const chaseSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_chase' ? (va.chaseRobberKnights || []) : []);
+      for (const v of b.vertices) {
+        if (!v.knight) continue;
+        const pl = playerById.get(v.knight.owner);
+        if (!pl) continue;
+        const kClick = actSet.has(v.id) || proSet.has(v.id) || chaseSet.has(v.id);
+        const textCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
+        html += `
+          <g transform="translate(${v.x},${v.y})" ${kClick ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
+            ${kClick ? '<circle r="18" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.8" />' : ''}
+            ${v.knight.active ? '<circle r="14.5" fill="none" stroke="#fde047" stroke-width="2.6" />' : ''}
+            <circle r="11.5" fill="${pl.color.hex}" stroke="${v.knight.active ? '#fef08a' : '#94a3b8'}" stroke-width="2.2" opacity="${v.knight.active ? 1 : 0.72}" />
+            <text y="4" text-anchor="middle" font-size="11" font-weight="900" fill="${textCol}">⚔${v.knight.level}</text>
+          </g>`;
+      }
+    }
+
+    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用）
     let vertexTargets = [];
     if (isMyTurn) {
       if (g.phase === 'setup_settlement') vertexTargets = va.setupSettlements;
       else if (g.phase === 'main' && state.buildMode === 'settlement') vertexTargets = va.settlements;
+      else if (g.phase === 'main' && state.buildMode === 'ck_knight') vertexTargets = va.knights || [];
     }
     for (const vid of vertexTargets) {
       const v = b.vertices[vid];
@@ -859,6 +950,16 @@
       sendAction({ type: 'build_settlement', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'city') {
       sendAction({ type: 'build_city', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_knight') {
+      sendAction({ type: 'build_knight', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_activate') {
+      sendAction({ type: 'activate_knight', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_promote') {
+      sendAction({ type: 'promote_knight', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_chase') {
+      sendAction({ type: 'knight_chase_robber', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_wall') {
+      sendAction({ type: 'build_city_wall', vertexId: vid }, () => { state.buildMode = null; });
     }
   };
 
@@ -932,7 +1033,17 @@
     $('act-road').disabled = !(isMain && g.validActions.roads.length > 0);
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
-    $('act-buy-dev').disabled = !(isMain && g.devDeckCount > 0 && hand.sheep >= 1 && hand.wheat >= 1 && hand.ore >= 1);
+    const isCk = g.mode === 'ck';
+    $('act-buy-dev').classList.toggle('hidden', isCk);
+    if ($('act-ck-knight')) {
+      $('act-ck-knight').classList.toggle('hidden', !isCk);
+      $('act-ck-knight').disabled = !isMain;
+    }
+    if ($('act-ck-dev')) {
+      $('act-ck-dev').classList.toggle('hidden', !isCk);
+      $('act-ck-dev').disabled = !isMain;
+    }
+    $('act-buy-dev').disabled = !(isMain && !isCk && g.devDeckCount > 0 && hand.sheep >= 1 && hand.wheat >= 1 && hand.ore >= 1);
     $('act-buy-dev').innerHTML = g.devDeckCount > 0
       ? `${t('actBuyDev')} <small>${t('costDev')}(残${g.devDeckCount})</small>`
       : `${t('actBuyDev')} <small>売切(0)</small>`;
@@ -1048,18 +1159,29 @@
       if (vb.longestRoad > 0) vpParts.push(`<span class="vp-item">${t('longestBadge')}</span>`);
       if (vb.largestArmy > 0) vpParts.push(`<span class="vp-item">${t('armyBadge')}</span>`);
       if (vb.vpCards > 0) vpParts.push(`<span class="vp-item">🏆 +${vb.vpCards}${t('vpUnit')}</span>`);
+      if (vb.metropolisVP > 0) vpParts.push(`<span class="vp-item">👑 +${vb.metropolisVP}${t('vpUnit')}</span>`);
+      if (vb.defenderVP > 0) vpParts.push(`<span class="vp-item">🛡️ +${vb.defenderVP}${t('vpUnit')}</span>`);
+      if (vb.progressVP > 0) vpParts.push(`<span class="vp-item">📖 +${vb.progressVP}${t('vpUnit')}</span>`);
       const isVpOpen = state.openVpPlayerId === p.id;
       const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
-      const pBurstWarn = p.resourceCount >= 8;
+      const burstLimit = 7 + (g.mode === 'ck' ? (p.cityWalls || 0) * 2 : 0);
+      const pBurstWarn = p.resourceCount > burstLimit;
       const totalChipHtml = `
         <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}">
-          <span>🃏${t('resTotal')}</span><span class="cnt">${p.resourceCount}${pBurstWarn ? '⚠️' : ''}</span>
+          <span>🃏${t('resTotal')}</span><span class="cnt">${p.resourceCount}${g.mode === 'ck' && p.cityWalls > 0 ? `/${burstLimit}` : ''}${pBurstWarn ? '⚠️' : ''}</span>
         </span>`;
       const resChipsHtml = p.resources
         ? RESOURCES.map((r) => {
             const c = p.resources[r] || 0;
             return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${rName(r)}"><span>${RES_META[r].icon}${rShort(r)}</span><span class="cnt">${c}</span></span>`;
+          }).join('')
+        : '';
+      const commChipsHtml = g.mode === 'ck' && p.commodities
+        ? COMMODITIES.map((cm) => {
+            const c = p.commodities[cm] || 0;
+            const m = COMM_META[cm];
+            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${m.color}" title="${m.name}"><span>${m.icon}${m.short}</span><span class="cnt">${c}</span></span>`;
           }).join('')
         : '';
 
@@ -1071,6 +1193,24 @@
             return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._openDevCardDetail(${c.id})">${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}</button>`;
           }).join('')}</div>`
         : '';
+      const myProgHtml = g.mode === 'ck' && isSelf && (p.progressCards || []).length > 0
+        ? `<div class="player-dev-row">${p.progressCards.map((c) => {
+            const canUse = isMyTurnNow && g.phase === 'main';
+            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(c.meta?.desc || '')}">${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}${canUse ? '★' : ''}</button>`;
+          }).join('')}</div>`
+        : '';
+
+      const metaHtml = g.mode === 'ck'
+        ? `<span>🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
+           <span>🛡️戦力 ${p.activeKnightStrength || 0}</span>
+           <span>📜進歩 ${p.progressCardCount || 0}</span>
+           <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
+           <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>`
+        : `<span>📜${t('metaDev')} ${p.devCardCount}</span>
+           <span>⚔️${t('metaKnight')} ${p.knightsPlayed}</span>
+           <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
+           <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>
+           ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}`;
 
       return `
         <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
@@ -1079,15 +1219,9 @@
             <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} ${t('vpUnit')}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
           </div>
           ${vpBreakHtml}
-          <div class="player-res-row">${totalChipHtml}${resChipsHtml}</div>
-          ${myDevHtml}
-          <div class="player-meta">
-            <span>📜${t('metaDev')} ${p.devCardCount}</span>
-            <span>⚔️${t('metaKnight')} ${p.knightsPlayed}</span>
-            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
-            <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>
-            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}
-          </div>
+          <div class="player-res-row">${totalChipHtml}${resChipsHtml}${commChipsHtml}</div>
+          ${myDevHtml}${myProgHtml}
+          <div class="player-meta">${metaHtml}</div>
         </div>`;
     }).join('');
   }
@@ -2227,6 +2361,173 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     } finally {
       if (btn) btn.disabled = false;
     }
+  };
+
+  // =========================================================================
+  // ⚔️ 騎士カタン（Cities & Knights）モーダル（騎士・都市開発・進歩カード）
+  // =========================================================================
+  function openCkKnightModal() {
+    const g = state.game;
+    if (!g || g.mode !== 'ck') return;
+    const va = g.validActions || {};
+    const nHire = (va.knights || []).length;
+    const nAct = (va.activateKnights || []).length;
+    const nPro = (va.promoteKnights || []).length;
+    const nChase = (va.chaseRobberKnights || []).length;
+
+    openModal('ck_knight', `
+      <h3>⚔️ 騎士アクション</h3>
+      <p class="muted" style="font-size:0.82rem;margin-bottom:10px">
+        蛮族襲来（⛵ ${g.ck?.barbarianPos || 0}/${g.ck?.barbarianMax || 7}）に対抗するため、騎士を配置・活性化・昇格できます。
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn btn-primary" ${nHire === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_knight')">
+          ⚔️ 騎士を雇用（Lv1） <small>羊1・鉄1（配置可: ${nHire}箇所）</small>
+        </button>
+        <button class="btn btn-emerald" ${nAct === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_activate')">
+          ⚡ 騎士を活性化 <small>麦1（対象: ${nAct}体）</small>
+        </button>
+        <button class="btn btn-outline" ${nPro === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_promote')">
+          ⬆️ 騎士を昇格（Lv+1） <small>羊1・鉄1（対象: ${nPro}体 / Lv3は🔵政治Lv3必須）</small>
+        </button>
+        <button class="btn btn-outline" ${nChase === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_chase')">
+          🏴‍☠️ 盗賊を追放 <small>活性騎士を非活性にして移動（対象: ${nChase}体）</small>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+      </div>
+    `);
+  }
+
+  function openCkDevelopModal() {
+    const g = state.game;
+    const meP = getMePlayer();
+    if (!g || g.mode !== 'ck' || !meP) return;
+    const va = g.validActions || {};
+    const hasCity = g.board.vertices.some((v) => v.owner === meP.id && v.building === 'city');
+    const nWall = (va.cityWalls || []).length;
+
+    const rows = CK_TRACK_UI.map((tr) => {
+      const lv = meP.cityTracks?.[tr.key] || 0;
+      const nextLv = lv + 1;
+      const commMeta = COMM_META[tr.comm];
+      const have = meP.commodities?.[tr.comm] || 0;
+      const canUp = hasCity && lv < 5 && have >= nextLv;
+      const metro = g.ck?.metropolis?.[tr.key];
+      const metroTxt = metro
+        ? (metro.ownerId === meP.id ? ' 👑あなたが保持(+2VP)' : ` 👑Lv${metro.level}保持者あり`)
+        : ' (Lv4で大都市+2VP)';
+      return `
+        <div class="luck-section" style="margin-bottom:8px;padding:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div>
+              <strong>${tr.icon} ${tr.name} Lv.${lv} / 5</strong><small class="muted">${metroTxt}</small>
+              <div class="muted" style="font-size:0.76rem;margin-top:2px">Lv3能力：${tr.lv3}</div>
+            </div>
+            <button class="btn btn-sm ${canUp ? 'btn-emerald' : 'btn-outline'}" ${canUp ? '' : 'disabled'} onclick="window._upgradeCkTrack('${tr.key}')">
+              ${lv >= 5 ? 'MAX' : `Lv${nextLv}へ (${commMeta.icon}×${nextLv})`}
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+
+    openModal('ck_dev', `
+      <h3>🏛️ 都市開発 ＆ 城壁</h3>
+      <p class="muted" style="font-size:0.8rem;margin-bottom:8px">
+        ${hasCity ? '交易品を使って都市をアップグレードします（Lv4以上でメトロポリス +2VP）。' : '⚠️ 都市開発には盤面に自分の都市が1つ以上必要です。'}
+      </p>
+      ${rows}
+      <div style="margin-top:10px">
+        <button class="btn btn-primary" style="width:100%" ${nWall === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_wall')">
+          🧱 城壁を建設（手札上限+2） <small>煉2（対象都市: ${nWall}箇所）</small>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+      </div>
+    `);
+  }
+
+  window._startCkMode = (mode) => {
+    state.buildMode = mode;
+    closeModal();
+    renderAll();
+    const hints = {
+      ck_knight: '⚔️ 騎士を配置する頂点をタップしてください',
+      ck_activate: '⚡ 活性化する騎士をタップしてください',
+      ck_promote: '⬆️ 昇格させる騎士をタップしてください',
+      ck_chase: '🏴‍☠️ 盗賊を追放する活性騎士をタップしてください',
+      ck_wall: '🧱 城壁を建てる都市をタップしてください',
+    };
+    showToast(hints[mode] || '盤面をタップしてください', true);
+  };
+
+  window._upgradeCkTrack = (track) => {
+    sendAction({ type: 'upgrade_city_track', track }, () => {
+      closeModal();
+    });
+  };
+
+  window._playProgressCard = (cardId) => {
+    const g = state.game;
+    const meP = getMePlayer();
+    if (!g || !meP || g.currentPlayerId !== state.me.id || g.phase !== 'main') {
+      showToast('自分のメインフェーズでのみ進歩カードを使用できます');
+      return;
+    }
+    const card = (meP.progressCards || []).find((c) => c.id === cardId);
+    if (!card) return;
+
+    if (card.type === 'resource_monopoly') {
+      const btns = RESOURCES.map((r) =>
+        `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {resource:'${r}'})">${RES_META[r].icon}${rName(r)}</button>`
+      ).join('');
+      openModal('ck_prog', `
+        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>回収する資源を選んでください：</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+    if (card.type === 'trade_monopoly') {
+      const btns = COMMODITIES.map((cm) =>
+        `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {commodity:'${cm}'})">${COMM_META[cm].icon}${COMM_META[cm].name}</button>`
+      ).join('');
+      openModal('ck_prog', `
+        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>回収する交易品を選んでください：</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+    if (card.type === 'crane') {
+      const btns = CK_TRACK_UI.filter((tr) => (meP.cityTracks?.[tr.key] || 0) < 5).map((tr) =>
+        `<button class="btn btn-sm btn-emerald" onclick="window._confirmProgressCard(${cardId}, {track:'${tr.key}'})">${tr.icon}${tr.name} Lv${(meP.cityTracks?.[tr.key] || 0) + 1}</button>`
+      ).join('');
+      openModal('ck_prog', `
+        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>無料で開発する分野を選んでください：</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="muted">開発可能な分野がありません</span>'}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+
+    openModal('ck_prog', `
+      <h3>${card.meta.icon} 進歩カード：${escapeHtml(card.meta.name)}</h3>
+      <div class="luck-section" style="margin-bottom:10px;font-size:0.88rem">${escapeHtml(card.meta.desc)}</div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {})">✨ 発動する</button>
+      </div>
+    `);
+  };
+
+  window._confirmProgressCard = (cardId, payload) => {
+    sendAction({ type: 'play_progress_card', cardId, payload: payload || {} }, closeModal);
   };
 
   window._closeModal = closeModal;

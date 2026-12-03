@@ -83,4 +83,32 @@ assert.strictEqual(uGame.getPublicState(cur.id).canUndo, true);
 uGame.proposeTrade(cur.id, { wood: 1 }, { ore: 1 });
 assert.strictEqual(uGame.getPublicState(cur.id).canUndo, false, 'Undo must be cleared after proposeTrade');
 console.log('   ✓ Undo rules passed!');
+
+console.log('4. Testing full 4-bot Cities & Knights (騎士カタン) simulation until 13 VP victory...');
+const ckGame = new CatanGame([
+  { id: 'c1', name: '騎士A', isBot: true },
+  { id: 'c2', name: '騎士B', isBot: true },
+  { id: 'c3', name: '騎士C', isBot: true },
+  { id: 'c4', name: '騎士D', isBot: true },
+], null, { mode: 'ck' });
+assert.strictEqual(ckGame.mode, 'ck');
+assert.strictEqual(ckGame.winningVP, 13);
+
+let ckSteps = 0;
+while (ckGame.phase !== 'finished' && ckSteps < 6000) {
+  const acted = stepBot(ckGame);
+  assert.ok(acted, `CK Bot stalled at step ${ckSteps}, phase=${ckGame.phase}`);
+  ckSteps++;
+}
+assert.strictEqual(ckGame.phase, 'finished', `CK game should finish within 6000 steps (phase=${ckGame.phase})`);
+assert.ok(ckGame.winnerId, 'CK Winner must be set');
+const ckWinner = ckGame.getPlayer(ckGame.winnerId);
+const ckWinVP = ckGame.calcVP(ckWinner.id, true);
+assert.ok(ckWinVP >= 13, `CK Winner VP (${ckWinVP}) must be >= 13`);
+const ckPub = ckGame.getPublicState('c1');
+assert.strictEqual(ckPub.mode, 'ck');
+assert.ok(ckPub.ck && typeof ckPub.ck.barbarianPos === 'number', 'Public state must expose ck barbarian state');
+console.log(`   ✓ Full 4-player Cities & Knights game finished in ${ckSteps} steps (${ckGame.turnNumber} turns, ${ckGame.totalRolls} rolls)`);
+console.log(`   ✓ CK Winner: ${ckWinner.name} (${ckWinVP} VP) | tracks=${JSON.stringify(ckWinner.cityTracks)} | defenderVP=${ckWinner.defenderVP}`);
+
 console.log('ALL ENGINE TESTS PASSED!');

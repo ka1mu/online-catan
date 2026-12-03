@@ -1892,6 +1892,38 @@ body {
   .assist-list { grid-template-columns: 1fr; gap: 3px; }
 }
 
+/* 騎士カタン：蛮族トラック＆イベントダイス */
+.die-event {
+  background: linear-gradient(145deg, #334155, #0f172a);
+  color: #fff;
+  border: 1px solid #94a3b8;
+  font-size: 0.78rem;
+}
+.ck-barbarian-pill {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 15;
+  pointer-events: none;
+  background: rgba(11, 22, 34, 0.86);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #fef3c7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.ck-barbarian-pill.danger {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.9);
+  color: #fee2e2;
+}
+
 /* 盗賊強奪・独占被害の衝撃シェイク演出 */
 .event-fx-card.shake-hit {
   animation: eventCutIn 0.28s cubic-bezier(0.16, 1, 0.3, 1), hitShake 0.45s ease-in-out 0.25s;

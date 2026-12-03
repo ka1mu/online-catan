@@ -199,10 +199,10 @@ function generateBoard(options = {}) {
     const e = item.edge;
     const type = harborTypes[hIdx];
     const ratio = type === 'any' ? 3 : 2;
-    // 外側（海側）にオフセットした港アイコン位置
+    // 外側（海側）にオフセットした港アイコン位置（接続線が丸に隠れない距離）
     const dist = Math.hypot(item.mx, item.my) || 1;
-    const ox = item.mx + (item.mx / dist) * 34;
-    const oy = item.my + (item.my / dist) * 34;
+    const ox = item.mx + (item.mx / dist) * 48;
+    const oy = item.my + (item.my / dist) * 48;
 
     const harbor = {
       id: hIdx,

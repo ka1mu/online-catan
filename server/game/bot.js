@@ -408,6 +408,70 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
 
+    // 騎士カタン（Cities & Knights）専用アクション
+    if (game.mode === 'ck') {
+      // 1. 進歩カードがあれば積極使用
+      if (cur.progressCards && cur.progressCards.length > 0) {
+        const pc = cur.progressCards[0];
+        const leastRes = [...RESOURCES].sort((a, b) => cur.resources[a] - cur.resources[b]);
+        const bestMonoRes = [...RESOURCES].sort((a, b) =>
+          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[b], 0) -
+          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[a], 0)
+        )[0];
+        try {
+          game.playProgressCard(cur.id, pc.id, {
+            r1: leastRes[0],
+            r2: leastRes[1],
+            cm: ['cloth', 'paper', 'coin'][Math.floor(Math.random() * 3)],
+            resource: bestMonoRes,
+            commodity: ['cloth', 'paper', 'coin'][0],
+          });
+          return true;
+        } catch {
+          // 条件未達ならスキップ
+        }
+      }
+      // 2. 商品が貯まっていれば都市開発（Lv1→Lv5＆メトロポリス狙い！）
+      const hasCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city');
+      if (hasCity) {
+        const trackPairs = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
+        for (const [tk, cm] of trackPairs) {
+          const lv = cur.cityTracks[tk] || 0;
+          if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
+            game.upgradeCityTrack(cur.id, tk);
+            return true;
+          }
+        }
+      }
+      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用
+      const actK = game.getValidActivateKnights(cur.id);
+      if (actK.length > 0 && (game.ck.barbarianPos >= 3 || game._getActiveKnightStrength(cur.id) < 2)) {
+        game.activateKnight(cur.id, actK[0]);
+        return true;
+      }
+      const chaseK = game.getValidChaseRobberKnights(cur.id);
+      if (chaseK.length > 0) {
+        game.knightChaseRobber(cur.id, chaseK[0]);
+        return true;
+      }
+      const promK = game.getValidPromoteKnights(cur.id);
+      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < 3) {
+        game.promoteKnight(cur.id, promK[0]);
+        return true;
+      }
+      const spotK = game.getValidKnightSpots(cur.id);
+      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < 2 || game.ck.barbarianPos >= 4)) {
+        game.buildKnight(cur.id, spotK[0]);
+        return true;
+      }
+      // 4. 手札が多いなら城壁建設（バースト上限+2）
+      const wallV = game.getValidCityWalls(cur.id);
+      if (wallV.length > 0 && totalCards(cur.resources) >= 6) {
+        game.buildCityWall(cur.id, wallV[0]);
+        return true;
+      }
+    }
+
     // 重み付き建設・購入
     const cities = game.getValidCities(cur.id);
     const settlements = game.getValidSettlements(cur.id);

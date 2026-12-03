@@ -51,6 +51,7 @@
         started: !!room.game,
         showWinProbInGame: !!room.showWinProbInGame,
         centerDesert: !!room.centerDesert,
+        gameMode: room.gameMode || 'standard',
         previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
@@ -119,6 +120,13 @@
         case 'cancel_trade': g.cancelTrade(pid); break;
         case 'end_turn': g.endTurn(pid); break;
         case 'undo': g.undoLastAction(pid); break;
+        case 'build_knight': g.buildKnight(pid, payload.vertexId); break;
+        case 'activate_knight': g.activateKnight(pid, payload.vertexId); break;
+        case 'promote_knight': g.promoteKnight(pid, payload.vertexId); break;
+        case 'knight_chase_robber': g.knightChaseRobber(pid, payload.vertexId); break;
+        case 'upgrade_city_track': g.upgradeCityTrack(pid, payload.track); break;
+        case 'build_city_wall': g.buildCityWall(pid, payload.vertexId); break;
+        case 'play_progress_card': g.playProgressCard(pid, payload.cardId, payload.options || {}); break;
         default: throw new Error('不明なアクションです');
       }
       hostBroadcastState();
@@ -233,6 +241,7 @@
             players: [{ id: myId, name: cleanName, isBot: false }],
             previewBoard: generateBoard(),
             centerDesert: false,
+            gameMode: 'standard',
             showWinProbInGame: false,
             game: null,
             botTimer: null,
@@ -313,6 +322,14 @@
           return;
         }
 
+        if (ev === 'toggle_game_mode') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+          cb?.({ ok: true, gameMode: room.gameMode });
+          hostBroadcastState();
+          return;
+        }
+
         if (ev === 'start_game' || ev === 'rematch') {
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.players.length < 3 || room.players.length > 4) {
@@ -323,7 +340,7 @@
             ? room.previewBoard
             : generateBoard({ centerDesert: !!room.centerDesert });
           room.previewBoard = boardToUse;
-          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
+          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();

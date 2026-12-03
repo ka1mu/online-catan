@@ -39,6 +39,7 @@ function broadcastRoom(room) {
     showWinProbInGame: !!room.showWinProbInGame,
     previewBoard: room.game ? null : room.previewBoard,
     centerDesert: !!room.centerDesert,
+    gameMode: room.gameMode || 'standard',
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -96,6 +97,7 @@ io.on('connection', (socket) => {
       players: [{ id: playerId, name: cleanName, isBot: false, socketId: socket.id }],
       previewBoard: generateBoard(),
       centerDesert: false,
+      gameMode: 'standard',
       showWinProbInGame: false,
       game: null,
       botTimer: null,
@@ -216,13 +218,22 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('toggle_game_mode', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
+    room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+    cb?.({ ok: true, gameMode: room.gameMode });
+    broadcastRoom(room);
+  });
+
   socket.on('start_game', (_, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ開始できます' });
     if (room.players.length < 3 || room.players.length > 4) {
       return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
     }
-    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame });
+    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -239,7 +250,7 @@ io.on('connection', (socket) => {
       ? room.previewBoard
       : generateBoard({ centerDesert: !!room.centerDesert });
     room.previewBoard = boardToUse;
-    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame });
+    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -323,6 +334,27 @@ io.on('connection', (socket) => {
           break;
         case 'cancel_trade':
           g.cancelTrade(pid);
+          break;
+        case 'build_knight':
+          g.buildKnight(pid, payload.vertexId);
+          break;
+        case 'activate_knight':
+          g.activateKnight(pid, payload.vertexId);
+          break;
+        case 'promote_knight':
+          g.promoteKnight(pid, payload.vertexId);
+          break;
+        case 'knight_chase_robber':
+          g.knightChaseRobber(pid, payload.vertexId);
+          break;
+        case 'upgrade_city_track':
+          g.upgradeCityTrack(pid, payload.track);
+          break;
+        case 'build_city_wall':
+          g.buildCityWall(pid, payload.vertexId);
+          break;
+        case 'play_progress_card':
+          g.playProgressCard(pid, payload.cardId, payload.options || {});
           break;
         case 'end_turn':
           g.endTurn(pid);

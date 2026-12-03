@@ -76,11 +76,14 @@
           </div>
         </div>
         <div class="lobby-map-box">
-          <svg id="lobby-map-svg" viewBox="-286 -276 572 552" xmlns="http://www.w3.org/2000/svg"></svg>
+          <svg id="lobby-map-svg" viewBox="-306 -296 612 592" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
       </div>
 
       <div id="lobby-host-controls" class="lobby-controls hidden">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-toggle-game-mode" class="btn btn-amber" style="width:100%">🏝️ モード：通常カタン（10点先取）</button>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="btn-add-bot" class="btn btn-outline" style="flex:1">🤖 CPUを追加</button>
           <button id="btn-toggle-winprob" class="btn btn-outline" style="flex:1">📊 試合中勝率：OFF（終了後公開）</button>
@@ -123,15 +126,18 @@
 
         <!-- 盤面SVG -->
         <div class="board-wrap">
-          <svg id="catan-svg" viewBox="-292 -282 584 564" xmlns="http://www.w3.org/2000/svg"></svg>
+          <svg id="catan-svg" viewBox="-306 -296 612 592" xmlns="http://www.w3.org/2000/svg"></svg>
           <!-- マップ内 サイコロ出目表示（振られた後のみ表示） -->
-          <div id="dice-display" class="dice-display hidden" title="直前のサイコロ出目（赤・黄）">
+          <div id="dice-display" class="dice-display hidden" title="直前のサイコロ出目（赤・黄・イベント）">
             <div class="dice-pair-mini">
               <span class="die die-red" id="die-1">-</span>
               <span class="die die-yellow" id="die-2">-</span>
+              <span class="die die-event hidden" id="die-event"></span>
             </div>
             <span class="die-sum" id="die-sum"></span>
           </div>
+          <!-- 騎士カタン：蛮族トラック＆防衛力表示（マップ右上） -->
+          <div id="ck-barbarian-pill" class="ck-barbarian-pill hidden"></div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
           <!-- 発展カード・特別ボーナス発動カットインエフェクト -->
@@ -148,6 +154,8 @@
             <button id="act-settlement" class="btn btn-build" data-mode="settlement">🏠 開拓 <small>木煉羊麦</small></button>
             <button id="act-city" class="btn btn-build" data-mode="city">🏰 都市 <small>麦2鉄3</small></button>
             <button id="act-buy-dev" class="btn btn-build btn-purple">🃏 発展 <small>羊麦鉄</small></button>
+            <button id="act-ck-knight" class="btn btn-purple hidden">⚔️ 騎士</button>
+            <button id="act-ck-dev" class="btn btn-amber hidden">🏛️ 開発</button>
             <button id="act-bank-trade" class="btn btn-teal">⚓ 貿易</button>
             <button id="act-player-trade" class="btn btn-outline">🤝 交渉</button>
             <button id="act-undo" class="btn btn-outline" disabled title="直前の操作を取り消せます">↩️ 取消</button>
