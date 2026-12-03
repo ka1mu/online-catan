@@ -363,6 +363,12 @@ io.on('connection', (socket) => {
         case 'place_free_knight':
           g.placeFreeKnight(pid, payload.vertexId);
           break;
+        case 'move_knight':
+          g.moveKnight(pid, payload.fromVertexId, payload.toVertexId);
+          break;
+        case 'choose_aqueduct':
+          g.chooseAqueductResource(pid, payload.resource);
+          break;
         case 'end_turn':
           g.endTurn(pid);
           break;

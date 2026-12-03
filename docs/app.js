@@ -43,6 +43,8 @@
     game: null,
     buildMode: null, // 'road' | 'settlement' | 'city' | 'ck_*' | null
     pendingProgressCardId: null,
+    moveKnightFromId: null,
+    inventorHex1: null,
     modalType: null,
     finishedShown: false,
     lastAnimatedRollSeq: 0,
@@ -311,18 +313,20 @@
   function closeModal() {
     state.modalType = null;
     modalBackdrop.classList.add('hidden');
+    modalBackdrop.classList.remove('discard-see-board');
     modalBox.innerHTML = '';
   }
 
   function openModal(type, html) {
     state.modalType = type;
     modalBox.innerHTML = html;
+    modalBackdrop.classList.toggle('discard-see-board', type === 'discard');
     modalBackdrop.classList.remove('hidden');
   }
 
   modalBackdrop.addEventListener('click', (e) => {
-    // 必須アクションモーダル（バースト破棄・強奪選択）以外は外クリックで閉じられる
-    if (e.target === modalBackdrop && state.modalType !== 'discard' && state.modalType !== 'steal') {
+    // 必須アクションモーダル（バースト破棄・強奪選択・水道橋選択）以外は外クリックで閉じられる
+    if (e.target === modalBackdrop && state.modalType !== 'discard' && state.modalType !== 'steal' && state.modalType !== 'aqueduct') {
       closeModal();
     }
   });
@@ -751,6 +755,10 @@
       const need = g.pendingDiscards[state.me.id];
       return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
+    if (g.phase === 'ck_aqueduct') {
+      const waitMe = (g.ck?.pendingAqueduct || []).includes(state.me.id);
+      return waitMe ? '💧 水道橋（科学Lv3）：好きな資源を1枚選んでください' : '💧 他のプレイヤーが水道橋で資源を選択中…';
+    }
     if (isMyTurn) {
       if (g.phase === 'robber_move') return g.ck?.bishopActive ? '⛪ 司教：盗賊を移動（隣接全員から1枚ずつ奪取）' : t('statusRobberMove');
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
@@ -796,15 +804,19 @@
 
     // 2. 19枚のヘクス
     const robberClickSet = new Set(isMyTurn && g.phase === 'robber_move' ? va.robberHexes : []);
+    const inventorMode = isMyTurn && g.phase === 'main' && state.buildMode === 'ck_inventor';
     const showRolledGlow = g.lastDice && g.lastDice.seq <= state.diceLandedSeq && !['order_roll', 'setup_settlement', 'setup_road', 'pre_roll'].includes(g.phase);
     const rolledHexPolys = [];
     for (const hex of b.hexes) {
       const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
       const meta = RES_META[hex.terrain];
-      const clickable = robberClickSet.has(hex.id);
+      const invClickable = inventorMode && hex.number && ![2, 6, 8, 12].includes(hex.number);
+      const clickable = robberClickSet.has(hex.id) || invClickable;
+      const isInvSel = inventorMode && state.inventorHex1 === hex.id;
       const isRolled = showRolledGlow && hex.number === g.lastDice.sum && hex.id !== b.robberHexId;
       if (isRolled) rolledHexPolys.push(pts);
       html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly ${clickable ? 'hex-clickable hex-robber-target' : ''}"
+        ${isInvSel ? 'stroke="#fde047" stroke-width="5"' : ''}
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
@@ -874,11 +886,18 @@
           </g>`;
       } else if (v.building === 'city') {
         const wallStroke = pl.color.id === 'white' ? '#0f172a' : '#fff';
+        const metroSpire = v.metropolis
+          ? `<g pointer-events="none">
+               <polygon points="-8,-15 4,-29 16,-15" fill="#fbbf24" stroke="#78350f" stroke-width="1.8" stroke-linejoin="round" />
+               <text x="4" y="-27" text-anchor="middle" font-size="13">👑</text>
+             </g>`
+          : '';
         html += `
           <g transform="translate(${v.x},${v.y})" ${isWallTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
             ${isWallTarget ? '<circle r="21" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
+            ${metroSpire}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
-            <text y="3" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">${v.metropolis ? '👑' : '★'}</text>
+            <text y="3" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">★</text>
             ${v.cityWall ? `<path d="M-19,15 L-19,4 L-14,4 L-14,8 L-9,8 L-9,4 L-4,4 L-4,8 L4,8 L4,4 L9,4 L9,8 L14,8 L14,4 L19,4 L19,15 Z" fill="${pl.color.hex}" stroke="${wallStroke}" stroke-width="1.8" stroke-linejoin="round" />` : ''}
           </g>`;
       }
@@ -889,11 +908,13 @@
       const actSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_activate' ? (va.activateKnights || []) : []);
       const proSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_promote' ? (va.promoteKnights || []) : []);
       const chaseSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_chase' ? (va.chaseRobberKnights || []) : []);
+      const moveSrcSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_move_src' ? (va.moveKnights || []) : []);
+      const moveDstSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_move_dst' ? ((va.knightMoveMap && va.knightMoveMap[state.moveKnightFromId]) || []) : []);
       for (const v of b.vertices) {
         if (!v.knight) continue;
         const pl = playerById.get(v.knight.owner);
         if (!pl) continue;
-        const kClick = actSet.has(v.id) || proSet.has(v.id) || chaseSet.has(v.id);
+        const kClick = actSet.has(v.id) || proSet.has(v.id) || chaseSet.has(v.id) || moveSrcSet.has(v.id) || moveDstSet.has(v.id);
         const textCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
         html += `
           <g transform="translate(${v.x},${v.y})" ${kClick ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
@@ -905,13 +926,16 @@
       }
     }
 
-    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用・脱走兵無料配置）
+    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用・騎士移動先・脱走兵無料配置）
     let vertexTargets = [];
     if (isMyTurn) {
       if (g.phase === 'setup_settlement') vertexTargets = va.setupSettlements;
       else if (g.phase === 'ck_place_knight') vertexTargets = va.freeKnightSpots || [];
       else if (g.phase === 'main' && state.buildMode === 'settlement') vertexTargets = va.settlements;
       else if (g.phase === 'main' && state.buildMode === 'ck_knight') vertexTargets = va.knights || [];
+      else if (g.phase === 'main' && state.buildMode === 'ck_move_dst') {
+        vertexTargets = ((va.knightMoveMap && va.knightMoveMap[state.moveKnightFromId]) || []).filter((vid) => !b.vertices[vid]?.knight);
+      }
     }
     for (const vid of vertexTargets) {
       const v = b.vertices[vid];
@@ -965,6 +989,17 @@
       sendAction({ type: 'knight_chase_robber', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'ck_wall') {
       sendAction({ type: 'build_city_wall', vertexId: vid }, () => { state.buildMode = null; });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_move_src') {
+      state.moveKnightFromId = vid;
+      state.buildMode = 'ck_move_dst';
+      renderAll();
+      showToast('🏃 騎士の移動先（光っている頂点・または敵の弱騎士）をタップしてください', true);
+    } else if (g.phase === 'main' && state.buildMode === 'ck_move_dst' && state.moveKnightFromId !== null) {
+      const fromId = state.moveKnightFromId;
+      sendAction({ type: 'move_knight', fromVertexId: fromId, toVertexId: vid }, () => {
+        state.buildMode = null;
+        state.moveKnightFromId = null;
+      });
     }
   };
 
@@ -985,8 +1020,26 @@
   };
 
   window._onHexClick = (hid) => {
-    if (state.game.phase === 'robber_move') {
+    const g = state.game;
+    if (g.phase === 'robber_move') {
       sendAction({ type: 'move_robber', hexId: hid });
+    } else if (g.phase === 'main' && state.buildMode === 'ck_inventor' && state.pendingProgressCardId) {
+      if (state.inventorHex1 === null) {
+        state.inventorHex1 = hid;
+        renderAll();
+        showToast('💡 入れ替える2つ目のヘクスを盤面上でタップしてください', true);
+      } else if (state.inventorHex1 === hid) {
+        state.inventorHex1 = null;
+        renderAll();
+      } else {
+        const cid = state.pendingProgressCardId;
+        const h1 = state.inventorHex1;
+        sendAction({ type: 'play_progress_card', cardId: cid, options: { hex1: h1, hex2: hid } }, () => {
+          state.buildMode = null;
+          state.pendingProgressCardId = null;
+          state.inventorHex1 = null;
+        });
+      }
     }
   };
 
@@ -1596,7 +1649,16 @@
       closeModal();
     }
 
-    // 2. 盗賊強奪相手・カード選択
+    // 1.5. 騎士カタン：科学Lv3（水道橋）好きな資源1枚選択
+    if (g.phase === 'ck_aqueduct' && (g.ck?.pendingAqueduct || []).includes(state.me.id)) {
+      if (state.diceRolling) return;
+      if (state.modalType !== 'aqueduct') openAqueductModal();
+      return;
+    } else if (state.modalType === 'aqueduct') {
+      closeModal();
+    }
+
+    // 2. 盗賊強奪相手・カード選択（司教時は全員から1人ずつ連続で引く）
     if (g.phase === 'robber_steal' && isMyTurn && g.stealTargets.length > 0) {
       if (state.modalType !== 'steal') openStealModal(g.stealTargets);
       return;
@@ -1659,6 +1721,20 @@
     render();
   }
 
+  function openAqueductModal() {
+    const btns = RESOURCES.map((r) =>
+      `<button class="btn btn-sm btn-emerald" onclick="window._chooseAqueduct('${r}')">${RES_META[r].icon} ${rName(r)}</button>`
+    ).join('');
+    openModal('aqueduct', `
+      <h3>💧 水道橋（科学Lv3）発動！</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">今回の出目で資源を獲得できなかったため、銀行から好きな資源を1枚獲得できます！</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div>
+    `);
+  }
+  window._chooseAqueduct = (resource) => {
+    sendAction({ type: 'choose_aqueduct', resource }, closeModal);
+  };
+
   function openStealModal(targetIds) {
     const g = state.game;
     const stealAssistMap = new Map();
@@ -1714,12 +1790,13 @@
         ? `🎉 ${escapeHtml(target?.name || '')} から【${cardMeta(revealedRes).icon} ${cardMeta(revealedRes).name}】を奪いました！`
         : '👆 裏向きのカードから1枚クリックして引き抜いてください';
 
+      const isBishop = !!g.ck?.bishopActive;
       openModal('steal', `
-        <h3>🏴‍☠️ 盗賊で資源を1枚奪う</h3>
+        <h3>${isBishop ? `⛪ 司教：残り ${targetIds.length}人 から1枚ずつ奪う` : '🏴‍☠️ 盗賊でカードを1枚奪う'}</h3>
         ${tabsHtml}
         <div class="steal-fan">${fanCards.join('')}</div>
         <div class="steal-reveal-msg">${revealMsg}</div>
-        ${pickedIdx < 0 ? `<div class="modal-actions">
+        ${pickedIdx < 0 && !isBishop ? `<div class="modal-actions">
           <button class="btn btn-outline" onclick="window._cancelRobberMove()">↩️ 盗賊の場所を置き直す</button>
         </div>` : ''}
       `);
@@ -1746,8 +1823,12 @@
           render();
           setTimeout(() => {
             state.stealAnimating = false;
-            closeModal();
-          }, 1200);
+            if (state.game?.phase === 'robber_steal' && state.game.stealTargets?.length > 0) {
+              openStealModal(state.game.stealTargets);
+            } else {
+              closeModal();
+            }
+          }, 1100);
         },
         () => {
           state.stealAnimating = false;
@@ -2393,13 +2474,14 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const va = g.validActions || {};
     const nHire = (va.knights || []).length;
     const nAct = (va.activateKnights || []).length;
+    const nMove = (va.moveKnights || []).length;
     const nPro = (va.promoteKnights || []).length;
     const nChase = (va.chaseRobberKnights || []).length;
 
     openModal('ck_knight', `
       <h3>⚔️ 騎士アクション</h3>
       <p class="muted" style="font-size:0.82rem;margin-bottom:10px">
-        蛮族襲来（⛵ ${g.ck?.barbarianPos || 0}/${g.ck?.barbarianMax || 7}）に対抗するため、騎士を配置・活性化・昇格できます。
+        蛮族襲来（⛵ ${g.ck?.barbarianPos || 0}/${g.ck?.barbarianMax || 7}）に対抗するため、騎士を配置・活性化・移動・昇格できます。
       </p>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button class="btn btn-primary" ${nHire === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_knight')">
@@ -2407,6 +2489,9 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         </button>
         <button class="btn btn-emerald" ${nAct === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_activate')">
           ⚡ 騎士を活性化 <small>麦1（対象: ${nAct}体）</small>
+        </button>
+        <button class="btn btn-amber" ${nMove === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_move_src')">
+          🏃 騎士を移動 <small>活性騎士を街道沿いに移動・敵弱騎士撃退（対象: ${nMove}体）</small>
         </button>
         <button class="btn btn-outline" ${nPro === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_promote')">
           ⬆️ 騎士を昇格（Lv+1） <small>羊1・鉄1（対象: ${nPro}体 / Lv3は🔵政治Lv3必須）</small>
@@ -2444,7 +2529,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <div>
               <strong>${tr.icon} ${tr.name} Lv.${lv} / 5</strong><small class="muted">${metroTxt}</small>
-              <div class="muted" style="font-size:0.76rem;margin-top:2px">Lv3能力：${tr.lv3}</div>
+              <div class="muted" style="font-size:0.76rem;margin-top:2px">Lv3能力：${tr.lv3} ${lv >= 3 ? '<strong style="color:#6ee7b7">✅発動中</strong>' : ''}</div>
             </div>
             <button class="btn btn-sm ${canUp ? 'btn-emerald' : 'btn-outline'}" ${canUp ? '' : 'disabled'} onclick="window._upgradeCkTrack('${tr.key}')">
               ${lv >= 5 ? 'MAX' : `Lv${nextLv}へ (${commMeta.icon}×${nextLv})`}
@@ -2477,6 +2562,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const hints = {
       ck_knight: '⚔️ 騎士を配置する頂点をタップしてください',
       ck_activate: '⚡ 活性化する騎士をタップしてください',
+      ck_move_src: '🏃 移動させる自分の活性騎士をタップしてください',
       ck_promote: '⬆️ 昇格させる騎士をタップしてください',
       ck_chase: '🏴‍☠️ 盗賊を追放する活性騎士をタップしてください',
       ck_wall: '🧱 城壁を建てる都市をタップしてください',
@@ -2630,30 +2716,25 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     if (card.type === 'inventor') {
-      const swappable = g.board.hexes.filter((h) => h.number && ![2, 6, 8, 12].includes(h.number));
-      let sel = [];
-      const renderInv = () => {
-        const btns = swappable.map((h) => {
-          const isSel = sel.includes(h.id);
-          const m = RES_META[h.terrain] || { icon: '🗺️', name: '' };
-          return `<button class="btn btn-sm ${isSel ? 'btn-emerald' : 'btn-outline'}" onclick="window._invToggle(${h.id})">${m.icon}${m.name}【${h.number}】</button>`;
-        }).join('');
-        openModal('ck_prog', `
-          <h3>💡 発明家（数字チップ交換）</h3>
-          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(card.meta.desc)}<br>入れ替える2つのヘクスを選択（${sel.length}/2）：</p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;max-height:220px;overflow-y:auto">${btns}</div>
-          <div class="modal-actions">
-            <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
-            <button class="btn btn-primary" ${sel.length !== 2 ? 'disabled' : ''} onclick="window._confirmProgressCard(${cardId}, {hex1:${sel[0] ?? -1}, hex2:${sel[1] ?? -1}})">入れ替える</button>
-          </div>
-        `);
+      openModal('ck_prog', `
+        <h3>💡 発明家（地図上で数字チップ交換）</h3>
+        <div class="luck-section" style="margin-bottom:10px;font-size:0.86rem">
+          ${escapeHtml(card.meta.desc)}<br>
+          <small class="muted">※ボタンを押すと地図上の交換可能なヘクスが光るので、入れ替える2つを直接タップしてください。</small>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+          <button class="btn btn-primary" onclick="window._startInventorMode(${cardId})">🗺️ 地図で2つ選ぶ</button>
+        </div>
+      `);
+      window._startInventorMode = (cid) => {
+        state.pendingProgressCardId = cid;
+        state.inventorHex1 = null;
+        state.buildMode = 'ck_inventor';
+        closeModal();
+        renderAll();
+        showToast('💡 入れ替える1つ目のヘクスを地図上でタップしてください（2・6・8・12以外）', true);
       };
-      window._invToggle = (hid) => {
-        if (sel.includes(hid)) sel = sel.filter((x) => x !== hid);
-        else if (sel.length < 2) sel.push(hid);
-        renderInv();
-      };
-      renderInv();
       return;
     }
 

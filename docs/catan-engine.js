@@ -2195,7 +2195,8 @@ function emptyHand() {
 }
 
 function totalCards(hand) {
-  return RESOURCES.reduce((s, r) => s + (hand[r] || 0), 0);
+  if (!hand) return 0;
+  return Object.values(hand).reduce((s, v) => s + (v || 0), 0);
 }
 
 function hasResources(hand, cost) {
@@ -2254,6 +2255,7 @@ class CatanGame {
       merchantFleetCard: null, // 商船団で今ターン2:1交換可能なカード
       bishopActive: false,     // 司教で盗賊移動中（隣接全員から1枚ずつ奪う）
       freeKnightLevel: 0,      // 脱走兵で無料配置する騎士のレベル
+      pendingAqueduct: [],     // 科学Lv3（水道橋）で好きな資源を1枚選ぶ待ちプレイヤーID一覧
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -2525,6 +2527,7 @@ class CatanGame {
       board: JSON.parse(JSON.stringify(this.board)),
       bank: { ...this.bank },
       players: JSON.parse(JSON.stringify(this.players)),
+      ck: JSON.parse(JSON.stringify(this.ck)),
       longestRoadHolder: this.longestRoadHolder,
       longestRoadBest: this.longestRoadBest,
     };
@@ -2562,6 +2565,7 @@ class CatanGame {
     this.board = top.board;
     this.bank = top.bank;
     this.players = top.players;
+    if (top.ck) this.ck = top.ck;
     this.longestRoadHolder = top.longestRoadHolder;
     this.longestRoadBest = top.longestRoadBest;
     this.addLog(`↩️ ${this.currentPlayer().name} が「${top.label}」を取り消しました。`);
@@ -2639,8 +2643,8 @@ class CatanGame {
         for (const vid of [e.v1, e.v2]) {
           const v = this.board.vertices[vid];
           if (v.owner === playerId) return true;
-          // 相手の建物がある頂点を通過して街道を伸ばすことはできない
-          if (v.owner === null) {
+          // 相手の建物または相手の騎士がある頂点を通過して街道を伸ばすことはできない
+          if (v.owner === null && (!v.knight || v.knight.owner === playerId)) {
             if (v.edgeIds.some((oeid) => this.board.edges[oeid].owner === playerId)) {
               return true;
             }
@@ -2957,12 +2961,18 @@ class CatanGame {
           }
         }
       }
+      this.ck.pendingAqueduct = [];
       for (const pl of this.players) {
         if ((pl.cityTracks.science || 0) >= 3 && !gainedByPlayer.has(pl.id)) {
-          // 水道橋（科学Lv3）：生産0なら手札で一番少ない資源を1枚獲得！
-          const leastRes = [...RESOURCES].sort((a, b) => pl.resources[a] - pl.resources[b])[0];
-          if (this.giveFromBank(pl, leastRes, 1) > 0) {
-            gainSummary.push(`${pl.name}(水道橋):${RESOURCE_META[leastRes].icon}×1`);
+          if (pl.isBot) {
+            // Bot は手札で一番少ない資源を自動獲得
+            const leastRes = [...RESOURCES].sort((a, b) => pl.resources[a] - pl.resources[b])[0];
+            if (this.giveFromBank(pl, leastRes, 1) > 0) {
+              gainSummary.push(`${pl.name}(水道橋):${RESOURCE_META[leastRes].icon}×1`);
+            }
+          } else {
+            // 人間プレイヤーは好きな資源1枚を自分で選べる！
+            this.ck.pendingAqueduct.push(pl.id);
           }
         }
       }
@@ -2983,7 +2993,13 @@ class CatanGame {
       this.addLog(`💨 今回は誰も資源を獲得できませんでした。`);
     }
 
-    this.phase = 'main';
+    if (this.mode === 'ck' && this.ck.pendingAqueduct.length > 0) {
+      const aqNames = this.ck.pendingAqueduct.map((id) => this.getPlayer(id)?.name || '').join('・');
+      this.addLog(`💧 水道橋（科学Lv3）発動！${aqNames} は好きな資源を1枚選んでください。`);
+      this.phase = 'ck_aqueduct';
+    } else {
+      this.phase = 'main';
+    }
     return this.lastDice;
   }
 
@@ -3095,19 +3111,29 @@ class CatanGame {
     const targets = [...adjOwners];
     if (this.mode === 'ck' && this.ck.bishopActive) {
       // 司教（公式ルール）：隣接する他プレイヤー全員から1枚ずつ奪う！
-      this.ck.bishopActive = false;
-      const stolenNames = [];
-      for (const tid of targets) {
-        const vic = this.getPlayer(tid);
-        if (vic && this.getPlayerHandCount(vic) > 0) {
-          this._executeSteal(p, vic);
-          stolenNames.push(vic.name);
+      if (targets.length === 0) {
+        this.ck.bishopActive = false;
+        this.phase = this.postRobberPhase;
+      } else if (p.isBot) {
+        this.ck.bishopActive = false;
+        const stolenNames = [];
+        for (const tid of targets) {
+          const vic = this.getPlayer(tid);
+          if (vic && this.getPlayerHandCount(vic) > 0) {
+            this._executeSteal(p, vic);
+            stolenNames.push(vic.name);
+          }
         }
+        if (stolenNames.length > 0) {
+          this.addLog(`⛪ 司教の効果で ${p.name} が ${stolenNames.join('・')} 全員から1枚ずつ奪いました！`);
+        }
+        this.phase = this.postRobberPhase;
+      } else {
+        // 人間プレイヤーは盗賊と同じく1人ずつ自分でカードを引いて全員から奪える！
+        this.stealTargets = targets;
+        this.phase = 'robber_steal';
+        this.addLog(`⛪ 司教発動！${p.name} は隣接する ${targets.length}人 から1枚ずつカードを引いてください。`);
       }
-      if (stolenNames.length > 0) {
-        this.addLog(`⛪ 司教の効果で ${p.name} が ${stolenNames.join('・')} 全員から1枚ずつ奪いました！`);
-      }
-      this.phase = this.postRobberPhase;
     } else if (targets.length === 0) {
       this.phase = this.postRobberPhase;
     } else if (targets.length === 1 && p.isBot) {
@@ -3140,9 +3166,20 @@ class CatanGame {
     const thief = this.currentPlayer();
     const victim = this.getPlayer(targetId);
     const stolenResource = this._executeSteal(thief, victim);
-    this.stealTargets = [];
-    this.prevRobberHexId = null;
-    this.phase = this.postRobberPhase;
+
+    if (this.mode === 'ck' && this.ck.bishopActive) {
+      // 司教：まだ奪っていない隣接相手が残っていれば続けて強奪！
+      this.stealTargets = this.stealTargets.filter((id) => id !== targetId);
+      this.prevRobberHexId = null; // 1人奪った後は盗賊位置のやり直し不可
+      if (this.stealTargets.length === 0) {
+        this.ck.bishopActive = false;
+        this.phase = this.postRobberPhase;
+      }
+    } else {
+      this.stealTargets = [];
+      this.prevRobberHexId = null;
+      this.phase = this.postRobberPhase;
+    }
     return stolenResource;
   }
 
@@ -3606,9 +3643,12 @@ class CatanGame {
         if (used.has(e.id)) continue;
         const nextV = e.v1 === vid ? e.v2 : e.v1;
         used.add(e.id);
-        const vOwner = this.board.vertices[nextV].owner;
-        if (vOwner !== null && vOwner !== playerId) {
-          // 相手の開拓地・都市で街道が分断される（この辺まではカウント可、先へは進めない）
+        const nextVObj = this.board.vertices[nextV];
+        const blockedByEnemy =
+          (nextVObj.owner !== null && nextVObj.owner !== playerId) ||
+          (nextVObj.knight && nextVObj.knight.owner !== playerId);
+        if (blockedByEnemy) {
+          // 相手の開拓地・都市・騎士で街道が分断される（この辺まではカウント可、先へは進めない）
           if (length + 1 > best) best = length + 1;
         } else {
           dfs(nextV, length + 1);
@@ -3903,6 +3943,7 @@ class CatanGame {
       placedTurn: this.turnNumber,
       promotedTurn: -1,
     };
+    this.updateLongestRoad();
     this.addLog(`🛡️ ${p.name} が弱騎士(Lv1)を配置しました！`);
     this._recordProbHistory(p.name, '🛡️ 騎士雇用(Lv1)', p.id);
   }
@@ -3913,8 +3954,8 @@ class CatanGame {
     const v = this.board.vertices[vertexId];
     if (!v?.knight || v.knight.owner !== playerId || v.knight.active) throw new Error('活性化できる自分の騎士を選んでください');
     const p = this.currentPlayer();
+    this._pushUndo(p.id, `騎士活性化(Lv${v.knight.level})`);
     this.payToBank(p, CK_COSTS.activate);
-    this._clearUndo();
     v.knight.active = true;
     this.addLog(`⚔️ ${p.name} が騎士(Lv${v.knight.level})を活性化！`);
     this._recordProbHistory(p.name, `⚔️ 騎士活性化(Lv${v.knight.level})`, p.id);
@@ -3926,14 +3967,128 @@ class CatanGame {
     if (!this.getValidPromoteKnights(playerId).includes(vertexId)) throw new Error('昇格条件を満たしていません（強騎士には政治Lv3が必要）');
     const p = this.currentPlayer();
     const k = this.board.vertices[vertexId].knight;
+    this._pushUndo(p.id, `騎士昇格(Lv${k.level + 1})`);
     this.payToBank(p, CK_COSTS.promote);
-    this._clearUndo();
     p.knightsLeft[k.level] += 1;
     k.level += 1;
     p.knightsLeft[k.level] -= 1;
     k.promotedTurn = this.turnNumber;
     this.addLog(`⬆️ ${p.name} が騎士を Lv${k.level} へ昇格しました！`);
     this._recordProbHistory(p.name, `⬆️ 騎士昇格(Lv${k.level})`, p.id);
+  }
+
+  // 活性騎士が自分の街道を辿って移動できる頂点一覧（空き頂点 or 相手のより弱い騎士）
+  getValidKnightMoveTargets(playerId, fromVertexId) {
+    if (this.mode !== 'ck') return [];
+    const srcV = this.board.vertices[fromVertexId];
+    if (!srcV?.knight || srcV.knight.owner !== playerId || !srcV.knight.active) return [];
+    const myLv = srcV.knight.level;
+
+    const visited = new Set([fromVertexId]);
+    const queue = [fromVertexId];
+    const targets = [];
+
+    while (queue.length > 0) {
+      const curId = queue.shift();
+      const curV = this.board.vertices[curId];
+      for (const eid of curV.edgeIds) {
+        const e = this.board.edges[eid];
+        if (e.owner !== playerId) continue;
+        const nextId = e.v1 === curId ? e.v2 : e.v1;
+        if (visited.has(nextId)) continue;
+        visited.add(nextId);
+        const nv = this.board.vertices[nextId];
+        if (nv.owner !== null) {
+          // 自分の建物なら通過可（配置不可）、相手の建物なら通過不可
+          if (nv.owner === playerId) queue.push(nextId);
+        } else if (nv.knight !== null) {
+          if (nv.knight.owner === playerId) {
+            queue.push(nextId);
+          } else if (nv.knight.level < myLv) {
+            // 相手のより弱い騎士なら追い出して移動可能！
+            targets.push(nextId);
+          }
+        } else {
+          targets.push(nextId);
+          queue.push(nextId);
+        }
+      }
+    }
+    return targets;
+  }
+
+  getValidMoveKnights(playerId) {
+    if (this.mode !== 'ck') return [];
+    return this.board.vertices
+      .filter((v) => v.knight && v.knight.owner === playerId && v.knight.active && this.getValidKnightMoveTargets(playerId, v.id).length > 0)
+      .map((v) => v.id);
+  }
+
+  moveKnight(playerId, fromVertexId, toVertexId) {
+    this.assertTurn(playerId);
+    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は騎士を移動できません');
+    const targets = this.getValidKnightMoveTargets(playerId, fromVertexId);
+    if (!targets.includes(toVertexId)) throw new Error('その場所には騎士を移動できません');
+    const p = this.currentPlayer();
+    const srcV = this.board.vertices[fromVertexId];
+    const dstV = this.board.vertices[toVertexId];
+    const movingK = srcV.knight;
+
+    this._pushUndo(p.id, `騎士移動(Lv${movingK.level})`);
+    let displacedMsg = '';
+    if (dstV.knight && dstV.knight.owner !== playerId) {
+      // 相手の弱い騎士を追い出す！
+      const enemyK = dstV.knight;
+      const enemyP = this.getPlayer(enemyK.owner);
+      // 相手の街道沿いに逃げ先があれば自動退避、なければ盤面から除去
+      const escapeVisited = new Set([toVertexId]);
+      const eq = [toVertexId];
+      let escapeSpot = null;
+      while (eq.length > 0 && escapeSpot === null) {
+        const cid = eq.shift();
+        for (const eid of this.board.vertices[cid].edgeIds) {
+          const e = this.board.edges[eid];
+          if (e.owner !== enemyK.owner) continue;
+          const nid = e.v1 === cid ? e.v2 : e.v1;
+          if (escapeVisited.has(nid)) continue;
+          escapeVisited.add(nid);
+          const nv = this.board.vertices[nid];
+          if (nv.owner === null && nv.knight === null) {
+            escapeSpot = nid;
+            break;
+          } else if (nv.owner === enemyK.owner || (nv.knight && nv.knight.owner === enemyK.owner)) {
+            eq.push(nid);
+          }
+        }
+      }
+      if (escapeSpot !== null) {
+        this.board.vertices[escapeSpot].knight = enemyK;
+        displacedMsg = `（${enemyP?.name || ''}のLv${enemyK.level}騎士を退避させた！）`;
+      } else {
+        if (enemyP) enemyP.knightsLeft[enemyK.level] = (enemyP.knightsLeft[enemyK.level] || 0) + 1;
+        displacedMsg = `（${enemyP?.name || ''}のLv${enemyK.level}騎士を撃破！）`;
+      }
+    }
+
+    srcV.knight = null;
+    movingK.active = false;
+    dstV.knight = movingK;
+    this.updateLongestRoad();
+    this.addLog(`🏃 ${p.name} が活性騎士(Lv${movingK.level})を移動しました！${displacedMsg}`);
+    this._recordProbHistory(p.name, `🏃 騎士移動(Lv${movingK.level})`, p.id);
+  }
+
+  chooseAqueductResource(playerId, resource) {
+    if (this.mode !== 'ck' || this.phase !== 'ck_aqueduct') throw new Error('今は水道橋の選択フェーズではありません');
+    if (!this.ck.pendingAqueduct.includes(playerId)) throw new Error('あなたは水道橋の対象ではありません');
+    if (!RESOURCES.includes(resource)) throw new Error('無効な資源です');
+    const p = this.getPlayer(playerId);
+    const got = this.giveFromBank(p, resource, 1);
+    this.ck.pendingAqueduct = this.ck.pendingAqueduct.filter((id) => id !== playerId);
+    this.addLog(`💧 ${p.name} が水道橋（科学Lv3）で ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を${got}枚獲得！`);
+    if (this.ck.pendingAqueduct.length === 0) {
+      this.phase = 'main';
+    }
   }
 
   knightChaseRobber(playerId, vertexId) {
@@ -3953,8 +4108,8 @@ class CatanGame {
     if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は城壁を建設できません');
     if (!this.getValidCityWalls(playerId).includes(vertexId)) throw new Error('城壁を建てられる都市を選んでください');
     const p = this.currentPlayer();
+    this._pushUndo(p.id, '城壁建設');
     this.payToBank(p, CK_COSTS.cityWall);
-    this._clearUndo();
     this.board.vertices[vertexId].cityWall = true;
     p.cityWalls += 1;
     this.addLog(`🧱 ${p.name} が都市に城壁を建設！（手札上限 ${7 + p.cityWalls * 2}枚）`);
@@ -3976,10 +4131,17 @@ class CatanGame {
     const comm = meta.commodity;
     if (need > 0) {
       if ((p.commodities[comm] || 0) < need) throw new Error(`${COMMODITY_META[comm].name}が ${need} 枚必要です`);
+    }
+    // クレーン（進歩カード経由）でなければ取り消し可能（メトロポリス化も含めてUndo可！）
+    if (disc === 0) {
+      this._pushUndo(p.id, `${meta.name}開発(Lv${curLv + 1})`);
+    } else {
+      this._clearUndo();
+    }
+    if (need > 0) {
       p.commodities[comm] -= need;
       this.bank[comm] = (this.bank[comm] || 0) + need;
     }
-    this._clearUndo();
     p.cityTracks[track] = curLv + 1;
     const newLv = p.cityTracks[track];
     this.addLog(`${meta.icon} ${p.name} が【${meta.name}】を Lv${newLv} に開発！`);
@@ -4293,6 +4455,8 @@ class CatanGame {
       activateKnights: [],
       promoteKnights: [],
       chaseRobberKnights: [],
+      moveKnights: [],
+      knightMoveMap: {},
       cityWalls: [],
       freeKnightSpots: [],
       openRoads: [],
@@ -4326,6 +4490,10 @@ class CatanGame {
           validActions.activateKnights = this.getValidActivateKnights(viewerId);
           validActions.promoteKnights = this.getValidPromoteKnights(viewerId);
           validActions.chaseRobberKnights = this.getValidChaseRobberKnights(viewerId);
+          validActions.moveKnights = this.getValidMoveKnights(viewerId);
+          for (const mkId of validActions.moveKnights) {
+            validActions.knightMoveMap[mkId] = this.getValidKnightMoveTargets(viewerId, mkId);
+          }
           validActions.cityWalls = this.getValidCityWalls(viewerId);
           validActions.openRoads = this.getOpenRoads();
         }
@@ -4346,6 +4514,7 @@ class CatanGame {
         merchantFleetCard: this.ck.merchantFleetCard,
         bishopActive: this.ck.bishopActive,
         freeKnightLevel: this.ck.freeKnightLevel,
+        pendingAqueduct: this.ck.pendingAqueduct || [],
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,
@@ -4671,6 +4840,18 @@ function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
   // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
+  if (game.phase === 'ck_aqueduct') {
+    for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const leastRes = [...RESOURCES].sort((a, b) => p.resources[a] - p.resources[b])[0];
+        game.chooseAqueductResource(pid, leastRes);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'discard') {
     for (const [pid, need] of Object.entries(game.pendingDiscards)) {
       const p = game.getPlayer(pid);

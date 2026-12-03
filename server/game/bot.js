@@ -212,6 +212,18 @@ function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
   // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
+  if (game.phase === 'ck_aqueduct') {
+    for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const leastRes = [...RESOURCES].sort((a, b) => p.resources[a] - p.resources[b])[0];
+        game.chooseAqueductResource(pid, leastRes);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'discard') {
     for (const [pid, need] of Object.entries(game.pendingDiscards)) {
       const p = game.getPlayer(pid);
