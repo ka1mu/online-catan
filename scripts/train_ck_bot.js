@@ -15,8 +15,90 @@ const {
   setGlobalCkModel,
 } = require('../server/game/value_model');
 
-const TOTAL_GAMES = Number(process.argv[2]) || 550;
+const TOTAL_GAMES = Number(process.argv[2]) || 2000;
 const WEIGHTS_PATH = path.join(__dirname, '..', 'server', 'game', 'bot_weights.json');
+
+// 騎士カタン戦略分析用カウンター
+const stats = {
+  games: 0,
+  setupCityTerrain: { wood: { p: 0, w: 0 }, brick: { p: 0, w: 0 }, sheep: { p: 0, w: 0 }, wheat: { p: 0, w: 0 }, ore: { p: 0, w: 0 } },
+  lv3Reached: { science: { p: 0, w: 0 }, trade: { p: 0, w: 0 }, politics: { p: 0, w: 0 } },
+  metroWon: { science: { p: 0, w: 0 }, trade: { p: 0, w: 0 }, politics: { p: 0, w: 0 }, any: { p: 0, w: 0 }, none: { p: 0, w: 0 } },
+  defender: { yes: { p: 0, w: 0 }, no: { p: 0, w: 0 } },
+  cityWall: { yes: { p: 0, w: 0, burst: 0 }, no: { p: 0, w: 0, burst: 0 } },
+  longestRoad: { yes: { p: 0, w: 0 }, no: { p: 0, w: 0 } },
+  winnerBreakdown: { settlements: 0, cities: 0, longestRoad: 0, metropolisVP: 0, defenderVP: 0, progressVP: 0, totalVP: 0, turns: 0 },
+};
+
+function recordGameAnalytics(game, setupCityTerrainsByPid) {
+  stats.games += 1;
+  const winnerId = game.winnerId;
+  for (const p of game.players) {
+    const win = p.id === winnerId ? 1 : 0;
+    const initT = setupCityTerrainsByPid[p.id] || new Set();
+    for (const tr of initT) {
+      if (stats.setupCityTerrain[tr]) {
+        stats.setupCityTerrain[tr].p += 1;
+        stats.setupCityTerrain[tr].w += win;
+      }
+    }
+    for (const tk of ['science', 'trade', 'politics']) {
+      if ((p.cityTracks[tk] || 0) >= 3) {
+        stats.lv3Reached[tk].p += 1;
+        stats.lv3Reached[tk].w += win;
+      }
+    }
+    let hasAnyMetro = false;
+    for (const tk of ['science', 'trade', 'politics']) {
+      if (game.ck.metropolis[tk]?.ownerId === p.id) {
+        hasAnyMetro = true;
+        stats.metroWon[tk].p += 1;
+        stats.metroWon[tk].w += win;
+      }
+    }
+    stats.metroWon[hasAnyMetro ? 'any' : 'none'].p += 1;
+    stats.metroWon[hasAnyMetro ? 'any' : 'none'].w += win;
+
+    const defKey = p.defenderVP > 0 ? 'yes' : 'no';
+    stats.defender[defKey].p += 1;
+    stats.defender[defKey].w += win;
+
+    const wallKey = p.cityWalls > 0 ? 'yes' : 'no';
+    stats.cityWall[wallKey].p += 1;
+    stats.cityWall[wallKey].w += win;
+    stats.cityWall[wallKey].burst += (p.luck.burstLostCards || 0);
+
+    const lrKey = game.longestRoadHolder === p.id ? 'yes' : 'no';
+    stats.longestRoad[lrKey].p += 1;
+    stats.longestRoad[lrKey].w += win;
+
+    if (win) {
+      const vb = game.getVPBreakdown(p.id, true);
+      stats.winnerBreakdown.settlements += vb.settlements;
+      stats.winnerBreakdown.cities += vb.cities * 2;
+      stats.winnerBreakdown.longestRoad += vb.longestRoad;
+      stats.winnerBreakdown.metropolisVP += vb.metropolisVP;
+      stats.winnerBreakdown.defenderVP += vb.defenderVP;
+      stats.winnerBreakdown.progressVP += vb.progressVP;
+      stats.winnerBreakdown.totalVP += vb.total;
+      stats.winnerBreakdown.turns += game.turnNumber;
+    }
+  }
+}
+
+function captureInitialCityTerrains(game) {
+  const map = {};
+  for (const p of game.players) map[p.id] = new Set();
+  for (const v of game.board.vertices) {
+    if (v.owner && v.building === 'city') {
+      for (const hid of v.hexIds) {
+        const t = game.board.hexes[hid].terrain;
+        if (t !== 'desert') map[v.owner].add(t);
+      }
+    }
+  }
+  return map;
+}
 
 function mutateCkWeights(base, scale = 0.24) {
   const w = { ...base };
@@ -58,7 +140,11 @@ for (let g = 0; g < VALUE_GAMES; g++) {
   const gameSnaps = [];
   let lastTurnSnap = -1;
   let steps = 0;
+  let initCities = null;
   while (game.phase !== 'finished' && steps < 6000) {
+    if (!initCities && game.phase === 'pre_roll' && game.turnNumber === 1) {
+      initCities = captureInitialCityTerrains(game);
+    }
     if (game.phase === 'pre_roll' && game.turnNumber !== lastTurnSnap) {
       lastTurnSnap = game.turnNumber;
       gameSnaps.push(game.players.map((p) => extractPlayerFeatures(game, p)));
@@ -68,6 +154,7 @@ for (let g = 0; g < VALUE_GAMES; g++) {
   }
   if (game.phase !== 'finished') continue;
   finishedValueGames++;
+  recordGameAnalytics(game, initCities || {});
   const winnerIdx = game.players.findIndex((p) => p.id === game.winnerId);
   for (const snap of gameSnaps) {
     samples.push({ playerFeatures: snap, winnerIdx });
@@ -224,7 +311,7 @@ setGlobalCkModel(learnedCkValueWeights, learnedCkMlp);
 // =============================================================================
 // Stage 2: 騎士カタン 進化的強化学習（5世代）
 // =============================================================================
-const GENERATIONS = 5;
+const GENERATIONS = 10;
 const GAMES_PER_GEN = Math.floor((TOTAL_GAMES - VALUE_GAMES) / GENERATIONS);
 console.log(`🤖 Stage 2 (騎士カタン): ${GENERATIONS}世代 × ${GAMES_PER_GEN}試合 を進化学習中...`);
 
@@ -249,12 +336,17 @@ for (let gen = 1; gen <= GENERATIONS; gen++) {
     const game = new CatanGame(defs, null, { mode: 'ck' });
 
     let steps = 0;
+    let initCities = null;
     while (game.phase !== 'finished' && steps < 6000) {
+      if (!initCities && game.phase === 'pre_roll' && game.turnNumber === 1) {
+        initCities = captureInitialCityTerrains(game);
+      }
       if (!stepBot(game, wMap)) break;
       steps++;
     }
     if (game.phase !== 'finished') continue;
     totalStage2Games++;
+    recordGameAnalytics(game, initCities || {});
 
     const sorted = [...game.players].sort((a, b) => game.calcVP(b.id, true) - game.calcVP(a.id, true));
     for (const p of game.players) {
@@ -292,6 +384,46 @@ try {
   existing = {};
 }
 
+const pct = (w, p) => (p ? +((w / p) * 100).toFixed(1) : 0);
+const avg = (s, n) => (n ? +(s / n).toFixed(2) : 0);
+
+const ckAnalytics = {
+  totalGamesAnalyzed: stats.games,
+  avgTurnsToWin: avg(stats.winnerBreakdown.turns, stats.games),
+  setupCityTerrainWinRate: Object.fromEntries(
+    Object.entries(stats.setupCityTerrain).map(([k, v]) => [k, { winRate: pct(v.w, v.p), samples: v.p }])
+  ),
+  lv3TrackWinRate: Object.fromEntries(
+    Object.entries(stats.lv3Reached).map(([k, v]) => [k, { winRate: pct(v.w, v.p), samples: v.p }])
+  ),
+  metropolisWinRate: Object.fromEntries(
+    Object.entries(stats.metroWon).map(([k, v]) => [k, { winRate: pct(v.w, v.p), samples: v.p }])
+  ),
+  defenderWinRate: {
+    withDefenderVP: pct(stats.defender.yes.w, stats.defender.yes.p),
+    withoutDefenderVP: pct(stats.defender.no.w, stats.defender.no.p),
+  },
+  cityWallStats: {
+    withWallWinRate: pct(stats.cityWall.yes.w, stats.cityWall.yes.p),
+    withoutWallWinRate: pct(stats.cityWall.no.w, stats.cityWall.no.p),
+    withWallAvgBurst: avg(stats.cityWall.yes.burst, stats.cityWall.yes.p),
+    withoutWallAvgBurst: avg(stats.cityWall.no.burst, stats.cityWall.no.p),
+  },
+  longestRoadWinRate: {
+    holder: pct(stats.longestRoad.yes.w, stats.longestRoad.yes.p),
+    nonHolder: pct(stats.longestRoad.no.w, stats.longestRoad.no.p),
+  },
+  winnerAvgVPBreakdown: {
+    settlements: avg(stats.winnerBreakdown.settlements, stats.games),
+    cities: avg(stats.winnerBreakdown.cities, stats.games),
+    metropolisVP: avg(stats.winnerBreakdown.metropolisVP, stats.games),
+    longestRoad: avg(stats.winnerBreakdown.longestRoad, stats.games),
+    defenderVP: avg(stats.winnerBreakdown.defenderVP, stats.games),
+    progressVP: avg(stats.winnerBreakdown.progressVP, stats.games),
+    totalVP: avg(stats.winnerBreakdown.totalVP, stats.games),
+  },
+};
+
 const merged = {
   ...existing,
   ckTrainedAt: new Date().toISOString(),
@@ -300,8 +432,10 @@ const merged = {
   ckWeights: champion.w,
   ckValueWeights: learnedCkValueWeights,
   ckMlpWeights: learnedCkMlp,
+  ckAnalytics,
 };
 
 fs.writeFileSync(WEIGHTS_PATH, JSON.stringify(merged, null, 2), 'utf8');
 console.log(`✅ 騎士カタンAI学習完了！(${merged.ckGamesSimulated}試合 / ${merged.ckValueSamples}盤面) → ${WEIGHTS_PATH}`);
 console.log('学習済み 騎士カタン最強戦略重み:', champion.w);
+console.log('📊 騎士カタン戦略分析データ:', JSON.stringify(ckAnalytics, null, 2));
