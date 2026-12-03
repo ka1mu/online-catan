@@ -102,6 +102,7 @@ class CatanGame {
       citiesLeft: PIECE_LIMITS.city,
       longestRoadLength: 0,
       luck: createPlayerLuck(),
+      aiStats: { decisions: 0, bestMatches: 0, totalRegret: 0 },
     }));
 
     this.devCardSeq = 1;
@@ -218,9 +219,9 @@ class CatanGame {
     }
   }
 
-  // 人間プレイヤーの重要選択直前に、盤面スナップショット＋AI最善手Top3＋学習重み寄与度を記録
+  // 全プレイヤーの主要選択をAI評価して精度統計(aiStats)を集計＋人間には盤面スナップショットを記録
   _recordReviewMoment(player, mode, chosenKey, chosenLabel, chosenHighlight = null) {
-    if (!player || player.isBot) return;
+    if (!player) return;
     try {
       const evalRes = mode === 'setup'
         ? evaluateSetupCandidates(this, player.id)
@@ -241,7 +242,21 @@ class CatanGame {
           breakdown: [],
         };
       }
-      const regret = Math.round((best.winProbPct - chosen.winProbPct) * 10) / 10;
+      const regret = Math.max(0, Math.round((best.winProbPct - chosen.winProbPct) * 10) / 10);
+
+      // 全プレイヤー（人間＋AI）のAI最適行動統計を更新
+      if (player.aiStats) {
+        player.aiStats.decisions += 1;
+        const matchThreshold = mode === 'setup' ? 0.5 : 0.6;
+        if (best.key === chosen.key || regret <= matchThreshold) {
+          player.aiStats.bestMatches += 1;
+        }
+        // 初期配置スコア差は勝率%換算にスケール調整(×0.5)
+        const normRegret = mode === 'setup' ? regret * 0.5 : regret;
+        player.aiStats.totalRegret = Math.round((player.aiStats.totalRegret + normRegret) * 10) / 10;
+      }
+
+      if (player.isBot) return; // 盤面スナップショット保存は人間のみ
       const top3 = evalRes.candidates.slice(0, 3);
       this.reviewSeq += 1;
       this.reviewMoments.push({
@@ -1271,7 +1286,7 @@ class CatanGame {
     return best;
   }
 
-  updateLongestRoad() {
+  updateLongestRoad(silent = false) {
     for (const p of this.players) {
       p.longestRoadLength = this.computeLongestRoad(p.id);
     }
@@ -1299,8 +1314,10 @@ class CatanGame {
       const winner = topPlayers[0];
       if (this.longestRoadHolder !== winner.id) {
         this.longestRoadHolder = winner.id;
-        this.addLog(`🛣️ ${winner.name} が【最長交易路】を獲得！（${maxLen}本 / +2 VP）`);
-        this._emitEvent('longest_road', '🛣️', '最長交易路 獲得！', `${winner.name}（${maxLen}本 / +2 勝利点）`, 'gold');
+        if (!silent) {
+          this.addLog(`🛣️ ${winner.name} が【最長交易路】を獲得！（${maxLen}本 / +2 VP）`);
+          this._emitEvent('longest_road', '🛣️', '最長交易路 獲得！', `${winner.name}（${maxLen}本 / +2 勝利点）`, 'gold');
+        }
       }
       this.longestRoadBest = maxLen;
     } else {
@@ -1310,13 +1327,15 @@ class CatanGame {
     }
   }
 
-  updateLargestArmy() {
+  updateLargestArmy(silent = false) {
     const p = this.currentPlayer();
     if (p.knightsPlayed >= 3 && p.knightsPlayed > this.largestArmyBest) {
       if (this.largestArmyHolder !== p.id) {
         this.largestArmyHolder = p.id;
-        this.addLog(`⚔️ ${p.name} が【最大騎士力】を獲得！（騎士 ${p.knightsPlayed} 枚 / +2 VP）`);
-        this._emitEvent('largest_army', '🏆⚔️', '最大騎士力 獲得！', `${p.name}（騎士 ${p.knightsPlayed} 枚 / +2 勝利点）`, 'gold');
+        if (!silent) {
+          this.addLog(`⚔️ ${p.name} が【最大騎士力】を獲得！（騎士 ${p.knightsPlayed} 枚 / +2 VP）`);
+          this._emitEvent('largest_army', '🏆⚔️', '最大騎士力 獲得！', `${p.name}（騎士 ${p.knightsPlayed} 枚 / +2 勝利点）`, 'gold');
+        }
       }
       this.largestArmyBest = p.knightsPlayed;
     }
@@ -1485,6 +1504,13 @@ class CatanGame {
             hasLongestRoad: this.longestRoadHolder === p.id,
             hasLargestArmy: this.largestArmyHolder === p.id,
             luck: p.luck,
+            aiStats: (() => {
+              const st = p.aiStats || { decisions: 0, bestMatches: 0, totalRegret: 0 };
+              const avgRegret = st.decisions > 0 ? Math.round((st.totalRegret / st.decisions) * 10) / 10 : 0;
+              const matchRate = st.decisions > 0 ? Math.round((st.bestMatches / st.decisions) * 100) : 100;
+              const score = Math.max(0, Math.min(100, Math.round(100 - avgRegret * 12)));
+              return { ...st, avgRegret, matchRate, score };
+            })(),
           };
         });
       })(),

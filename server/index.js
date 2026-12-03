@@ -59,7 +59,7 @@ function broadcastRoom(room) {
   }
 }
 
-function scheduleBotIfNeeded(room) {
+function scheduleBotIfNeeded(room, delayMs = 1200) {
   if (!room.game || room.game.phase === 'finished') return;
   if (room.botTimer) return;
 
@@ -67,15 +67,17 @@ function scheduleBotIfNeeded(room) {
     room.botTimer = null;
     if (!room.game || room.game.phase === 'finished') return;
     try {
+      const prevRollSeq = room.game.rollSeq;
       const acted = stepBot(room.game);
       if (acted) {
         broadcastRoom(room);
-        scheduleBotIfNeeded(room);
+        const rolledNow = room.game.rollSeq !== prevRollSeq;
+        scheduleBotIfNeeded(room, rolledNow ? 1900 : 1200);
       }
     } catch (err) {
       console.error('[Bot Error]', err.message);
     }
-  }, 550);
+  }, delayMs);
 }
 
 io.on('connection', (socket) => {

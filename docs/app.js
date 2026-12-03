@@ -707,17 +707,21 @@
     const playerById = new Map(g.players.map((p) => [p.id, p]));
     let html = '';
 
-    // 1. 港（沿岸辺とアイコン）
+    // 1. 港（沿岸辺とアイコン：点線ではなくくっきりした桟橋実線＋頂点アンカー）
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
       const v2 = b.vertices[h.v2];
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#f8fafc" stroke-width="2.8" stroke-dasharray="4 3" opacity="0.92" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#f8fafc" stroke-width="2.8" stroke-dasharray="4 3" opacity="0.92" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="3.2" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" />`;
+      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="3.2" stroke-linecap="round" />`;
+      html += `<circle cx="${v1.x}" cy="${v1.y}" r="4.2" fill="#fde68a" stroke="#0f172a" stroke-width="1.5" pointer-events="none" />`;
+      html += `<circle cx="${v2.x}" cy="${v2.y}" r="4.2" fill="#fde68a" stroke="#0f172a" stroke-width="1.5" pointer-events="none" />`;
       const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
       html += `
         <g transform="translate(${h.x},${h.y})">
-          <circle r="18.5" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
+          <circle r="18.5" fill="${fill}" stroke="#f8fafc" stroke-width="2.2" />
           <text y="-2" text-anchor="middle" font-size="13">${icon}</text>
           <text y="12.5" text-anchor="middle" font-size="11.5" font-weight="900" fill="#fff">${h.ratio}:1</text>
         </g>`;
@@ -1813,8 +1817,26 @@
         </div>`;
     }).join('');
 
+    const sortedAiRank = [...g.players].sort((a, b) => (b.aiStats?.score ?? 0) - (a.aiStats?.score ?? 0));
+    const aiRankHtml = sortedAiRank.map((p, i) => {
+      const st = p.aiStats || { score: 0, matchRate: 0, avgRegret: 0, decisions: 0 };
+      const medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : (i === 2 ? '🥉' : `#${i + 1}`));
+      return `
+        <div class="luck-player-row" style="border-left:4px solid ${p.color.hex};display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+          <strong>${medal} ${escapeHtml(p.name)}${p.id === state.me.id ? ' ⭐️' : ''}</strong>
+          <span style="font-size:0.78rem">
+            AIスコア <strong style="color:#6ee7b7">${st.score}点</strong>
+            <small class="muted">（最善一致 ${st.matchRate}% / 平均損失 -${st.avgRegret}% / ${st.decisions}手）</small>
+          </span>
+        </div>`;
+    }).join('');
+
     openModal('victory', `
       <h3>🏆🎉 優勝：${escapeHtml(winner?.name || '')}（${winner?.totalVP} VP / 第${g.turnNumber}ターン決着）</h3>
+      <div class="luck-section" style="margin-bottom:10px">
+        <h4>🎯 AI最適行動ランキング（プレイング精度）</h4>
+        ${aiRankHtml}
+      </div>
       <div class="luck-section" style="margin-bottom:10px">
         <h4>✨ 詳細リザルト ＆ AIプラス行動ハイライト</h4>
         ${highlightsHtml}

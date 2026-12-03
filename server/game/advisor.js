@@ -219,7 +219,7 @@ function evaluateMainCandidates(game, playerId, weights = DEFAULT_VALUE_WEIGHTS)
         () => {
           e.owner = playerId;
           p.resources.wood -= 1; p.resources.brick -= 1;
-          game.updateLongestRoad();
+          game.updateLongestRoad(true);
         },
         () => {
           e.owner = null;
@@ -353,7 +353,7 @@ function evaluatePlayableDevCards(game, p, weights, beforeFeat, baseWinProbPct, 
           card.played = true;
           p.knightsPlayed += 1;
           game.board.robberHexId = bestHexId;
-          game.updateLargestArmy();
+          game.updateLargestArmy(true);
         },
         () => {
           card.played = false;
@@ -438,7 +438,7 @@ function evaluatePlayableDevCards(game, p, weights, beforeFeat, baseWinProbPct, 
         const prevLen = p.longestRoadLength;
         const res = evalHypothetical(
           game, p, weights, beforeFeat,
-          () => { card.played = true; e.owner = p.id; game.updateLongestRoad(); },
+          () => { card.played = true; e.owner = p.id; game.updateLongestRoad(true); },
           () => { card.played = false; e.owner = null; game.longestRoadHolder = prevHolder; game.longestRoadBest = prevBest; p.longestRoadLength = prevLen; }
         );
         out.push({

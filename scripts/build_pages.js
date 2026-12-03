@@ -159,21 +159,23 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
       }
     }
 
-    function scheduleBot() {
+    function scheduleBot(delayMs = 1200) {
       if (!isHost || !room || !room.game || room.game.phase === 'finished') return;
       if (room.botTimer) return;
       room.botTimer = setTimeout(() => {
         room.botTimer = null;
         if (!room || !room.game || room.game.phase === 'finished') return;
         try {
+          const prevRollSeq = room.game.rollSeq;
           if (stepBot(room.game)) {
             hostBroadcastState();
-            scheduleBot();
+            const rolledNow = room.game.rollSeq !== prevRollSeq;
+            scheduleBot(rolledNow ? 1900 : 1200);
           }
         } catch (e) {
           console.error('[Bot]', e);
         }
-      }, 520);
+      }, delayMs);
     }
 
     function executeHostAction(pid, payload) {
