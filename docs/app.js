@@ -19,8 +19,11 @@
   const COMM_META = {
     cloth: { name: '布', short: '布', icon: '🧣', color: '#ca8a04' },
     paper: { name: '紙', short: '紙', icon: '📜', color: '#059669' },
-    coin:  { name: '貨幣', short: '貨', icon: '🪙', color: '#2563eb' },
+    coin:  { name: '貨幣', short: '貨', icon: '🪙', color: '#52657a' },
   };
+  const cardMeta = (k) => RES_META[k] || COMM_META[k] || { name: k, short: k, icon: '🃏', color: '#475569' };
+  const cardCount = (p, k) => (COMMODITIES.includes(k) ? (p?.commodities?.[k] || 0) : (p?.resources?.[k] || 0));
+  const activeCardKeys = () => (state.game?.mode === 'ck' ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
   const CK_EVENT_ICONS = {
     barbarian: { icon: '⛵', label: '蛮族前進！', bg: '#1e293b' },
     trade:     { icon: '🟡', label: '商業（布）', bg: '#854d0e' },
@@ -393,14 +396,14 @@
     });
   });
 
-  if ($('btn-toggle-game-mode')) {
-    $('btn-toggle-game-mode').addEventListener('click', () => {
-      socket.emit('toggle_game_mode', {}, (res) => {
-        if (!res?.ok) showToast(res?.error || 'モードを変更できません');
-        else showToast(res.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）モードに切り替えました！' : '🏝️ 通常カタン（10点先取）モードに切り替えました', true);
-      });
+  const selectGameMode = (mode) => {
+    socket.emit('toggle_game_mode', { mode }, (res) => {
+      if (!res?.ok) showToast(res?.error || 'モードを変更できません');
+      else showToast(res.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）を選択しました！' : '🏝️ 通常カタン（10点先取）を選択しました', true);
     });
-  }
+  };
+  if ($('btn-mode-standard')) $('btn-mode-standard').addEventListener('click', () => selectGameMode('standard'));
+  if ($('btn-mode-ck')) $('btn-mode-ck').addEventListener('click', () => selectGameMode('ck'));
 
   $('btn-toggle-winprob').addEventListener('click', () => {
     socket.emit('toggle_win_prob', {}, (res) => {
@@ -542,13 +545,9 @@
       cdBtn.textContent = cdOn ? t('centerDesertOn') : t('centerDesertOff');
       cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
     }
-    const modeBtn = $('btn-toggle-game-mode');
-    if (modeBtn) {
-      const isCk = lobby.gameMode === 'ck';
-      modeBtn.classList.toggle('hidden', !isHost);
-      modeBtn.textContent = isCk ? '⚔️ モード：騎士カタン（13点）' : '🏝️ モード：通常カタン（10点）';
-      modeBtn.className = 'btn btn-sm ' + (isCk ? 'btn-primary' : 'btn-outline') + (isHost ? '' : ' hidden');
-    }
+    const isCkMode = lobby.gameMode === 'ck';
+    if ($('btn-mode-standard')) $('btn-mode-standard').classList.toggle('active', !isCkMode);
+    if ($('btn-mode-ck')) $('btn-mode-ck').classList.toggle('active', isCkMode);
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
     const wpOn = !!lobby.showWinProbInGame;
@@ -873,8 +872,8 @@
       } else if (v.building === 'city') {
         html += `
           <g transform="translate(${v.x},${v.y})" ${isWallTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
-            ${isWallTarget ? '<circle r="20" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
-            ${v.cityWall ? '<rect x="-18" y="-19" width="36" height="35" rx="4" fill="none" stroke="#f59e0b" stroke-width="3" />' : ''}
+            ${isWallTarget ? '<circle r="21" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
+            ${v.cityWall ? '<path d="M-21,17 L-21,-18 L-15,-18 L-15,-12 L-9,-12 L-9,-18 L-3,-18 L-3,-12 L3,-12 L3,-18 L9,-18 L9,-12 L15,-12 L15,-18 L21,-18 L21,17 Z" fill="rgba(217,119,6,0.28)" stroke="#fbbf24" stroke-width="2.4" stroke-linejoin="round" />' : ''}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
             <text y="5" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">${v.metropolis ? '👑' : '★'}</text>
           </g>`;
@@ -1165,11 +1164,11 @@
       const isVpOpen = state.openVpPlayerId === p.id;
       const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
-      const burstLimit = 7 + (g.mode === 'ck' ? (p.cityWalls || 0) * 2 : 0);
+      const burstLimit = p.handLimit || (7 + (g.mode === 'ck' ? (p.cityWalls || 0) * 2 : 0));
       const pBurstWarn = p.resourceCount > burstLimit;
       const totalChipHtml = `
         <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}">
-          <span>🃏${t('resTotal')}</span><span class="cnt">${p.resourceCount}${g.mode === 'ck' && p.cityWalls > 0 ? `/${burstLimit}` : ''}${pBurstWarn ? '⚠️' : ''}</span>
+          <span>🃏${t('resTotal')}</span><span class="cnt">${p.resourceCount}/${burstLimit}${pBurstWarn ? '⚠️' : ''}</span>
         </span>`;
       const resChipsHtml = p.resources
         ? RESOURCES.map((r) => {
@@ -1250,8 +1249,9 @@
       return;
     }
     banner.classList.remove('hidden');
-    const giveStr = RESOURCES.filter((r) => tr.give[r] > 0).map((r) => `${RES_META[r].icon}×${tr.give[r]}`).join(' ');
-    const wantStr = RESOURCES.filter((r) => tr.want[r] > 0).map((r) => `${RES_META[r].icon}×${tr.want[r]}`).join(' ');
+    const keys = activeCardKeys();
+    const giveStr = keys.filter((k) => (tr.give[k] || 0) > 0).map((k) => `${cardMeta(k).icon}×${tr.give[k]}`).join(' ');
+    const wantStr = keys.filter((k) => (tr.want[k] || 0) > 0).map((k) => `${cardMeta(k).icon}×${tr.want[k]}`).join(' ');
 
     const targetLabel = tr.targetName ? `（${escapeHtml(tr.targetName)} 宛）` : '（誰でもOK）';
 
@@ -1599,28 +1599,31 @@
   function openDiscardModal(need) {
     const meP = getMePlayer();
     const g = state.game;
-    const totalNow = RESOURCES.reduce((s, r) => s + (meP.resources[r] || 0), 0);
+    const keys = activeCardKeys();
+    const totalNow = keys.reduce((s, k) => s + cardCount(meP, k), 0);
+    const limit = meP.handLimit || (7 + (g.mode === 'ck' ? (meP.cityWalls || 0) * 2 : 0));
     const roller = g.lastDice?.rollerName || g.currentPlayerName;
-    const counts = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    const counts = {};
+    keys.forEach((k) => { counts[k] = 0; });
 
     const aiPlan = state.showAiAssist && g.liveAssist?.phase === 'discard' ? g.liveAssist.discardPlan : null;
     const aiPlanText = aiPlan
-      ? RESOURCES.filter((r) => aiPlan[r] > 0).map((r) => `${RES_META[r].icon}${rShort(r)}×${aiPlan[r]}`).join(' ')
+      ? keys.filter((k) => (aiPlan[k] || 0) > 0).map((k) => `${cardMeta(k).icon}${cardMeta(k).short}×${aiPlan[k]}`).join(' ')
       : '';
 
     const render = () => {
-      const sum = RESOURCES.reduce((s, r) => s + counts[r], 0);
+      const sum = keys.reduce((s, k) => s + counts[k], 0);
       openModal('discard', `
         <h3>💥 ${escapeHtml(roller)}が7を出しました！バースト破棄</h3>
-        <p class="muted" style="margin-bottom:8px">あなたの手札は <strong>${totalNow}枚</strong>（8枚以上）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
+        <p class="muted" style="margin-bottom:8px">あなたの手札は <strong>${totalNow}/${limit}枚</strong>（上限超過）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
         ${aiPlanText ? `<div style="background:rgba(6,78,59,0.45);border:1px solid #34d399;border-radius:8px;padding:6px 9px;margin-bottom:8px;font-size:0.78rem;color:#d1fae5">🤖 <strong>AIおすすめ破棄</strong>：${aiPlanText}</div>` : ''}
-        ${RESOURCES.map((r) => `
+        ${keys.map((k) => `
           <div class="res-picker-row">
-            <span>${RES_META[r].icon} ${RES_META[r].name}（手札 ${meP.resources[r]}）</span>
+            <span>${cardMeta(k).icon} ${cardMeta(k).name}（手札 ${cardCount(meP, k)}）</span>
             <div class="stepper">
-              <button onclick="window._stepDiscard('${r}', -1)">−</button>
-              <span>${counts[r]}</span>
-              <button onclick="window._stepDiscard('${r}', 1)">＋</button>
+              <button onclick="window._stepDiscard('${k}', -1)">−</button>
+              <span>${counts[k]}</span>
+              <button onclick="window._stepDiscard('${k}', 1)">＋</button>
             </div>
           </div>`).join('')}
         <div class="modal-actions">
@@ -1629,10 +1632,10 @@
       `);
     };
 
-    window._stepDiscard = (r, d) => {
-      const next = counts[r] + d;
-      if (next < 0 || next > meP.resources[r]) return;
-      counts[r] = next;
+    window._stepDiscard = (k, d) => {
+      const next = counts[k] + d;
+      if (next < 0 || next > cardCount(meP, k)) return;
+      counts[k] = next;
       render();
     };
     window._submitDiscard = () => {
@@ -1674,7 +1677,7 @@
       for (let i = 0; i < cardCount; i++) {
         const isPicked = i === pickedIdx;
         const angle = cardCount > 1 ? ((i / (cardCount - 1)) - 0.5) * Math.min(28, cardCount * 5) : 0;
-        const meta = revealedRes ? RES_META[revealedRes] : null;
+        const meta = revealedRes ? cardMeta(revealedRes) : null;
         fanCards.push(`
           <div class="steal-card ${isPicked ? 'picked flipped' : ''} ${pickedIdx >= 0 && !isPicked ? 'disabled' : ''}"
                style="transform:rotate(${isPicked ? 0 : angle}deg)"
@@ -1693,7 +1696,7 @@
       }
 
       const revealMsg = revealedRes
-        ? `🎉 ${escapeHtml(target?.name || '')} から【${RES_META[revealedRes].icon} ${RES_META[revealedRes].name}】を奪いました！`
+        ? `🎉 ${escapeHtml(target?.name || '')} から【${cardMeta(revealedRes).icon} ${cardMeta(revealedRes).name}】を奪いました！`
         : '👆 裏向きのカードから1枚クリックして引き抜いてください';
 
       openModal('steal', `
@@ -1743,31 +1746,32 @@
 
   function openBankTradeModal() {
     const meP = getMePlayer();
+    const keys = activeCardKeys();
     const ratios = state.game.myTradeRatios;
-    let give = RESOURCES.find((r) => meP.resources[r] >= ratios[r]) || 'wood';
-    let want = RESOURCES.find((r) => r !== give) || 'brick';
+    let give = keys.find((k) => cardCount(meP, k) >= (ratios[k] || 4)) || 'wood';
+    let want = keys.find((k) => k !== give) || 'brick';
 
     const render = () => {
-      const ratio = ratios[give];
-      const ok = meP.resources[give] >= ratio && give !== want && state.game.bank[want] > 0;
+      const ratio = ratios[give] || 4;
+      const ok = cardCount(meP, give) >= ratio && give !== want && (state.game.bank[want] || 0) > 0;
       openModal('bank_trade', `
         <h3>⚓ 銀行 / 港 貿易</h3>
-        <p class="muted" style="margin-bottom:10px">所有している港のレート（3:1 / 2:1）が自動適用されます。</p>
+        <p class="muted" style="margin-bottom:10px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・商業Lv3で交易品2:1' : ''}）が自動適用されます。</p>
         <div style="margin-bottom:12px">
-          <div style="font-weight:700;margin-bottom:6px">① 渡す資源（現在レート ${ratio}:1）</div>
+          <div style="font-weight:700;margin-bottom:6px">① 渡すカード（現在レート ${ratio}:1）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${RESOURCES.map((r) => `
-              <button class="btn btn-sm ${give === r ? 'btn-primary' : 'btn-outline'}" onclick="window._setBankGive('${r}')">
-                ${RES_META[r].icon}${RES_META[r].name}(${meP.resources[r]}) [${ratios[r]}:1]
+            ${keys.map((k) => `
+              <button class="btn btn-sm ${give === k ? 'btn-primary' : 'btn-outline'}" onclick="window._setBankGive('${k}')">
+                ${cardMeta(k).icon}${cardMeta(k).name}(${cardCount(meP, k)}) [${ratios[k] || 4}:1]
               </button>`).join('')}
           </div>
         </div>
         <div>
-          <div style="font-weight:700;margin-bottom:6px">② もらう資源（1枚）</div>
+          <div style="font-weight:700;margin-bottom:6px">② もらうカード（1枚）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${RESOURCES.map((r) => `
-              <button class="btn btn-sm ${want === r ? 'btn-emerald' : 'btn-outline'}" ${r === give ? 'disabled' : ''} onclick="window._setBankWant('${r}')">
-                ${RES_META[r].icon}${RES_META[r].name}
+            ${keys.map((k) => `
+              <button class="btn btn-sm ${want === k ? 'btn-emerald' : 'btn-outline'}" ${k === give ? 'disabled' : ''} onclick="window._setBankWant('${k}')">
+                ${cardMeta(k).icon}${cardMeta(k).name}
               </button>`).join('')}
           </div>
         </div>
@@ -1778,22 +1782,24 @@
       `);
     };
 
-    window._setBankGive = (r) => { give = r; if (want === r) want = RESOURCES.find((x) => x !== r); render(); };
-    window._setBankWant = (r) => { want = r; render(); };
+    window._setBankGive = (k) => { give = k; if (want === k) want = keys.find((x) => x !== k); render(); };
+    window._setBankWant = (k) => { want = k; render(); };
     window._doBankTrade = () => sendAction({ type: 'bank_trade', give, want }, closeModal);
     render();
   }
 
   function openPlayerTradeModal() {
     const meP = getMePlayer();
+    const keys = activeCardKeys();
     const opponents = state.game.players.filter((p) => p.id !== state.me.id);
     let targetId = null; // null = 誰でもいい（全員）
-    const give = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
-    const want = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    const give = {};
+    const want = {};
+    keys.forEach((k) => { give[k] = 0; want[k] = 0; });
 
     const render = () => {
-      const gSum = RESOURCES.reduce((s, r) => s + give[r], 0);
-      const wSum = RESOURCES.reduce((s, r) => s + want[r], 0);
+      const gSum = keys.reduce((s, k) => s + give[k], 0);
+      const wSum = keys.reduce((s, k) => s + want[k], 0);
       openModal('player_trade', `
         <h3>🤝 プレイヤー間交渉を提案</h3>
         <div style="margin-bottom:12px">
@@ -1811,25 +1817,25 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div>
             <div style="font-weight:700;margin-bottom:6px;color:#fca5a5">あなたが出す</div>
-            ${RESOURCES.map((r) => `
+            ${keys.map((k) => `
               <div class="res-picker-row">
-                <span>${RES_META[r].icon}(${meP.resources[r]})</span>
+                <span>${cardMeta(k).icon}(${cardCount(meP, k)})</span>
                 <div class="stepper">
-                  <button onclick="window._stepTrade('g','${r}',-1)">−</button>
-                  <span>${give[r]}</span>
-                  <button onclick="window._stepTrade('g','${r}',1)">＋</button>
+                  <button onclick="window._stepTrade('g','${k}',-1)">−</button>
+                  <span>${give[k]}</span>
+                  <button onclick="window._stepTrade('g','${k}',1)">＋</button>
                 </div>
               </div>`).join('')}
           </div>
           <div>
-            <div style="font-weight:700;margin-bottom:6px;color:#6ee7b7">ほしい資源</div>
-            ${RESOURCES.map((r) => `
+            <div style="font-weight:700;margin-bottom:6px;color:#6ee7b7">ほしいカード</div>
+            ${keys.map((k) => `
               <div class="res-picker-row">
-                <span>${RES_META[r].icon}</span>
+                <span>${cardMeta(k).icon}</span>
                 <div class="stepper">
-                  <button onclick="window._stepTrade('w','${r}',-1)">−</button>
-                  <span>${want[r]}</span>
-                  <button onclick="window._stepTrade('w','${r}',1)">＋</button>
+                  <button onclick="window._stepTrade('w','${k}',-1)">−</button>
+                  <span>${want[k]}</span>
+                  <button onclick="window._stepTrade('w','${k}',1)">＋</button>
                 </div>
               </div>`).join('')}
           </div>
@@ -1842,15 +1848,15 @@
     };
 
     window._setTradeTarget = (tid) => { targetId = tid; render(); };
-    window._stepTrade = (side, r, d) => {
+    window._stepTrade = (side, k, d) => {
       if (side === 'g') {
-        const next = give[r] + d;
-        if (next < 0 || next > meP.resources[r]) return;
-        give[r] = next;
+        const next = give[k] + d;
+        if (next < 0 || next > cardCount(meP, k)) return;
+        give[k] = next;
       } else {
-        const next = want[r] + d;
+        const next = want[k] + d;
         if (next < 0 || next > 9) return;
-        want[r] = next;
+        want[k] = next;
       }
       render();
     };
@@ -2526,8 +2532,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     `);
   };
 
-  window._confirmProgressCard = (cardId, payload) => {
-    sendAction({ type: 'play_progress_card', cardId, payload: payload || {} }, closeModal);
+  window._confirmProgressCard = (cardId, options) => {
+    sendAction({ type: 'play_progress_card', cardId, options: options || {} }, closeModal);
   };
 
   window._closeModal = closeModal;

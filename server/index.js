@@ -218,11 +218,15 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
-  socket.on('toggle_game_mode', (_, cb) => {
+  socket.on('toggle_game_mode', (data, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
-    room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+    if (data?.mode === 'standard' || data?.mode === 'ck') {
+      room.gameMode = data.mode;
+    } else {
+      room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+    }
     cb?.({ ok: true, gameMode: room.gameMode });
     broadcastRoom(room);
   });
@@ -354,7 +358,7 @@ io.on('connection', (socket) => {
           g.buildCityWall(pid, payload.vertexId);
           break;
         case 'play_progress_card':
-          g.playProgressCard(pid, payload.cardId, payload.options || {});
+          g.playProgressCard(pid, payload.cardId, payload.options || payload.payload || {});
           break;
         case 'end_turn':
           g.endTurn(pid);

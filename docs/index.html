@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx7v8xaz" />
+  <link rel="stylesheet" href="./style.css?v=mx7wqf2x" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -81,8 +81,18 @@
       </div>
 
       <div id="lobby-host-controls" class="lobby-controls hidden">
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button id="btn-toggle-game-mode" class="btn btn-amber" style="width:100%">🏝️ モード：通常カタン（10点先取）</button>
+        <div class="mode-selector-box">
+          <div class="mode-selector-title">🎮 ゲームモードを選択</div>
+          <div class="mode-selector-grid">
+            <button id="btn-mode-standard" type="button" class="mode-card active">
+              <div class="mode-card-title">🏝️ 通常カタン</div>
+              <div class="mode-card-sub">10点先取・基本ルール</div>
+            </button>
+            <button id="btn-mode-ck" type="button" class="mode-card">
+              <div class="mode-card-title">⚔️ 騎士カタン</div>
+              <div class="mode-card-sub">13点先取・都市と騎士</div>
+            </button>
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="btn-add-bot" class="btn btn-outline" style="flex:1">🤖 CPUを追加</button>
@@ -127,17 +137,18 @@
         <!-- 盤面SVG -->
         <div class="board-wrap">
           <svg id="catan-svg" viewBox="-306 -296 612 592" xmlns="http://www.w3.org/2000/svg"></svg>
-          <!-- マップ内 サイコロ出目表示（振られた後のみ表示） -->
-          <div id="dice-display" class="dice-display hidden" title="直前のサイコロ出目（赤・黄・イベント）">
-            <div class="dice-pair-mini">
-              <span class="die die-red" id="die-1">-</span>
-              <span class="die die-yellow" id="die-2">-</span>
-              <span class="die die-event hidden" id="die-event"></span>
+          <!-- マップ左上：サイコロ出目 ＆ 騎士カタン蛮族カウンター -->
+          <div class="board-tl-hud">
+            <div id="dice-display" class="dice-display hidden" title="直前のサイコロ出目（赤・黄・イベント）">
+              <div class="dice-pair-mini">
+                <span class="die die-red" id="die-1">-</span>
+                <span class="die die-yellow" id="die-2">-</span>
+                <span class="die die-event hidden" id="die-event"></span>
+              </div>
+              <span class="die-sum" id="die-sum"></span>
             </div>
-            <span class="die-sum" id="die-sum"></span>
+            <div id="ck-barbarian-pill" class="ck-barbarian-pill hidden"></div>
           </div>
-          <!-- 騎士カタン：蛮族トラック＆防衛力表示（マップ右上） -->
-          <div id="ck-barbarian-pill" class="ck-barbarian-pill hidden"></div>
           <!-- 赤＆黄色サイコロ転がりエフェクト -->
           <div id="dice-overlay" class="dice-overlay hidden"></div>
           <!-- 発展カード・特別ボーナス発動カットインエフェクト -->
@@ -178,9 +189,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx7v8xaz"></script>
-  <script src="./realtime-transport.js?v=mx7v8xaz"></script>
-  <script src="./i18n.js?v=mx7v8xaz"></script>
-  <script src="./app.js?v=mx7v8xaz"></script>
+  <script src="./catan-engine.js?v=mx7wqf2x"></script>
+  <script src="./realtime-transport.js?v=mx7wqf2x"></script>
+  <script src="./i18n.js?v=mx7wqf2x"></script>
+  <script src="./app.js?v=mx7wqf2x"></script>
 </body>
 </html>

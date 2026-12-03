@@ -126,7 +126,7 @@
         case 'knight_chase_robber': g.knightChaseRobber(pid, payload.vertexId); break;
         case 'upgrade_city_track': g.upgradeCityTrack(pid, payload.track); break;
         case 'build_city_wall': g.buildCityWall(pid, payload.vertexId); break;
-        case 'play_progress_card': g.playProgressCard(pid, payload.cardId, payload.options || {}); break;
+        case 'play_progress_card': g.playProgressCard(pid, payload.cardId, payload.options || payload.payload || {}); break;
         default: throw new Error('不明なアクションです');
       }
       hostBroadcastState();
@@ -324,7 +324,11 @@
 
         if (ev === 'toggle_game_mode') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
-          room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+          if (data?.mode === 'standard' || data?.mode === 'ck') {
+            room.gameMode = data.mode;
+          } else {
+            room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+          }
           cb?.({ ok: true, gameMode: room.gameMode });
           hostBroadcastState();
           return;

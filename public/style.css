@@ -423,12 +423,19 @@ body {
   color: #d1fae5;
 }
 
-.dice-display {
+.board-tl-hud {
   position: absolute;
   left: 10px;
   top: 10px;
   z-index: 15;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.dice-display {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1834,27 +1841,32 @@ body {
   padding: 5px 8px;
   margin-bottom: 4px;
 }
+
 .assist-head {
   font-size: 0.7rem;
   font-weight: 800;
   color: #6ee7b7;
   margin-bottom: 4px;
 }
+
 .assist-list {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
 }
+
 .assist-item {
   background: rgba(30, 41, 59, 0.75);
   border-radius: 7px;
   padding: 3px 6px;
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
+
 .assist-item.top1 {
   border-color: rgba(52, 211, 153, 0.65);
   background: rgba(6, 78, 59, 0.35);
 }
+
 .assist-row {
   display: flex;
   justify-content: space-between;
@@ -1862,18 +1874,24 @@ body {
   gap: 4px;
   font-size: 0.7rem;
 }
+
 .assist-lbl {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #e2e8f0;
 }
+
 .assist-pct {
   color: #fde68a;
   font-size: 0.76rem;
   flex-shrink: 0;
 }
-.assist-item.top1 .assist-pct { color: #6ee7b7; }
+
+.assist-item.top1 .assist-pct {
+  color: #6ee7b7;
+}
+
 .assist-gauge {
   height: 4px;
   background: rgba(15, 23, 42, 0.8);
@@ -1881,15 +1899,22 @@ body {
   margin-top: 3px;
   overflow: hidden;
 }
+
 .assist-fill {
   height: 100%;
   background: #38bdf8;
   border-radius: 999px;
 }
-.assist-fill.top1 { background: #34d399; }
+
+.assist-fill.top1 {
+  background: #34d399;
+}
 
 @media (max-width: 900px) {
-  .assist-list { grid-template-columns: 1fr; gap: 3px; }
+  .assist-list {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
 }
 
 /* 騎士カタン：蛮族トラック＆イベントダイス */
@@ -1900,11 +1925,6 @@ body {
   font-size: 0.78rem;
 }
 .ck-barbarian-pill {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  z-index: 15;
-  pointer-events: none;
   background: rgba(11, 22, 34, 0.86);
   backdrop-filter: blur(4px);
   border: 1px solid rgba(248, 113, 113, 0.55);
@@ -1922,6 +1942,58 @@ body {
   border-color: #ef4444;
   background: rgba(127, 29, 29, 0.9);
   color: #fee2e2;
+}
+
+/* ロビー：ゲームモード選択カード */
+.mode-selector-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+.mode-selector-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 8px;
+  text-align: left;
+}
+.mode-selector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mode-card {
+  background: rgba(30, 41, 59, 0.8);
+  border: 2px solid #334155;
+  border-radius: 10px;
+  padding: 10px 8px;
+  color: #cbd5e1;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+.mode-card:hover {
+  border-color: #94a3b8;
+  color: #fff;
+}
+.mode-card.active {
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.25), rgba(217, 119, 6, 0.18));
+  border-color: #fbbf24;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(245, 158, 11, 0.2);
+}
+.mode-card-title {
+  font-weight: 900;
+  font-size: 0.92rem;
+}
+.mode-card-sub {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.mode-card.active .mode-card-sub {
+  color: #fde68a;
 }
 
 /* 盗賊強奪・独占被害の衝撃シェイク演出 */

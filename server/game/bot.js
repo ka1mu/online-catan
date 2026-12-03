@@ -217,7 +217,7 @@ function stepBot(game, weightsByPlayerId = null) {
       const p = game.getPlayer(pid);
       if (p && p.isBot) {
         const w = (weightsByPlayerId && weightsByPlayerId[pid]) || LEARNED.weights;
-        const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+        const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0, cloth: 0, paper: 0, coin: 0 };
         let left = need;
         while (left > 0) {
           const sorted = [...RESOURCES]
@@ -229,7 +229,13 @@ function stepBot(game, weightsByPlayerId = null) {
               const valB = (b === 'wheat' || b === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
               return (remB / valB) - (remA / valA);
             });
-          discards[sorted[0]] += 1;
+          if (sorted.length > 0) {
+            discards[sorted[0]] += 1;
+          } else {
+            const commAvail = COMMODITIES.filter((cm) => (p.commodities?.[cm] || 0) - discards[cm] > 0);
+            if (commAvail.length === 0) break;
+            discards[commAvail[0]] += 1;
+          }
           left -= 1;
         }
         game.discardResources(pid, discards);
@@ -245,7 +251,7 @@ function stepBot(game, weightsByPlayerId = null) {
     for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
       const p = game.getPlayer(pid);
       if (p && p.isBot && status === 'pending') {
-        const canAccept = hasResources(p.resources, game.activeTrade.want);
+        const canAccept = game._hasAllCards(p, game.activeTrade.want);
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
         let accept = false;
         if (canAccept && proposer && proposerVP < 9) {
@@ -269,7 +275,7 @@ function stepBot(game, weightsByPlayerId = null) {
         let bestProb = -1;
         for (const aid of acceptedPids) {
           const cand = game.getPlayer(aid);
-          if (!cand || !hasResources(cand.resources, game.activeTrade.want)) continue;
+          if (!cand || !game._hasAllCards(cand, game.activeTrade.want)) continue;
           const ev = evaluateWinWinTrade(game, proposer, cand, game.activeTrade.give, game.activeTrade.want, proposer.id);
           if (ev.proposerAfterProb > bestProb) {
             bestProb = ev.proposerAfterProb;

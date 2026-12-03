@@ -2856,10 +2856,10 @@ class CatanGame {
         pl.luck.luckScore = Math.round((pl.luck.actualGainedByDice - pl.luck.expectedGainedByDice) * 10) / 10;
       }
 
-      // バースト上限（通常7枚、騎士カタンは城壁1個ごとに+2枚）を超えたプレイヤーをバースト対象にする
+      // バースト上限（通常7枚、騎士カタンは城壁1個ごとに+2枚。交易品も手札枚数に含む）
       this.pendingDiscards = {};
       for (const pl of this.players) {
-        const cnt = totalCards(pl.resources);
+        const cnt = this.getPlayerHandCount(pl);
         const limit = this.mode === 'ck' ? 7 + (pl.cityWalls || 0) * 2 : 7;
         if (cnt > limit) {
           this.pendingDiscards[pl.id] = Math.floor(cnt / 2);
@@ -2978,6 +2978,41 @@ class CatanGame {
   }
 
   // ---------------------------------------------------------------------------
+  // 資源＋交易品の共通ヘルパー（騎士カタンでは交易品も手札・交渉・強奪対象）
+  // ---------------------------------------------------------------------------
+  _tradableKeys() {
+    return this.mode === 'ck' ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
+  }
+
+  _cardMeta(key) {
+    return RESOURCE_META[key] || COMMODITY_META[key] || { name: key, icon: '🃏' };
+  }
+
+  _getCardCount(p, key) {
+    if (COMMODITIES.includes(key)) return (p.commodities && p.commodities[key]) || 0;
+    return (p.resources && p.resources[key]) || 0;
+  }
+
+  _addCard(p, key, delta) {
+    if (COMMODITIES.includes(key)) {
+      p.commodities[key] = (p.commodities[key] || 0) + delta;
+    } else {
+      p.resources[key] = (p.resources[key] || 0) + delta;
+    }
+  }
+
+  getPlayerHandCount(p) {
+    return totalCards(p.resources) + (this.mode === 'ck' ? totalCards(p.commodities) : 0);
+  }
+
+  _hasAllCards(p, map) {
+    for (const k of this._tradableKeys()) {
+      if (this._getCardCount(p, k) < (map[k] || 0)) return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
   // 7バースト破棄・盗賊移動・強奪
   // ---------------------------------------------------------------------------
   discardResources(playerId, discards) {
@@ -2986,20 +3021,21 @@ class CatanGame {
     if (!need) throw new Error('あなたは破棄する必要がありません');
 
     const p = this.getPlayer(playerId);
+    const keys = this._tradableKeys();
     let sum = 0;
-    for (const r of RESOURCES) {
-      const c = Math.max(0, Math.floor(discards[r] || 0));
-      if (c > p.resources[r]) throw new Error(`${RESOURCE_META[r].name}の枚数が手札を超えています`);
+    for (const k of keys) {
+      const c = Math.max(0, Math.floor(discards[k] || 0));
+      if (c > this._getCardCount(p, k)) throw new Error(`${this._cardMeta(k).name}の枚数が手札を超えています`);
       sum += c;
     }
     if (sum !== need) throw new Error(`合計 ${need} 枚ちょうど選んで捨ててください（現在 ${sum} 枚）`);
 
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
-    for (const r of RESOURCES) {
-      const c = Math.max(0, Math.floor(discards[r] || 0));
+    for (const k of keys) {
+      const c = Math.max(0, Math.floor(discards[k] || 0));
       if (c > 0) {
-        p.resources[r] -= c;
-        this.bank[r] += c;
+        this._addCard(p, k, -c);
+        this.bank[k] = (this.bank[k] || 0) + c;
       }
     }
     p.luck.burstLostCards += need;
@@ -3040,7 +3076,7 @@ class CatanGame {
       const v = this.board.vertices[vid];
       if (v.owner && v.owner !== p.id) {
         const op = this.getPlayer(v.owner);
-        if (totalCards(op.resources) > 0) {
+        if (this.getPlayerHandCount(op) > 0) {
           adjOwners.add(v.owner);
         }
       }
@@ -3087,31 +3123,33 @@ class CatanGame {
 
   _executeSteal(thief, victim) {
     const pool = [];
-    for (const r of RESOURCES) {
-      for (let i = 0; i < victim.resources[r]; i++) pool.push(r);
+    for (const k of this._tradableKeys()) {
+      const cnt = this._getCardCount(victim, k);
+      for (let i = 0; i < cnt; i++) pool.push(k);
     }
     if (pool.length === 0) return null;
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
     const picked = pool[Math.floor(Math.random() * pool.length)];
-    victim.resources[picked] -= 1;
-    thief.resources[picked] += 1;
+    const meta = this._cardMeta(picked);
+    this._addCard(victim, picked, -1);
+    this._addCard(thief, picked, 1);
 
     victim.luck.stolenFromCount += 1;
     victim.luck.stolenFromCards += 1;
     thief.luck.stoleCards += 1;
     this._recordWpaDelta(beforeProbs, 'steal', (pl, d) =>
-      `第${this.turnNumber}T 盗賊強奪(${thief.name}←${victim.name}・${RESOURCE_META[picked].icon})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
+      `第${this.turnNumber}T 盗賊強奪(${thief.name}←${victim.name}・${meta.icon})：${pl.name} 勝率 ${d > 0 ? '+' : ''}${d}%`
     );
-    this._recordProbHistory(thief.name, `🏴‍☠️ ${victim.name}から${RESOURCE_META[picked].icon}強奪`);
+    this._recordProbHistory(thief.name, `🏴‍☠️ ${victim.name}から${meta.icon}強奪`);
     this._emitEvent(
       'stolen',
       '😱',
       '盗賊に奪われた！',
-      `${thief.name} に ${RESOURCE_META[picked].icon}${RESOURCE_META[picked].name} を1枚奪われました…`,
+      `${thief.name} に ${meta.icon}${meta.name} を1枚奪われました…`,
       'red',
       { victimId: victim.id, onlyVictim: true, shake: true }
     );
-    this.addLog(`💰 ${thief.name} が ${victim.name} から資源を1枚奪いました！`);
+    this.addLog(`💰 ${thief.name} が ${victim.name} からカードを1枚奪いました！`);
     return picked;
   }
 
@@ -3340,15 +3378,23 @@ class CatanGame {
   // ---------------------------------------------------------------------------
   getTradeRatios(playerId) {
     const ratios = {};
-    RESOURCES.forEach((r) => { ratios[r] = 4; });
+    const keys = this._tradableKeys();
+    keys.forEach((k) => { ratios[k] = 4; });
     for (const v of this.board.vertices) {
       if (v.owner !== playerId || !v.harbor) continue;
       if (v.harbor.type === 'any') {
-        for (const r of RESOURCES) {
-          ratios[r] = Math.min(ratios[r], 3);
+        for (const k of keys) {
+          ratios[k] = Math.min(ratios[k], 3);
         }
       } else {
         ratios[v.harbor.type] = Math.min(ratios[v.harbor.type], 2);
+      }
+    }
+    // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1交換可能！
+    if (this.mode === 'ck') {
+      const p = this.getPlayer(playerId);
+      if (p && (p.cityTracks?.trade || 0) >= 3) {
+        for (const cm of COMMODITIES) ratios[cm] = Math.min(ratios[cm], 2);
       }
     }
     return ratios;
@@ -3357,28 +3403,31 @@ class CatanGame {
   bankTrade(playerId, giveResource, wantResource) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('メインフェーズでのみ貿易できます');
-    if (!RESOURCES.includes(giveResource) || !RESOURCES.includes(wantResource)) {
-      throw new Error('資源の指定が無効です');
+    const keys = this._tradableKeys();
+    if (!keys.includes(giveResource) || !keys.includes(wantResource)) {
+      throw new Error('カードの指定が無効です');
     }
-    if (giveResource === wantResource) throw new Error('異なる資源を選んでください');
+    if (giveResource === wantResource) throw new Error('異なるカードを選んでください');
 
     const p = this.currentPlayer();
     const ratio = this.getTradeRatios(p.id)[giveResource];
-    if (p.resources[giveResource] < ratio) {
-      throw new Error(`${RESOURCE_META[giveResource].name}が ${ratio} 枚必要です`);
+    const gMeta = this._cardMeta(giveResource);
+    const wMeta = this._cardMeta(wantResource);
+    if (this._getCardCount(p, giveResource) < ratio) {
+      throw new Error(`${gMeta.name}が ${ratio} 枚必要です`);
     }
-    if (this.bank[wantResource] < 1) {
-      throw new Error(`銀行に${RESOURCE_META[wantResource].name}が残っていません`);
+    if ((this.bank[wantResource] || 0) < 1) {
+      throw new Error(`銀行に${wMeta.name}が残っていません`);
     }
 
-    this._recordReviewMoment(p, 'main', `bank_trade:${giveResource}:${wantResource}`, `⚓ 貿易(${ratio}:1) ${RESOURCE_META[giveResource].icon}→${RESOURCE_META[wantResource].icon}`, null);
+    this._recordReviewMoment(p, 'main', `bank_trade:${giveResource}:${wantResource}`, `⚓ 貿易(${ratio}:1) ${gMeta.icon}→${wMeta.icon}`, null);
     this._pushUndo(p.id, `銀行/港貿易(${ratio}:1)`);
-    p.resources[giveResource] -= ratio;
-    this.bank[giveResource] += ratio;
+    this._addCard(p, giveResource, -ratio);
+    this.bank[giveResource] = (this.bank[giveResource] || 0) + ratio;
     this.bank[wantResource] -= 1;
-    p.resources[wantResource] += 1;
-    this.addLog(`⚓ ${p.name} が銀行/港貿易（${ratio}:1）：${RESOURCE_META[giveResource].icon}×${ratio} ➔ ${RESOURCE_META[wantResource].icon}×1`);
-    this._recordProbHistory(p.name, `⚓ 銀行貿易(${RESOURCE_META[giveResource].icon}→${RESOURCE_META[wantResource].icon})`, p.id);
+    this._addCard(p, wantResource, 1);
+    this.addLog(`⚓ ${p.name} が銀行/港貿易（${ratio}:1）：${gMeta.icon}×${ratio} ➔ ${wMeta.icon}×1`);
+    this._recordProbHistory(p.name, `⚓ 銀行貿易(${gMeta.icon}→${wMeta.icon})`, p.id);
   }
 
   proposeTrade(playerId, give, want, targetId = null) {
@@ -3387,15 +3436,20 @@ class CatanGame {
     this._clearUndo(); // 交渉を始めたら直前までの操作は取り消し不可
     const p = this.currentPlayer();
 
-    const cleanGive = emptyHand();
-    const cleanWant = emptyHand();
-    for (const r of RESOURCES) {
-      cleanGive[r] = Math.max(0, Math.floor(give[r] || 0));
-      cleanWant[r] = Math.max(0, Math.floor(want[r] || 0));
-      if (cleanGive[r] > p.resources[r]) throw new Error('手札にない資源は提示できません');
+    const keys = this._tradableKeys();
+    const cleanGive = {};
+    const cleanWant = {};
+    let sumGive = 0;
+    let sumWant = 0;
+    for (const k of keys) {
+      cleanGive[k] = Math.max(0, Math.floor(give[k] || 0));
+      cleanWant[k] = Math.max(0, Math.floor(want[k] || 0));
+      if (cleanGive[k] > this._getCardCount(p, k)) throw new Error('手札にないカードは提示できません');
+      sumGive += cleanGive[k];
+      sumWant += cleanWant[k];
     }
-    if (totalCards(cleanGive) === 0 || totalCards(cleanWant) === 0) {
-      throw new Error('あげる資源とほしい資源をそれぞれ1枚以上指定してください');
+    if (sumGive === 0 || sumWant === 0) {
+      throw new Error('あげるカードとほしいカードをそれぞれ1枚以上指定してください');
     }
 
     let targetName = null;
@@ -3422,8 +3476,8 @@ class CatanGame {
       responses,
     };
 
-    const gStr = RESOURCES.filter((r) => cleanGive[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanGive[r]}`).join(' ');
-    const wStr = RESOURCES.filter((r) => cleanWant[r] > 0).map((r) => `${RESOURCE_META[r].icon}×${cleanWant[r]}`).join(' ');
+    const gStr = keys.filter((k) => cleanGive[k] > 0).map((k) => `${this._cardMeta(k).icon}×${cleanGive[k]}`).join(' ');
+    const wStr = keys.filter((k) => cleanWant[k] > 0).map((k) => `${this._cardMeta(k).icon}×${cleanWant[k]}`).join(' ');
     const toLabel = targetName ? `（${targetName} 宛）` : '（全員宛）';
     this.addLog(`🤝 ${p.name} が交換を提案${toLabel}：【出す】${gStr} ⇄ 【希望】${wStr}`);
   }
@@ -3438,8 +3492,8 @@ class CatanGame {
     if (!p) throw new Error('プレイヤーが見つかりません');
 
     if (accept) {
-      if (!hasResources(p.resources, this.activeTrade.want)) {
-        throw new Error('相手の希望する資源が足りません');
+      if (!this._hasAllCards(p, this.activeTrade.want)) {
+        throw new Error('相手の希望するカードが足りません');
       }
       this.activeTrade.responses[playerId] = 'accepted';
     } else {
@@ -3457,15 +3511,15 @@ class CatanGame {
     }
     const proposer = this.currentPlayer();
     const partner = this.getPlayer(targetId);
-    if (!hasResources(proposer.resources, this.activeTrade.give) || !hasResources(partner.resources, this.activeTrade.want)) {
-      throw new Error('資源が不足しているため交換できません');
+    if (!this._hasAllCards(proposer, this.activeTrade.give) || !this._hasAllCards(partner, this.activeTrade.want)) {
+      throw new Error('カードが不足しているため交換できません');
     }
 
-    for (const r of RESOURCES) {
-      proposer.resources[r] -= this.activeTrade.give[r];
-      partner.resources[r] += this.activeTrade.give[r];
-      partner.resources[r] -= this.activeTrade.want[r];
-      proposer.resources[r] += this.activeTrade.want[r];
+    for (const k of this._tradableKeys()) {
+      const gAmt = this.activeTrade.give[k] || 0;
+      const wAmt = this.activeTrade.want[k] || 0;
+      if (gAmt > 0) { this._addCard(proposer, k, -gAmt); this._addCard(partner, k, gAmt); }
+      if (wAmt > 0) { this._addCard(partner, k, -wAmt); this._addCard(proposer, k, wAmt); }
     }
     this.addLog(`✅ 交換成立！ ${proposer.name} ⇄ ${partner.name}`);
     this._recordProbHistory(proposer.name, `🤝 ${partner.name}と交換成立`, proposer.id);
@@ -4135,7 +4189,8 @@ class CatanGame {
             isBot: p.isBot,
             seatIndex: p.seatIndex,
             color: p.color,
-            resourceCount: totalCards(p.resources),
+            resourceCount: this.getPlayerHandCount(p),
+            handLimit: this.mode === 'ck' ? 7 + (p.cityWalls || 0) * 2 : 7,
             resources: p.resources, // 全員の所持資源を公開表示
             commodities: this.mode === 'ck' ? p.commodities : null,
             cityTracks: this.mode === 'ck' ? p.cityTracks : null,
@@ -4394,7 +4449,7 @@ function stepBot(game, weightsByPlayerId = null) {
       const p = game.getPlayer(pid);
       if (p && p.isBot) {
         const w = (weightsByPlayerId && weightsByPlayerId[pid]) || LEARNED.weights;
-        const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+        const discards = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0, cloth: 0, paper: 0, coin: 0 };
         let left = need;
         while (left > 0) {
           const sorted = [...RESOURCES]
@@ -4406,7 +4461,13 @@ function stepBot(game, weightsByPlayerId = null) {
               const valB = (b === 'wheat' || b === 'ore') ? w.keepWheatOreOnDiscard : 1.0;
               return (remB / valB) - (remA / valA);
             });
-          discards[sorted[0]] += 1;
+          if (sorted.length > 0) {
+            discards[sorted[0]] += 1;
+          } else {
+            const commAvail = COMMODITIES.filter((cm) => (p.commodities?.[cm] || 0) - discards[cm] > 0);
+            if (commAvail.length === 0) break;
+            discards[commAvail[0]] += 1;
+          }
           left -= 1;
         }
         game.discardResources(pid, discards);
@@ -4422,7 +4483,7 @@ function stepBot(game, weightsByPlayerId = null) {
     for (const [pid, status] of Object.entries(game.activeTrade.responses)) {
       const p = game.getPlayer(pid);
       if (p && p.isBot && status === 'pending') {
-        const canAccept = hasResources(p.resources, game.activeTrade.want);
+        const canAccept = game._hasAllCards(p, game.activeTrade.want);
         const proposerVP = game.calcVP(game.activeTrade.fromId, false);
         let accept = false;
         if (canAccept && proposer && proposerVP < 9) {
@@ -4446,7 +4507,7 @@ function stepBot(game, weightsByPlayerId = null) {
         let bestProb = -1;
         for (const aid of acceptedPids) {
           const cand = game.getPlayer(aid);
-          if (!cand || !hasResources(cand.resources, game.activeTrade.want)) continue;
+          if (!cand || !game._hasAllCards(cand, game.activeTrade.want)) continue;
           const ev = evaluateWinWinTrade(game, proposer, cand, game.activeTrade.give, game.activeTrade.want, proposer.id);
           if (ev.proposerAfterProb > bestProb) {
             bestProb = ev.proposerAfterProb;
