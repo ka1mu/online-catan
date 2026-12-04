@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx94x75h" />
+  <link rel="stylesheet" href="./style.css?v=mx94zkjx" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -160,6 +160,8 @@
 
         <!-- アクションバー（スマホ版はプレイヤー欄の下に配置） -->
         <div class="hud-panel">
+          <!-- 初期配置・ターン終了の確定バー -->
+          <div id="confirm-action-bar" class="confirm-action-bar hidden"></div>
           <!-- 麻雀AI風リアルタイム推奨行動アシストバー -->
           <div id="ai-assist-bar" class="ai-assist-bar hidden"></div>
           <div class="action-bar" id="action-bar">
@@ -192,9 +194,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx94x75h"></script>
-  <script src="./realtime-transport.js?v=mx94x75h"></script>
-  <script src="./i18n.js?v=mx94x75h"></script>
-  <script src="./app.js?v=mx94x75h"></script>
+  <script src="./catan-engine.js?v=mx94zkjx"></script>
+  <script src="./realtime-transport.js?v=mx94zkjx"></script>
+  <script src="./i18n.js?v=mx94zkjx"></script>
+  <script src="./app.js?v=mx94zkjx"></script>
 </body>
 </html>

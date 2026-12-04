@@ -45,6 +45,7 @@
     pendingProgressCardId: null,
     moveKnightFromId: null,
     inventorHex1: null,
+    pendingConfirm: null, // { type: 'setup_settlement'|'setup_road'|'end_turn', vertexId?, edgeId? }
     modalType: null,
     finishedShown: false,
     lastAnimatedRollSeq: 0,
@@ -464,12 +465,33 @@
   if ($('act-ck-dev')) $('act-ck-dev').addEventListener('click', openCkDevelopModal);
   $('act-undo').addEventListener('click', () => {
     state.buildMode = null;
+    state.pendingConfirm = null;
     sendAction({ type: 'undo' });
   });
   $('act-end-turn').addEventListener('click', () => {
     state.buildMode = null;
-    sendAction({ type: 'end_turn' });
+    state.pendingConfirm = { type: 'end_turn' };
+    renderAll();
   });
+
+  window._confirmPendingAction = () => {
+    const pc = state.pendingConfirm;
+    if (!pc) return;
+    state.pendingConfirm = null;
+    if (pc.type === 'setup_settlement') {
+      sendAction({ type: 'place_setup_settlement', vertexId: pc.vertexId });
+    } else if (pc.type === 'setup_road') {
+      sendAction({ type: 'place_setup_road', edgeId: pc.edgeId });
+    } else if (pc.type === 'end_turn') {
+      sendAction({ type: 'end_turn' });
+    }
+    renderAll();
+  };
+
+  window._cancelPendingAction = () => {
+    state.pendingConfirm = null;
+    renderAll();
+  };
 
   document.querySelectorAll('.btn-build').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -547,6 +569,9 @@
     } else {
       showScreen('game');
       if (state.game.phase !== 'main') state.buildMode = null;
+      if (prevPhase !== state.game.phase || prevGame?.currentPlayerId !== state.game.currentPlayerId) {
+        state.pendingConfirm = null;
+      }
       if (prevPhase !== 'finished' && state.game.phase === 'finished') {
         state.finishedShown = false;
         reviewState.matchSummary = '';
@@ -988,6 +1013,34 @@
       html += `<circle cx="${v.x}" cy="${v.y}" r="11.5" class="vertex-target" onclick="window._onVertexClick(${vid})" />`;
     }
 
+    // 6.2. 初期配置の仮置きプレビュー描画（「これで確定」押下前）
+    if (isMyTurn && state.pendingConfirm) {
+      const myPl = playerById.get(state.me.id);
+      if (myPl) {
+        if (state.pendingConfirm.type === 'setup_settlement' && g.phase === 'setup_settlement') {
+          const v = b.vertices[state.pendingConfirm.vertexId];
+          if (v) {
+            const myOwnedCount = b.vertices.filter((vv) => vv.owner === state.me.id).length;
+            const isInitialCity = g.mode === 'ck' && myOwnedCount >= 1;
+            const strokeCol = myPl.color.stroke || '#fff';
+            html += `
+              <g transform="translate(${v.x},${v.y})" pointer-events="none">
+                <circle r="19" fill="rgba(52,211,153,0.32)" stroke="#34d399" stroke-width="3" stroke-dasharray="4 3" />
+                ${isInitialCity
+                  ? `<polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" opacity="0.88" />`
+                  : `<polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" opacity="0.88" />`}
+              </g>`;
+          }
+        } else if (state.pendingConfirm.type === 'setup_road' && g.phase === 'setup_road') {
+          const e = b.edges[state.pendingConfirm.edgeId];
+          if (e) {
+            html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#34d399" stroke-width="13" stroke-linecap="round" opacity="0.7" pointer-events="none" />`;
+            html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${myPl.color.hex}" stroke-width="7" stroke-linecap="round" pointer-events="none" />`;
+          }
+        }
+      }
+    }
+
     // 6.5. AIアシストON時：推奨1位の頂点/辺/マスを盤面に緑でリアルタイムガイド
     if (state.showAiAssist && isMyTurn && g.liveAssist && g.liveAssist.items?.length > 0) {
       const topItem = g.liveAssist.items[0];
@@ -1033,8 +1086,10 @@
 
   window._onVertexClick = (vid) => {
     const g = state.game;
-    if (g.phase === 'setup_settlement') sendAction({ type: 'place_setup_settlement', vertexId: vid });
-    else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
+    if (g.phase === 'setup_settlement') {
+      state.pendingConfirm = { type: 'setup_settlement', vertexId: vid };
+      renderAll();
+    } else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
     else if (g.phase === 'main' && state.buildMode === 'settlement') {
       sendAction({ type: 'build_settlement', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'city') {
@@ -1065,8 +1120,10 @@
 
   window._onEdgeClick = (eid) => {
     const g = state.game;
-    if (g.phase === 'setup_road') sendAction({ type: 'place_setup_road', edgeId: eid });
-    else if (g.phase === 'road_building') sendAction({ type: 'build_road', edgeId: eid });
+    if (g.phase === 'setup_road') {
+      state.pendingConfirm = { type: 'setup_road', edgeId: eid };
+      renderAll();
+    } else if (g.phase === 'road_building') sendAction({ type: 'build_road', edgeId: eid });
     else if (g.phase === 'main' && state.buildMode === 'road') {
       // 連続タップでポンポン街道を置けるように buildMode は維持（資源切れ時に自動解除）
       sendAction({ type: 'build_road', edgeId: eid });
@@ -1112,6 +1169,35 @@
 
     const isFinished = g.phase === 'finished';
     $('action-bar').classList.toggle('hidden', isFinished);
+
+    // 初期配置・ターン終了の「これで確定」確認バー
+    const confirmBar = $('confirm-action-bar');
+    if (confirmBar) {
+      const pc = isMyTurn && !isFinished ? state.pendingConfirm : null;
+      const validPc = pc && (
+        (pc.type === 'setup_settlement' && g.phase === 'setup_settlement') ||
+        (pc.type === 'setup_road' && g.phase === 'setup_road') ||
+        (pc.type === 'end_turn' && g.phase === 'main')
+      );
+      if (!validPc) {
+        confirmBar.classList.add('hidden');
+      } else {
+        const myOwnedCount = g.board.vertices.filter((vv) => vv.owner === state.me.id).length;
+        const pieceLabel = (g.mode === 'ck' && myOwnedCount >= 1) ? '初期都市' : '初期開拓地';
+        const msg = pc.type === 'setup_settlement'
+          ? `📍 ${pieceLabel}を仮置き中（別の場所をタップで変更可）`
+          : pc.type === 'setup_road'
+            ? '🛤️ 初期街道を仮置き中（別の辺をタップで変更可）'
+            : '⏭️ このターンを終了しますか？';
+        confirmBar.classList.remove('hidden');
+        confirmBar.innerHTML = `
+          <span>${msg}</span>
+          <div class="confirm-action-btns">
+            <button type="button" class="btn btn-sm btn-emerald" onclick="window._confirmPendingAction()">✅ これで確定</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="window._cancelPendingAction()">キャンセル</button>
+          </div>`;
+      }
+    }
 
     // 麻雀AI（Mortal / NAGA）風 リアルタイム推奨行動バー
     const assistEl = $('ai-assist-bar');
