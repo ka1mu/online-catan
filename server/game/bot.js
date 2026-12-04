@@ -251,6 +251,42 @@ function buildSmartProgressOptions(game, cur, pc) {
       })
       .sort(([tkA], [tkB]) => (cur.cityTracks[tkB] || 0) - (cur.cityTracks[tkA] || 0));
     if (cand.length > 0) opts.track = cand[0][0];
+  } else if (pc.type === 'commercial_harbor') {
+    const myRes = [...RESOURCES].filter((r) => (cur.resources[r] || 0) > 0).sort((a, b) => cur.resources[b] - cur.resources[a]);
+    const ops = game.players
+      .filter((op) => op.id !== cur.id && COMMODITIES.some((cm) => (op.commodities?.[cm] || 0) > 0))
+      .sort((a, b) => game.calcVP(b.id, false) - game.calcVP(a.id, false));
+    if (myRes.length === 0 || ops.length === 0) return null;
+    const t = ops[0];
+    const wantCm = ['paper', 'cloth', 'coin'].find((cm) => (t.commodities?.[cm] || 0) > 0);
+    opts.targetId = t.id;
+    opts.giveResource = myRes[0];
+    opts.wantCommodity = wantCm;
+  } else if (pc.type === 'engineer') {
+    const walls = game.getValidCityWalls(cur.id, true);
+    if (walls.length === 0) return null;
+    opts.vertexId = walls[0];
+  } else if (pc.type === 'medicine') {
+    const cities = game.getValidCities(cur.id);
+    if (cities.length === 0 || (cur.resources.ore || 0) < 2 || (cur.resources.wheat || 0) < 1) return null;
+    cities.sort((a, b) => vertexScore(game, b, LEARNED.ckWeights, cur.id) - vertexScore(game, a, LEARNED.ckWeights, cur.id));
+    opts.vertexId = cities[0];
+  } else if (pc.type === 'smith') {
+    const valid = game.getValidSmithKnights(cur.id);
+    if (valid.length === 0) return null;
+    opts.vertexIds = valid.slice(0, 2);
+  } else if (pc.type === 'intrigue') {
+    const targets = game.getValidIntrigueTargets(cur.id);
+    if (targets.length === 0) return null;
+    opts.vertexId = targets[0];
+  } else if (pc.type === 'saboteur') {
+    const myVP = game.calcVP(cur.id, false);
+    const targets = game.players.filter((op) => op.id !== cur.id && game.calcVP(op.id, false) >= myVP && game.getPlayerHandCount(op) >= 4);
+    if (targets.length === 0) return null;
+  } else if (pc.type === 'wedding') {
+    const myVP = game.calcVP(cur.id, false);
+    const targets = game.players.filter((op) => op.id !== cur.id && game.calcVP(op.id, false) > myVP && game.getPlayerHandCount(op) >= 2);
+    if (targets.length === 0) return null;
   }
   return opts;
 }
@@ -610,6 +646,13 @@ function stepBot(game, weightsByPlayerId = null) {
       if (needVP <= 1 && lethalSettles.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
         game.buildSettlement(cur.id, lethalSettles[0]);
         return true;
+      }
+      if (game.mode === 'ck' && needVP <= 1 && (cur.resources.ore || 0) >= 2 && (cur.resources.wheat || 0) >= 1 && lethalCities.length > 0) {
+        const medCard = (cur.progressCards || []).find((c) => c.type === 'medicine');
+        if (medCard) {
+          game.playProgressCard(cur.id, medCard.id, { vertexId: lethalCities[0] });
+          return true;
+        }
       }
       if (game.mode === 'ck' && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
         const mCard = (cur.progressCards || []).find((c) => c.type === 'merchant');

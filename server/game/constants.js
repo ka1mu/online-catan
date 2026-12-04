@@ -102,33 +102,69 @@ const CK_EVENT_DIE_FACES = ['barbarian', 'barbarian', 'barbarian', 'trade', 'sci
 const CK_BARBARIAN_MAX = 7; // 7歩目でカタン島に襲来
 
 const CK_PROGRESS_META = {
-  // 商業（黄）
-  merchant:          { track: 'trade',    name: '商人',     icon: '🧳', desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
-  merchant_fleet:    { track: 'trade',    name: '商船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
-  resource_monopoly: { track: 'trade',    name: '資源独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
-  trade_monopoly:    { track: 'trade',    name: '交易独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
-  master_merchant:   { track: 'trade',    name: '豪商',     icon: '⚖️', desc: '自分よりVPが高い相手1人の手札を見て、好きなカードを2枚奪う' },
-  // 科学（緑）
-  alchemist:         { track: 'science',  name: '錬金術',   icon: '⚗️', desc: 'サイコロを振る前に使用。赤・黄ダイスの出目を自由に決める' },
-  crane:             { track: 'science',  name: 'クレーン', icon: '🏗️', desc: '都市開発1回の交易品コストを1枚軽減して開発する（Lv1は無料）' },
-  road_network:      { track: 'science',  name: '道路網',   icon: '🛤️', desc: '無料で街道を2本建設する' },
-  printer:           { track: 'science',  name: '印刷機',   icon: '🖨️', desc: '即時＋1勝利点（自動加算）', isVP: true },
-  inventor:          { track: 'science',  name: '発明家',   icon: '💡', desc: '2・12・6・8以外の数字チップ2つを選んで入れ替える' },
-  irrigation:        { track: 'science',  name: '灌漑',     icon: '🌾', desc: '自分の建物が隣接する小麦ヘクス1つにつき小麦を2枚獲得' },
-  mining:            { track: 'science',  name: '鉱山',     icon: '⛏️', desc: '自分の建物が隣接する鉄鉱石ヘクス1つにつき鉄鉱石を2枚獲得' },
-  // 政治（青）
-  bishop:            { track: 'politics', name: '司教',     icon: '⛪', desc: '盗賊を移動し、隣接する他プレイヤー全員から1枚ずつ奪う' },
-  constitution:      { track: 'politics', name: '憲法',     icon: '🏛️', desc: '即時＋1勝利点（自動加算）', isVP: true },
-  diplomat:          { track: 'politics', name: '外交官',   icon: '🤝', desc: '端の街道を1本除去（自分の街道なら無料で別の場所に置き直し可能）' },
-  spy:               { track: 'politics', name: 'スパイ',   icon: '🕵️', desc: '他プレイヤー1人の進歩カードを見て、1枚選んで奪う' },
-  deserter:          { track: 'politics', name: '投降兵',   icon: '🏳️', desc: '他プレイヤー1人の騎士1体を除去し、同じ強さの自分の騎士を無料配置' },
-  warlord:           { track: 'politics', name: '軍神',     icon: '⚔️', desc: '盤面上の自分の騎士すべてを無料で活性化する' },
+  // 商業（黄）全6種・18枚
+  merchant:          { track: 'trade',    name: '商人',       icon: '🧳', desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
+  merchant_fleet:    { track: 'trade',    name: '交易船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
+  resource_monopoly: { track: 'trade',    name: '資源の独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
+  trade_monopoly:    { track: 'trade',    name: '交易の独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
+  master_merchant:   { track: 'trade',    name: '大商人',     icon: '⚖️', desc: '自分よりVPが高い相手1人の手札を見て、好きなカードを2枚奪う' },
+  commercial_harbor: { track: 'trade',    name: '商業港',     icon: '⚓', desc: '交易品を持つ相手1人を選び、自分の資源1枚と相手の交易品1枚を強制交換する' },
+  // 科学（緑）全10種・18枚
+  alchemist:         { track: 'science',  name: '錬金術師',   icon: '⚗️', desc: 'サイコロを振る前に使用。赤・黄ダイスの出目を自由に決める' },
+  crane:             { track: 'science',  name: 'クレーン',   icon: '🏗️', desc: '都市開発1回の交易品コストを1枚軽減して開発する（Lv1は無料）' },
+  engineer:          { track: 'science',  name: '技術者',     icon: '🧱', desc: '資源を消費せず、自分の都市1つに無料で城壁を建設する' },
+  inventor:          { track: 'science',  name: '発明家',     icon: '💡', desc: '2・12・6・8以外の数字チップ2つを選んで入れ替える' },
+  irrigation:        { track: 'science',  name: '灌漑',       icon: '🌾', desc: '自分の建物が隣接する小麦ヘクス1つにつき小麦を2枚獲得' },
+  medicine:          { track: 'science',  name: '薬学',       icon: '💊', desc: '鉄鉱石2枚＋小麦1枚（通常より各1枚お得）で開拓地1つを都市化する' },
+  mining:            { track: 'science',  name: '鉱業',       icon: '⛏️', desc: '自分の建物が隣接する鉄鉱石ヘクス1つにつき鉄鉱石を2枚獲得' },
+  printer:           { track: 'science',  name: '印刷機',     icon: '🖨️', desc: '即時＋1勝利点（自動加算・手札上限外）', isVP: true },
+  road_network:      { track: 'science',  name: '街道建設',   icon: '🛤️', desc: '無料で街道を2本建設する' },
+  smith:             { track: 'science',  name: '鍛冶屋',     icon: '🔨', desc: '自分の騎士を最大2体まで無料で1段階昇格させる（Lv3は政治Lv3以上が必要）' },
+  // 政治（青）全9種・18枚
+  bishop:            { track: 'politics', name: '司教',       icon: '⛪', desc: '盗賊を移動し、隣接する他プレイヤー全員からランダムに1枚ずつ奪う' },
+  constitution:      { track: 'politics', name: '憲法',       icon: '🏛️', desc: '即時＋1勝利点（自動加算・手札上限外）', isVP: true },
+  deserter:          { track: 'politics', name: '投降兵',     icon: '🏳️', desc: '他プレイヤー1人の騎士1体を除去し、同じ強さ・活性状態の自分の騎士を無料配置' },
+  diplomat:          { track: 'politics', name: '外交官',     icon: '🤝', desc: '端の街道を1本除去（自分の街道なら無料で別の場所に置き直し可能）' },
+  intrigue:          { track: 'politics', name: '陰謀',       icon: '🗡️', desc: '自分の街道に接する相手の騎士1体を強制移動させる（移動先がなければ除去）' },
+  saboteur:          { track: 'politics', name: '妨害',       icon: '💣', desc: '自分よりVPが同点以上の他プレイヤー全員の手札を半分（切り捨て）捨てさせる' },
+  spy:               { track: 'politics', name: 'スパイ',     icon: '🕵️', desc: '他プレイヤー1人の進歩カードを見て、1枚選んで奪う' },
+  warlord:           { track: 'politics', name: '将軍',       icon: '⚔️', desc: '盤面上の自分の非活性騎士すべてを無料で活性化する' },
+  wedding:           { track: 'politics', name: '結婚式',     icon: '💍', desc: '自分よりVPが高い他プレイヤー全員から、手札を最大2枚ずつ受け取る' },
 };
 
+// 公式準拠：各分野18枚 × 3分野 ＝ 合計54枚
 const CK_PROGRESS_DECKS = {
-  trade:    ['merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
-  science:  ['alchemist', 'alchemist', 'crane', 'crane', 'road_network', 'road_network', 'printer', 'inventor', 'inventor', 'irrigation', 'irrigation', 'mining', 'mining'],
-  politics: ['bishop', 'bishop', 'constitution', 'diplomat', 'diplomat', 'spy', 'spy', 'deserter', 'deserter', 'warlord', 'warlord'],
+  trade: [
+    'merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant',
+    'merchant_fleet', 'merchant_fleet',
+    'resource_monopoly', 'resource_monopoly', 'resource_monopoly', 'resource_monopoly',
+    'trade_monopoly', 'trade_monopoly',
+    'master_merchant', 'master_merchant',
+    'commercial_harbor', 'commercial_harbor',
+  ],
+  science: [
+    'alchemist', 'alchemist',
+    'crane', 'crane',
+    'engineer',
+    'inventor', 'inventor',
+    'irrigation', 'irrigation',
+    'medicine', 'medicine',
+    'mining', 'mining',
+    'printer',
+    'road_network', 'road_network',
+    'smith', 'smith',
+  ],
+  politics: [
+    'bishop', 'bishop',
+    'constitution',
+    'deserter', 'deserter',
+    'diplomat', 'diplomat',
+    'intrigue', 'intrigue',
+    'saboteur', 'saboteur',
+    'spy', 'spy', 'spy',
+    'warlord', 'warlord',
+    'wedding', 'wedding',
+  ],
 };
 
 module.exports = {

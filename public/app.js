@@ -2117,30 +2117,37 @@
           <div>・<strong>1ターンに何枚でも使用可能</strong>（引いたターンでも使用可）。ただし<strong>⚗️錬金術のみサイコロを振る前専用</strong>です。</div>
         </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🟡 商業（Trade）の進歩カード</h4>
+          <h4 style="margin-bottom:4px">🟡 商業（Trade）の進歩カード（全18枚）</h4>
           <div>🧳 <strong>商人（6枚）</strong>：自分の建物に隣接する資源タイルに商人駒を置く。所有中は<strong>＋1VP＆その資源を2:1で銀行交換</strong>（他人が使うと移動）。</div>
-          <div>⛵ <strong>商船団（2枚）</strong>：選んだ資源または交易品1種を、このターン中ずっと銀行と2:1交換。</div>
-          <div>👑 <strong>資源独占</strong>：選んだ資源1種を、他全員から最大2枚ずつ奪う。</div>
-          <div>💰 <strong>交易独占</strong>：選んだ交易品1種を、他全員から最大1枚ずつ奪う。</div>
-          <div>⚖️ <strong>豪商</strong>：自分よりVPが高い相手1人の手札を見て、好きな2枚を選んで奪う。</div>
+          <div>⛵ <strong>交易船団（2枚）</strong>：選んだ資源または交易品1種を、このターン中ずっと銀行と2:1交換。</div>
+          <div>👑 <strong>資源の独占（4枚）</strong>：選んだ資源1種を、他全員から最大2枚ずつ奪う。</div>
+          <div>💰 <strong>交易の独占（2枚）</strong>：選んだ交易品1種を、他全員から最大1枚ずつ奪う。</div>
+          <div>⚖️ <strong>大商人（2枚）</strong>：自分よりVPが高い相手1人の手札を見て、好きな2枚を選んで奪う。</div>
+          <div>⚓ <strong>商業港（2枚）</strong>：交易品を持つ相手1人を選び、自分の資源1枚と相手の交易品1枚を強制交換。</div>
         </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🟢 科学（Science）の進歩カード</h4>
-          <div>⚗️ <strong>錬金術</strong>：<strong>サイコロを振る前専用</strong>。赤・黄ダイスの出目をそれぞれ1〜6で自由指定！</div>
-          <div>🏗️ <strong>クレーン</strong>：都市開発1回の交易品コストを1枚軽減して即開発（Lv1は無料）。</div>
-          <div>🛤️ <strong>道路網</strong>：無料で街道を2本建設。</div>
-          <div>💡 <strong>発明家</strong>：地図上の2・6・8・12以外の数字チップ2つを選んで入れ替え。</div>
-          <div>🌾 <strong>灌漑</strong> / ⛏️ <strong>鉱山</strong>：自分の建物が隣接する小麦/鉄ヘクス1枚につき各2枚獲得。</div>
-          <div>🖨️ <strong>印刷機</strong>：引いた瞬間に即時 +1VP。</div>
+          <h4 style="margin-bottom:4px">🟢 科学（Science）の進歩カード（全18枚）</h4>
+          <div>⚗️ <strong>錬金術師（2枚）</strong>：<strong>サイコロを振る前専用</strong>。赤・黄ダイスの出目をそれぞれ1〜6で自由指定！</div>
+          <div>🏗️ <strong>クレーン（2枚）</strong>：都市開発1回の交易品コストを1枚軽減して即開発（Lv1は無料）。</div>
+          <div>🧱 <strong>技術者（1枚）</strong>：自分の都市1つに無料で城壁を建設。</div>
+          <div>💡 <strong>発明家（2枚）</strong>：地図上の2・6・8・12以外の数字チップ2つを選んで入れ替え。</div>
+          <div>🌾 <strong>灌漑（2枚）</strong> / ⛏️ <strong>鉱業（2枚）</strong>：自分の建物が隣接する小麦/鉄ヘクス1枚につき各2枚獲得。</div>
+          <div>💊 <strong>薬学（2枚）</strong>：鉄2＋麦1の割引コストで開拓地1つを都市化。</div>
+          <div>🛤️ <strong>街道建設（2枚）</strong>：無料で街道を2本建設。</div>
+          <div>🔨 <strong>鍛冶屋（2枚）</strong>：自分の騎士を最大2体まで無料で1段階昇格。</div>
+          <div>🖨️ <strong>印刷機（1枚）</strong>：引いた瞬間に即時 +1VP（手札上限外）。</div>
         </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
-          <h4 style="margin-bottom:4px">🔵 政治（Politics）の進歩カード</h4>
-          <div>⛪ <strong>司教</strong>：盗賊を移動し、隣接する<strong>他プレイヤー全員</strong>から1枚ずつカードを引いて奪う。</div>
-          <div>🤝 <strong>外交官</strong>：端の街道を1本選んで除去（自分の街道なら無料で別の場所に置き直し可能！）。</div>
-          <div>🕵️ <strong>スパイ</strong>：他プレイヤーの進歩カードを見て1枚選んで奪う。</div>
-          <div>🏳️ <strong>投降兵</strong>：他プレイヤーの騎士1体を除去し、同じ強さの自分の騎士を無料配置。</div>
-          <div>⚔️ <strong>軍神</strong>：盤面上の自分の騎士すべてを無料で活性化。</div>
-          <div>🏛️ <strong>憲法</strong>：引いた瞬間に即時 +1VP。</div>
+          <h4 style="margin-bottom:4px">🔵 政治（Politics）の進歩カード（全18枚）</h4>
+          <div>⛪ <strong>司教（2枚）</strong>：盗賊を移動し、隣接する<strong>他プレイヤー全員</strong>からランダムに1枚ずつ奪う。</div>
+          <div>🏳️ <strong>投降兵（2枚）</strong>：他プレイヤーの騎士1体を除去し、同じ強さ・活性状態の自分の騎士を無料配置。</div>
+          <div>🤝 <strong>外交官（2枚）</strong>：端の街道を1本選んで除去（自分の街道なら無料で別の場所に置き直し可能！）。</div>
+          <div>🗡️ <strong>陰謀（2枚）</strong>：自分の街道に接する相手の騎士1体を強制移動（移動先がなければ除去）。</div>
+          <div>💣 <strong>妨害（2枚）</strong>：自分よりVPが同点以上の他プレイヤー全員の手札を半分捨てさせる。</div>
+          <div>🕵️ <strong>スパイ（3枚）</strong>：他プレイヤーの進歩カードを見て1枚選んで奪う。</div>
+          <div>⚔️ <strong>将軍（2枚）</strong>：盤面上の自分の非活性騎士すべてを無料で活性化。</div>
+          <div>💍 <strong>結婚式（2枚）</strong>：自分よりVPが高い他プレイヤー全員から手札を最大2枚ずつ受け取る。</div>
+          <div>🏛️ <strong>憲法（1枚）</strong>：引いた瞬間に即時 +1VP（手札上限外）。</div>
         </div>`;
     } else {
       bodyHtml = `
@@ -2406,7 +2413,7 @@
         ? ck.merchantFleetCards
         : (ck.merchantFleetCard ? [ck.merchantFleetCard] : []);
       if (state.game.currentPlayerId === state.me.id && fleetCards.length > 0) {
-        bonusTags.push(`⛵ 商船団(2:1): ${fleetCards.map((c) => `${cardMeta(c).icon}${cardMeta(c).name}`).join('・')}`);
+        bonusTags.push(`⛵ 交易船団(2:1): ${fleetCards.map((c) => `${cardMeta(c).icon}${cardMeta(c).name}`).join('・')}`);
       }
       if (ck.merchantOwnerId === state.me.id && ck.merchantHexId !== null && ck.merchantHexId !== undefined) {
         const mh = state.game.board.hexes[ck.merchantHexId];
@@ -2422,7 +2429,7 @@
       const ok = cardCount(meP, give) >= ratio && give !== want && (state.game.bank[want] || 0) > 0;
       openModal('bank_trade', `
         <h3>⚓ 銀行 / 港 貿易</h3>
-        <p class="muted" style="margin-bottom:8px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・商船団/商人/商業Lv3' : ''}）が自動適用されます。</p>
+        <p class="muted" style="margin-bottom:8px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・交易船団/商人/商業Lv3' : ''}）が自動適用されます。</p>
         ${bonusTags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${bonusTags.map((b) => `<span style="background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.5);color:#fde68a;border-radius:6px;padding:3px 8px;font-size:0.78rem;font-weight:800">${b}</span>`).join('')}</div>` : ''}
         <div style="margin-bottom:12px">
           <div style="font-weight:700;margin-bottom:6px">① 渡すカード（現在レート ${ratio}:1）</div>
@@ -3424,6 +3431,133 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         <p class="muted" style="font-size:0.82rem;margin-bottom:8px">奪う相手の進歩カードを選んでください：</p>
         ${listHtml}
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+      `);
+      return;
+    }
+
+    if (card.type === 'commercial_harbor') {
+      const myRes = RESOURCES.filter((r) => (meP.resources?.[r] || 0) > 0);
+      const ops = g.players.filter((op) => op.id !== meP.id && COMMODITIES.some((cm) => (op.commodities?.[cm] || 0) > 0));
+      if (myRes.length === 0) { showToast('相手に渡せる資源カードがありません'); return; }
+      if (ops.length === 0) { showToast('交易品を持つ他プレイヤーがいません'); return; }
+      let targetId = ops[0].id;
+      let giveRes = myRes[0];
+      let wantComm = COMMODITIES.find((cm) => (ops[0].commodities?.[cm] || 0) > 0);
+      const renderCH = () => {
+        const tgt = ops.find((o) => o.id === targetId) || ops[0];
+        const opComms = COMMODITIES.filter((cm) => (tgt.commodities?.[cm] || 0) > 0);
+        if (!opComms.includes(wantComm)) wantComm = opComms[0];
+        openModal('ck_prog', `
+          <h3>⚓ ${escapeHtml(ckCardInfo(card).name)}（資源⇄交易品 強制交換）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(ckCardInfo(card).desc)}</p>
+          <div style="margin-bottom:8px"><strong>① 相手：</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${ops.map((o) => `<button class="btn btn-sm ${o.id === targetId ? 'btn-primary' : 'btn-outline'}" onclick="window._chSetT('${o.id}')">${escapeHtml(o.name)}</button>`).join('')}</div>
+          </div>
+          <div style="margin-bottom:8px"><strong>② 渡す資源（1枚）：</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${myRes.map((r) => `<button class="btn btn-sm ${r === giveRes ? 'btn-primary' : 'btn-outline'}" onclick="window._chSetG('${r}')">${RES_META[r].icon}${rName(r)}(${meP.resources[r]})</button>`).join('')}</div>
+          </div>
+          <div style="margin-bottom:10px"><strong>③ もらう交易品（1枚）：</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${opComms.map((cm) => `<button class="btn btn-sm ${cm === wantComm ? 'btn-emerald' : 'btn-outline'}" onclick="window._chSetW('${cm}')">${COMM_META[cm].icon}${cName(cm)}(${tgt.commodities[cm]})</button>`).join('')}</div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
+            <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {targetId:'${targetId}', giveResource:'${giveRes}', wantCommodity:'${wantComm}'})">⚓ 強制交換する</button>
+          </div>
+        `);
+      };
+      window._chSetT = (id) => { targetId = id; renderCH(); };
+      window._chSetG = (r) => { giveRes = r; renderCH(); };
+      window._chSetW = (cm) => { wantComm = cm; renderCH(); };
+      renderCH();
+      return;
+    }
+
+    if (card.type === 'engineer') {
+      const spots = (meP.cityWalls || 0) >= 3 ? [] : g.board.vertices
+        .filter((v) => v.owner === meP.id && v.building === 'city' && !v.cityWall)
+        .map((v) => v.id);
+      if (spots.length === 0) { showToast('無料で城壁を建てられる都市がありません'); return; }
+      const btns = spots.map((vid, i) => `<button class="btn btn-sm btn-emerald" onclick="window._confirmProgressCard(${cardId}, {vertexId:${vid}})">🧱 都市#${i + 1} (頂点${vid}) に無料建設</button>`).join('');
+      openModal('ck_prog', `
+        <h3>🧱 ${escapeHtml(ckCardInfo(card).name)}（無料城壁建設）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+      `);
+      return;
+    }
+
+    if (card.type === 'medicine') {
+      const spots = (meP.citiesLeft ?? 4) <= 0 ? [] : g.board.vertices
+        .filter((v) => v.owner === meP.id && v.building === 'settlement')
+        .map((v) => v.id);
+      if (spots.length === 0) { showToast('都市化できる開拓地がありません'); return; }
+      if ((meP.resources?.ore || 0) < 2 || (meP.resources?.wheat || 0) < 1) {
+        showToast('薬学での都市化には鉄鉱石2枚＋小麦1枚が必要です');
+        return;
+      }
+      const btns = spots.map((vid, i) => {
+        const v = g.board.vertices[vid];
+        const hexLabel = v.hexIds.map((hid) => { const h = g.board.hexes[hid]; return h.number ? `${RES_META[h.terrain].icon}${h.number}` : ''; }).filter(Boolean).join(' ');
+        return `<button class="btn btn-sm btn-emerald" onclick="window._confirmProgressCard(${cardId}, {vertexId:${vid}})">💊 開拓地#${i + 1} (${hexLabel}) を都市化</button>`;
+      }).join('');
+      openModal('ck_prog', `
+        <h3>💊 ${escapeHtml(ckCardInfo(card).name)}（鉄2＋麦1で都市化）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}</p>
+        <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+      `);
+      return;
+    }
+
+    if (card.type === 'smith') {
+      const validIds = g.ck?.validSmithKnights || [];
+      if (validIds.length === 0) { showToast('昇格できる自分の騎士がいません'); return; }
+      let picked = validIds.slice(0, 2);
+      const renderSm = () => {
+        const btns = validIds.map((vid) => {
+          const kn = g.board.vertices[vid]?.knight;
+          const sel = picked.includes(vid);
+          return `<button class="btn btn-sm ${sel ? 'btn-emerald' : 'btn-outline'}" onclick="window._smToggle(${vid})">
+            ${sel ? '✅ ' : ''}⚔️ Lv${kn.level}→Lv${kn.level + 1} 騎士 (頂点${vid})
+          </button>`;
+        }).join('');
+        openModal('ck_prog', `
+          <h3>🔨 ${escapeHtml(ckCardInfo(card).name)}（騎士を最大2体無料昇格）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}（選択中: ${picked.length}/2体）</p>
+          <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+          <div class="modal-actions">
+            <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
+            <button class="btn btn-primary" ${picked.length === 0 ? 'disabled' : ''} onclick="window._smConfirm()">🔨 昇格する</button>
+          </div>
+        `);
+      };
+      window._smToggle = (vid) => {
+        if (picked.includes(vid)) picked = picked.filter((x) => x !== vid);
+        else if (picked.length < 2) picked.push(vid);
+        renderSm();
+      };
+      window._smConfirm = () => window._confirmProgressCard(cardId, { vertexIds: picked });
+      renderSm();
+      return;
+    }
+
+    if (card.type === 'intrigue') {
+      const targets = g.ck?.validIntrigueTargets || [];
+      if (targets.length === 0) { showToast('自分の街道に接している相手の騎士がいません'); return; }
+      const playerMap = new Map(g.players.map((pl) => [pl.id, pl]));
+      const btns = targets.map((vid) => {
+        const kn = g.board.vertices[vid]?.knight;
+        const owner = playerMap.get(kn?.owner);
+        return `<button class="btn btn-sm btn-danger" onclick="window._confirmProgressCard(${cardId}, {vertexId:${vid}})">
+          🗡️ ${escapeHtml(owner?.name || '')} の Lv${kn?.level}騎士 (頂点${vid}) を追放
+        </button>`;
+      }).join('');
+      openModal('ck_prog', `
+        <h3>🗡️ ${escapeHtml(ckCardInfo(card).name)}（相手の騎士を強制移動）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}</p>
+        <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
       return;
     }
