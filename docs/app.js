@@ -52,6 +52,8 @@
     diceLandedSeq: 0,
     activeGainFxSeq: 0,
     lastAnimatedEventSeq: 0,
+    lastSeenChatLogId: 0,
+    lastMyTurnKey: '',
     stealAnimating: false,
     diceRolling: false,
     openVpPlayerId: null,
@@ -583,6 +585,8 @@
       state.lastAnimatedRollSeq = 0;
       state.diceLandedSeq = 0;
       state.lastAnimatedEventSeq = 0;
+      state.lastSeenChatLogId = 0;
+      state.lastMyTurnKey = '';
       showScreen('lobby');
       renderLobby();
     } else {
@@ -604,6 +608,21 @@
       }
       if (!prevGame && state.game.lastEvent) {
         state.lastAnimatedEventSeq = state.game.lastEvent.seq;
+      }
+
+      // チャット発言（💬 ...）が来たら画面上部にポップアップ表示！
+      checkChatPopups(state.game, !prevGame);
+
+      // 自分のターンになった瞬間に「あなたのターン！」カットインエフェクトを表示！
+      const turnKey = `${state.game.turnNumber}:${state.game.phase}:${state.game.currentPlayerId}`;
+      const becameMyTurn = state.game.currentPlayerId === state.me.id &&
+        state.game.phase !== 'finished' &&
+        (prevGame?.currentPlayerId !== state.me.id || !prevGame) &&
+        state.lastMyTurnKey !== turnKey &&
+        ['order_roll', 'setup_settlement', 'pre_roll'].includes(state.game.phase);
+      if (becameMyTurn) {
+        state.lastMyTurnKey = turnKey;
+        triggerMyTurnFx(state.game);
       }
 
       // 新しいサイコロロール発生時：転がり終わるまで手札・資源・盤面の更新を保留（ネタバレ完全防止）
@@ -3028,6 +3047,58 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         }, 1550);
       }
     }
+  }
+
+  let myTurnFxTimer = null;
+  function triggerMyTurnFx(g) {
+    const overlay = $('event-fx-overlay');
+    if (!overlay || !overlay.classList.contains('hidden')) return;
+    clearTimeout(eventFxTimer);
+    clearTimeout(myTurnFxTimer);
+    const ico = g.phase === 'setup_settlement' ? '🏠' : '🎲';
+    const sub = g.phase === 'order_roll'
+      ? '先手決めサイコロを振ってください'
+      : g.phase === 'setup_settlement'
+        ? '初期配置の場所を選んでください'
+        : 'サイコロを振ってください';
+    overlay.innerHTML = `
+      <div class="event-fx-card theme-blue">
+        <div class="event-fx-icon">${ico}</div>
+        <div class="event-fx-title">あなたのターン！</div>
+        <div class="event-fx-sub">${escapeHtml(sub)}</div>
+      </div>`;
+    overlay.classList.remove('hidden');
+    myTurnFxTimer = setTimeout(() => {
+      overlay.classList.add('hidden');
+    }, 1350);
+  }
+
+  let chatPopupTimer = null;
+  function checkChatPopups(g, isInitial) {
+    const logs = g.logs || [];
+    if (logs.length === 0) return;
+    const latestId = logs[logs.length - 1].id || 0;
+    if (isInitial) {
+      state.lastSeenChatLogId = latestId;
+      return;
+    }
+    const newChats = logs.filter((l) => l.id > state.lastSeenChatLogId && String(l.text || '').startsWith('💬 '));
+    state.lastSeenChatLogId = Math.max(state.lastSeenChatLogId, latestId);
+    if (newChats.length === 0) return;
+
+    const latest = newChats[newChats.length - 1];
+    const old = document.getElementById('chat-popup-fx');
+    if (old) old.remove();
+    clearTimeout(chatPopupTimer);
+
+    const div = document.createElement('div');
+    div.id = 'chat-popup-fx';
+    div.className = 'chat-popup-toast';
+    div.textContent = latest.text;
+    div.title = 'タップしてログ・チャットを開く';
+    div.onclick = () => { div.remove(); openLogModal(); };
+    document.body.appendChild(div);
+    chatPopupTimer = setTimeout(() => div.remove(), 4000);
   }
 
   window._closeModal = closeModal;

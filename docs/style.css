@@ -2012,6 +2012,30 @@ body {
   align-items: center;
 }
 
+/* チャット発言ポップアップ（ログを開いていなくても見える） */
+.chat-popup-toast {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 98;
+  max-width: min(92vw, 420px);
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.96), rgba(15, 23, 42, 0.96));
+  border: 2px solid #60a5fa;
+  color: #f8fafc;
+  padding: 9px 15px;
+  border-radius: 14px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  animation: chatPopIn 0.25s ease-out;
+}
+@keyframes chatPopIn {
+  0%   { opacity: 0; transform: translate(-50%, -10px) scale(0.94); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
 .gain-banner {
   position: fixed;
   left: 50%;
