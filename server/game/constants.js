@@ -121,7 +121,7 @@ const CK_PROGRESS_META = {
   constitution:      { track: 'politics', name: '憲法',     icon: '🏛️', desc: '即時＋1勝利点（自動加算）', isVP: true },
   diplomat:          { track: 'politics', name: '外交官',   icon: '🤝', desc: '端の街道を1本除去（自分の街道なら無料で別の場所に置き直し可能）' },
   spy:               { track: 'politics', name: 'スパイ',   icon: '🕵️', desc: '他プレイヤー1人の進歩カードを見て、1枚選んで奪う' },
-  deserter:          { track: 'politics', name: '脱走兵',   icon: '🏳️', desc: '他プレイヤー1人の騎士1体を除去し、同じ強さの自分の騎士を無料配置' },
+  deserter:          { track: 'politics', name: '投降兵',   icon: '🏳️', desc: '他プレイヤー1人の騎士1体を除去し、同じ強さの自分の騎士を無料配置' },
   warlord:           { track: 'politics', name: '軍神',     icon: '⚔️', desc: '盤面上の自分の騎士すべてを無料で活性化する' },
 };
 

@@ -123,7 +123,7 @@ class CatanGame {
       merchantHexId: null,     // 商人駒が配置されているタイルID
       merchantOwnerId: null,   // 商人駒の所有者ID（＋1VP＆該当資源2:1交換）
       bishopActive: false,     // 司教で盗賊移動中（隣接全員から1枚ずつ奪う）
-      freeKnightLevel: 0,      // 脱走兵で無料配置する騎士のレベル
+      freeKnightLevel: 0,      // 投降兵で無料配置する騎士のレベル
       pendingAqueduct: [],     // 科学Lv3（水道橋）で好きな資源を1枚選ぶ待ちプレイヤーID一覧
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
@@ -2146,7 +2146,7 @@ class CatanGame {
     return openIds;
   }
 
-  // 脱走兵で除去した後に自分の騎士を無料配置できる頂点一覧
+  // 投降兵で除去した後に自分の騎士を無料配置できる頂点一覧
   getValidFreeKnightSpots(playerId) {
     if (this.mode !== 'ck') return [];
     const spots = [];
@@ -2182,7 +2182,7 @@ class CatanGame {
     };
     this.ck.freeKnightLevel = 0;
     this.phase = 'main';
-    this.addLog(`🏳️ ${p.name} が脱走兵により Lv${lv} の騎士を無料配置しました！`);
+    this.addLog(`🏳️ ${p.name} が投降兵により Lv${lv} の騎士を無料配置しました！`);
   }
 
   getValidMerchantHexes(playerId) {
@@ -2404,8 +2404,8 @@ class CatanGame {
       this._clearUndo();
       if (op) op.knightsLeft[kLv] = (op.knightsLeft[kLv] || 0) + 1;
       targetV.knight = null;
-      this.addLog(`🏳️ ${p.name} が【脱走兵】で ${op?.name || ''} の Lv${kLv} 騎士を脱走させた！`);
-      this._emitEvent('progress', '🏳️', '脱走兵 発動！', `${op?.name || ''} の Lv${kLv} 騎士が脱走！`, 'red');
+      this.addLog(`🏳️ ${p.name} が【投降兵】で ${op?.name || ''} の Lv${kLv} 騎士を投降させた！`);
+      this._emitEvent('progress', '🏳️', '投降兵 発動！', `${op?.name || ''} の Lv${kLv} 騎士が投降！`, 'red');
 
       // 自分の無料配置先＆騎士コマがあれば無料配置フェーズへ
       const spots = this.getValidFreeKnightSpots(p.id);
@@ -2414,7 +2414,7 @@ class CatanGame {
       if (spots.length > 0 && (p.knightsLeft[availLv] || 0) > 0) {
         this.ck.freeKnightLevel = availLv;
         this.phase = 'ck_place_knight';
-        this.addLog(`⚔️ ${p.name} は脱走兵で得た Lv${availLv} 騎士を盤面に無料配置してください。`);
+        this.addLog(`⚔️ ${p.name} は投降兵で得た Lv${availLv} 騎士を盤面に無料配置してください。`);
       }
     } else if (card.type === 'warlord') {
       const inactive = this.board.vertices.filter((v) => v.knight && v.knight.owner === p.id && !v.knight.active);

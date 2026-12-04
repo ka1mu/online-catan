@@ -971,7 +971,7 @@
       if (g.phase === 'robber_move') return g.ck?.bishopActive ? '⛪ 司教：盗賊を移動（隣接全員から1枚ずつ奪取）' : t('statusRobberMove');
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
-      if (g.phase === 'ck_place_knight') return `🏳️ 脱走兵：Lv${g.ck?.freeKnightLevel || 1}騎士を空き頂点に無料配置`;
+      if (g.phase === 'ck_place_knight') return `🏳️ 投降兵：Lv${g.ck?.freeKnightLevel || 1}騎士を空き頂点に無料配置`;
       if (g.phase === 'ck_place_metropolis') return '🏛️ メトロポリスにする都市を盤面上でタップしてください';
       return t('yourTurn');
     }
@@ -1147,7 +1147,7 @@
       }
     }
 
-    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用・騎士移動先・脱走兵無料配置）
+    // 6. クリック可能な頂点ターゲット（開拓地・騎士雇用・騎士移動先・投降兵無料配置）
     let vertexTargets = [];
     if (isMyTurn) {
       if (g.phase === 'setup_settlement') vertexTargets = va.setupSettlements;
@@ -2138,7 +2138,7 @@
           <div>⛪ <strong>司教</strong>：盗賊を移動し、隣接する<strong>他プレイヤー全員</strong>から1枚ずつカードを引いて奪う。</div>
           <div>🤝 <strong>外交官</strong>：端の街道を1本選んで除去（自分の街道なら無料で別の場所に置き直し可能！）。</div>
           <div>🕵️ <strong>スパイ</strong>：他プレイヤーの進歩カードを見て1枚選んで奪う。</div>
-          <div>🏳️ <strong>脱走兵</strong>：他プレイヤーの騎士1体を除去し、同じ強さの自分の騎士を無料配置。</div>
+          <div>🏳️ <strong>投降兵</strong>：他プレイヤーの騎士1体を除去し、同じ強さの自分の騎士を無料配置。</div>
           <div>⚔️ <strong>軍神</strong>：盤面上の自分の騎士すべてを無料で活性化。</div>
           <div>🏛️ <strong>憲法</strong>：引いた瞬間に即時 +1VP。</div>
         </div>`;
@@ -3443,8 +3443,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         </button>`;
       }).join('');
       openModal('ck_prog', `
-        <h3>🏳️ 脱走兵（相手の騎士を除去＆無料配置）</h3>
-        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>脱走させる相手の騎士を選んでください：</p>
+        <h3>🏳️ 投降兵（相手の騎士を除去＆無料配置）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>投降させる相手の騎士を選んでください：</p>
         <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
