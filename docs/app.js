@@ -21,7 +21,30 @@
     paper: { name: '紙', short: '紙', icon: '📜', color: '#059669' },
     coin:  { name: '貨幣', short: '貨', icon: '🪙', color: '#52657a' },
   };
-  const cardMeta = (k) => RES_META[k] || COMM_META[k] || { name: k, short: k, icon: '🃏', color: '#475569' };
+  const cardMeta = (k) => {
+    const base = RES_META[k] || COMM_META[k] || { name: k, short: k, icon: '🃏', color: '#475569' };
+    return { ...base, name: rName(k), short: rShort(k) };
+  };
+  const ckCardInfo = (c) => {
+    const loc = i18n && i18n.ckCard ? i18n.ckCard(c.type) : null;
+    return {
+      icon: c.meta?.icon || '📜',
+      name: (loc && loc.name) || c.meta?.name || c.type,
+      desc: (loc && loc.desc) || c.meta?.desc || '',
+    };
+  };
+  const ckEventLabel = (face) => {
+    const keyMap = { barbarian: 'ckEvBarbarian', trade: 'ckEvTrade', science: 'ckEvScience', politics: 'ckEvPolitics' };
+    return keyMap[face] ? t(keyMap[face]) : '';
+  };
+  const ckTrackName = (tk) => {
+    const keyMap = { trade: 'ckTrackTrade', science: 'ckTrackScience', politics: 'ckTrackPolitics' };
+    return keyMap[tk] ? t(keyMap[tk]) : tk;
+  };
+  const ckTrackLv3 = (tk) => {
+    const keyMap = { trade: 'ckLv3Trade', science: 'ckLv3Science', politics: 'ckLv3Politics' };
+    return keyMap[tk] ? t(keyMap[tk]) : '';
+  };
   const cardCount = (p, k) => (COMMODITIES.includes(k) ? (p?.commodities?.[k] || 0) : (p?.resources?.[k] || 0));
   const activeCardKeys = () => (state.game?.mode === 'ck' ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
   const CK_EVENT_ICONS = {
@@ -159,6 +182,16 @@
     setTxt('act-player-trade', 'actTrade');
     setTxt('act-undo', 'actUndo');
     setTxt('act-end-turn', 'actEnd');
+    setTxt('act-ck-knight', 'ckActKnight');
+    setTxt('act-ck-dev', 'ckActDev');
+    setTxt('btn-copy-invite', 'btnCopyInvite');
+    setTxt('btn-leave-lobby', 'btnLeaveLobby');
+    if ($('btn-mode-standard')) {
+      $('btn-mode-standard').innerHTML = `<div class="mode-card-title">${t('modeStdTitle')}</div><div class="mode-card-sub">${t('modeStdSub')}</div>`;
+    }
+    if ($('btn-mode-ck')) {
+      $('btn-mode-ck').innerHTML = `<div class="mode-card-title">${t('modeCkTitle')}</div><div class="mode-card-sub">${t('modeCkSub')}</div>`;
+    }
     updateActionEvalButtons();
   }
 
@@ -272,7 +305,7 @@
             ${renderBigDieHtml(v2, 'yellow', rolling)}
             ${evHtml}
           </div>
-          <div class="dice-total-big">${done ? (isSeven ? `💥 合計 7（盗賊発動！）` : `合計 ${sum}${evInfo ? ` / ${evInfo.icon}${evInfo.label}` : ''}`) : '・・・'}</div>
+          <div class="dice-total-big">${done ? (isSeven ? `💥 7` : `= ${sum}${evInfo ? ` / ${evInfo.icon}${ckEventLabel(dice.eventFace)}` : ''}`) : '・・・'}</div>
         </div>`;
       overlay.classList.remove('hidden');
     };
@@ -712,7 +745,7 @@
     }
     const isCkMode = lobby.gameMode === 'ck';
     if ($('mode-selector-title')) {
-      $('mode-selector-title').textContent = isHost ? '🎮 ゲームモードを選択' : '🎮 選択中のゲームモード（ホスト設定）';
+      $('mode-selector-title').textContent = isHost ? t('modeSelectTitle') : t('modeSelectGuest');
     }
     if ($('btn-mode-standard')) {
       $('btn-mode-standard').classList.toggle('active', !isCkMode);
@@ -847,7 +880,7 @@
           if (g.mode === 'ck' && g.lastDice.eventFace && CK_EVENT_ICONS[g.lastDice.eventFace]) {
             dieEventEl.classList.remove('hidden');
             dieEventEl.textContent = CK_EVENT_ICONS[g.lastDice.eventFace].icon;
-            dieEventEl.title = CK_EVENT_ICONS[g.lastDice.eventFace].label;
+            dieEventEl.title = ckEventLabel(g.lastDice.eventFace);
           } else {
             dieEventEl.classList.add('hidden');
           }
@@ -868,7 +901,7 @@
         barbPill.classList.remove('hidden');
         const danger = g.ck.barbarianPos >= 5 && g.ck.totalActiveKnights < g.ck.totalCities;
         barbPill.classList.toggle('danger', danger);
-        barbPill.innerHTML = `<div>⛵ 蛮族 ${g.ck.barbarianPos}/${g.ck.barbarianMax}</div><div>⚔️${g.ck.totalActiveKnights} vs 🏰${g.ck.totalCities}</div>`;
+        barbPill.innerHTML = `<div>⛵ ${t('ckBarbarian')} ${g.ck.barbarianPos}/${g.ck.barbarianMax}</div><div>⚔️${g.ck.totalActiveKnights} vs 🏰${g.ck.totalCities}</div>`;
       } else {
         barbPill.classList.add('hidden');
       }
@@ -1505,7 +1538,7 @@
       const commChipsHtml = g.mode === 'ck' && p.commodities
         ? COMMODITIES.map((cm) => {
             const c = p.commodities[cm] || 0;
-            const m = COMM_META[cm];
+            const m = cardMeta(cm);
             return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${m.color}" title="${m.name}"><span>${m.icon}${m.short}</span><span class="cnt">${c}</span></span>`;
           }).join('')
         : '';
@@ -1522,17 +1555,18 @@
         ? `<div class="player-dev-row">${p.progressCards.map((c) => {
             const canUse = isMyTurnNow && (c.type === 'alchemist' ? g.phase === 'pre_roll' : g.phase === 'main');
             const trIcon = c.track === 'trade' ? '🟡' : (c.track === 'science' ? '🟢' : '🔵');
-            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(c.meta?.desc || '')}">${trIcon}${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}${canUse ? '★' : ''}</button>`;
+            const info = ckCardInfo(c);
+            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(info.desc)}">${trIcon}${info.icon}${escapeHtml(info.name)}${canUse ? '★' : ''}</button>`;
           }).join('')}</div>`
         : '';
 
       const pByTr = p.progressCardsByTrack || { trade: 0, science: 0, politics: 0 };
-      const progColorSummary = `📜進歩 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
+      const progColorSummary = `📜${t('ckProgLbl')} 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
       const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">${t('metaLuck')} ${lkSign}</span>` : '';
       const metaHtml = g.mode === 'ck'
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
-           <span>🛡️戦力 ${p.activeKnightStrength || 0}</span>
+           <span>🛡️${t('ckStrength')} ${p.activeKnightStrength || 0}</span>
            <span>${progColorSummary}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
            ${luckSpan}`
@@ -3018,29 +3052,29 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const nChase = (va.chaseRobberKnights || []).length;
 
     openModal('ck_knight', `
-      <h3>⚔️ 騎士アクション</h3>
+      <h3>${t('ckKnightModalTitle')}</h3>
       <p class="muted" style="font-size:0.82rem;margin-bottom:10px">
-        蛮族襲来（⛵ ${g.ck?.barbarianPos || 0}/${g.ck?.barbarianMax || 7}）に対抗するため、騎士を配置・活性化・移動・昇格できます。
+        ⛵ ${t('ckBarbarian')} ${g.ck?.barbarianPos || 0}/${g.ck?.barbarianMax || 7}
       </p>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button class="btn btn-primary" ${nHire === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_knight')">
-          ⚔️ 騎士を雇用（Lv1） <small>羊1・鉄1（配置可: ${nHire}箇所）</small>
+          ${t('ckHireKnight')} <small>🐑1⛰️1 (${nHire})</small>
         </button>
         <button class="btn btn-emerald" ${nAct === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_activate')">
-          ⚡ 騎士を活性化 <small>麦1（対象: ${nAct}体）</small>
+          ${t('ckActivateKnight')} <small>🌾1 (${nAct})</small>
         </button>
         <button class="btn btn-amber" ${nMove === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_move_src')">
-          🏃 騎士を移動 <small>活性騎士を街道沿いに移動・敵弱騎士撃退（対象: ${nMove}体）</small>
+          ${t('ckMoveKnight')} <small>(${nMove})</small>
         </button>
         <button class="btn btn-outline" ${nPro === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_promote')">
-          ⬆️ 騎士を昇格（Lv+1） <small>羊1・鉄1（対象: ${nPro}体 / Lv3は🔵政治Lv3必須）</small>
+          ${t('ckPromoteKnight')} <small>🐑1⛰️1 (${nPro})</small>
         </button>
         <button class="btn btn-outline" ${nChase === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_chase')">
-          🏴‍☠️ 盗賊を追放 <small>活性騎士を非活性にして移動（対象: ${nChase}体）</small>
+          ${t('ckChaseRobber')} <small>(${nChase})</small>
         </button>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
   }
@@ -3056,40 +3090,37 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const rows = CK_TRACK_UI.map((tr) => {
       const lv = meP.cityTracks?.[tr.key] || 0;
       const nextLv = lv + 1;
-      const commMeta = COMM_META[tr.comm];
+      const commMeta = cardMeta(tr.comm);
       const have = meP.commodities?.[tr.comm] || 0;
       const canUp = hasCity && lv < 5 && have >= nextLv;
       const metro = g.ck?.metropolis?.[tr.key];
       const metroTxt = metro
-        ? (metro.ownerId === meP.id ? ' 👑あなたが保持(+2VP)' : ` 👑Lv${metro.level}保持者あり`)
-        : ' (Lv4で大都市+2VP)';
+        ? (metro.ownerId === meP.id ? ' 🏛️+2VP' : ` 🏛️Lv${metro.level}`)
+        : ' (Lv4: +2VP)';
       return `
         <div class="luck-section" style="margin-bottom:8px;padding:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <div>
-              <strong>${tr.icon} ${tr.name} Lv.${lv} / 5</strong><small class="muted">${metroTxt}</small>
-              <div class="muted" style="font-size:0.76rem;margin-top:2px">Lv3能力：${tr.lv3} ${lv >= 3 ? '<strong style="color:#6ee7b7">✅発動中</strong>' : ''}</div>
+              <strong>${tr.icon} ${ckTrackName(tr.key)} Lv.${lv} / 5</strong><small class="muted">${metroTxt}</small>
+              <div class="muted" style="font-size:0.76rem;margin-top:2px">Lv3: ${ckTrackLv3(tr.key)} ${lv >= 3 ? '<strong style="color:#6ee7b7">✅</strong>' : ''}</div>
             </div>
             <button class="btn btn-sm ${canUp ? 'btn-emerald' : 'btn-outline'}" ${canUp ? '' : 'disabled'} onclick="window._upgradeCkTrack('${tr.key}')">
-              ${lv >= 5 ? 'MAX' : `Lv${nextLv}へ (${commMeta.icon}×${nextLv})`}
+              ${lv >= 5 ? 'MAX' : `Lv${nextLv} (${commMeta.icon}×${nextLv})`}
             </button>
           </div>
         </div>`;
     }).join('');
 
     openModal('ck_dev', `
-      <h3>🏛️ 都市開発 ＆ 城壁</h3>
-      <p class="muted" style="font-size:0.8rem;margin-bottom:8px">
-        ${hasCity ? '交易品を使って都市をアップグレードします（Lv4以上でメトロポリス +2VP）。' : '⚠️ 都市開発には盤面に自分の都市が1つ以上必要です。'}
-      </p>
+      <h3>${t('ckDevModalTitle')}</h3>
       ${rows}
       <div style="margin-top:10px">
         <button class="btn btn-primary" style="width:100%" ${nWall === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_wall')">
-          🧱 城壁を建設（手札上限+2） <small>煉2（対象都市: ${nWall}箇所）</small>
+          ${t('ckBuildWall')} <small>🧱2 (${nWall})</small>
         </button>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
   }
@@ -3354,11 +3385,11 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     openModal('ck_prog', `
-      <h3>${card.meta.icon} 進歩カード：${escapeHtml(card.meta.name)}</h3>
-      <div class="luck-section" style="margin-bottom:10px;font-size:0.88rem">${escapeHtml(card.meta.desc)}</div>
+      <h3>${ckCardInfo(card).icon} ${escapeHtml(ckCardInfo(card).name)}</h3>
+      <div class="luck-section" style="margin-bottom:10px;font-size:0.88rem">${escapeHtml(ckCardInfo(card).desc)}</div>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._closeModal()">閉じる</button>
-        <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {})">✨ 発動する</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
+        <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {})">✨ Play</button>
       </div>
     `);
   };
@@ -3393,7 +3424,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         overlay.innerHTML = `
           <div class="event-fx-card theme-emerald">
             <div class="event-fx-icon">${iconsStr}</div>
-            <div class="event-fx-title">✨ 資源ゲット！</div>
+            <div class="event-fx-title">${t('gainTitle')}</div>
             <div class="event-fx-sub">${escapeHtml(detailStr)}</div>
           </div>`;
         overlay.classList.remove('hidden');
@@ -3416,8 +3447,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     overlay.innerHTML = `
       <div class="event-fx-card theme-gold">
         <div class="event-fx-icon">🤝</div>
-        <div class="event-fx-title">交渉が届いた！</div>
-        <div class="event-fx-sub">${escapeHtml(tr.fromName)} から：${gStr} ⇄ ${wStr}</div>
+        <div class="event-fx-title">${t('tradeOfferTitle')}</div>
+        <div class="event-fx-sub">${escapeHtml(tr.fromName)}: ${gStr} ⇄ ${wStr}</div>
       </div>`;
     overlay.classList.remove('hidden');
     tradeOfferFxTimer = setTimeout(() => {
@@ -3440,7 +3471,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     overlay.innerHTML = `
       <div class="event-fx-card theme-blue">
         <div class="event-fx-icon">${ico}</div>
-        <div class="event-fx-title">あなたのターン！</div>
+        <div class="event-fx-title">${t('yourTurnTitle')}</div>
         <div class="event-fx-sub">${escapeHtml(sub)}</div>
       </div>`;
     overlay.classList.remove('hidden');
