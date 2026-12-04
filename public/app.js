@@ -1869,12 +1869,31 @@
     });
   };
 
+  window._sendQuickChat = (text) => {
+    if (!text) return;
+    socket.emit('chat_message', { text });
+  };
+
   function openLogModal() {
     if (!state.game) return;
+    const quickReacts = [
+      '👍 いいね！',
+      '👎 ブーイング！',
+      '👏 ナイス！',
+      '😱 やばい！',
+      '😂 草',
+      '🙏 頼む！',
+      '🔥 アツい！',
+    ];
+    const quickHtml = `
+      <div style="display:flex;gap:5px;flex-wrap:wrap;padding:8px 0 6px;border-top:1px solid var(--border)">
+        ${quickReacts.map((txt) => `<button type="button" class="btn btn-sm btn-outline" style="padding:4px 8px;font-size:0.78rem" onclick="window._sendQuickChat('${txt}')">${txt}</button>`).join('')}
+      </div>`;
     openModal('log', `
       <h3>${t('logTitle')}</h3>
       <div id="modal-game-log" class="modal-log-list"></div>
-      <form class="chat-form" style="padding:8px 0 0;border-top:1px solid var(--border)" onsubmit="window._submitChat(event)">
+      ${quickHtml}
+      <form class="chat-form" style="padding:4px 0 0" onsubmit="window._submitChat(event)">
         <input id="modal-chat-input" type="text" maxlength="100" placeholder="${t('chatPh')}" autocomplete="off" />
         <button type="submit" class="btn btn-sm btn-primary">${t('send')}</button>
       </form>
