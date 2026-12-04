@@ -2690,34 +2690,65 @@ ${wEntries}
   function buildMatchSummaryPrompt(g) {
     const winner = g.players.find((p) => p.id === g.winnerId);
     const meP = getMePlayer();
+    const isCk = g.mode === 'ck';
     const playersSummary = [...g.players]
       .sort((a, b) => b.totalVP - a.totalVP)
       .map((p, i) => {
         const vb = p.vpBreakdown || {};
         const lk = p.luck;
-        return `${i + 1}位 ${p.name}${p.id === state.me.id ? '(対象プレイヤー)' : ''}: ${p.totalVP}VP [開拓地${vb.settlements || 0}, 都市${vb.cities || 0}, 最長${vb.longestRoad ? 'あり' : 'なし'}, 最大騎士${vb.largestArmy ? 'あり' : 'なし'}, 秘密VP${vb.vpCards || 0}] | 運WPA合計:${lk.wpaTotal}% (出目:${lk.wpaDice}%, 強奪:${lk.wpaSteal}%, バースト:${lk.wpaBurst}%, 発展:${lk.wpaDevDraw}%) | 資源実獲得${lk.actualGainedByDice}/期待${lk.expectedGainedByDice.toFixed(1)} | 被奪${lk.stolenFromCards}枚 / バースト${lk.burstLostCards}枚`;
+        const ckDetail = isCk
+          ? `, メトロポリス+${vb.metropolisVP || 0}, 守護者+${vb.defenderVP || 0}, 開発(商${p.cityTracks?.trade || 0}/科${p.cityTracks?.science || 0}/政${p.cityTracks?.politics || 0})`
+          : `, 最大騎士${vb.largestArmy ? 'あり' : 'なし'}, 秘密VP${vb.vpCards || 0}`;
+        return `${i + 1}位 ${p.name}${p.id === state.me.id ? '(対象プレイヤー)' : ''}: ${p.totalVP}VP [開拓地${vb.settlements || 0}, 都市${vb.cities || 0}, 最長${vb.longestRoad ? 'あり' : 'なし'}${ckDetail}] | 運WPA合計:${lk.wpaTotal}% (出目:${lk.wpaDice}%, 強奪:${lk.wpaSteal}%, バースト:${lk.wpaBurst}%, 発展:${lk.wpaDevDraw}%) | 資源実獲得${lk.actualGainedByDice}/期待${lk.expectedGainedByDice.toFixed(1)} | 被奪${lk.stolenFromCards}枚 / バースト${lk.burstLostCards}枚`;
       }).join('\n');
 
-    const tps = (g.luckStats?.turningPoints || []).slice(0, 6).map((tp) => `- ${tp.desc}`).join('\n');
+    const tps = (g.luckStats?.turningPoints || []).slice(0, 6).map((tp) => `- [運] ${tp.desc}`).join('\n');
+    // 勝率推移履歴から、勝率が大きく動いた決定的なプレイ局面トップ5を抽出
+    const hist = g.luckStats?.winProbHistory || [];
+    const playSwings = hist
+      .map((pt) => {
+        let maxAbs = 0;
+        let moverStr = '';
+        for (const pl of g.players) {
+          const d = pt.deltas?.[pl.id] || 0;
+          if (Math.abs(d) > maxAbs) {
+            maxAbs = Math.abs(d);
+            moverStr = `${pl.name} ${d > 0 ? '+' : ''}${d}%`;
+          }
+        }
+        return { pt, maxAbs, moverStr };
+      })
+      .filter((x) => x.maxAbs >= 4 && x.pt.action !== '🏆 優勝！')
+      .sort((a, b) => b.maxAbs - a.maxAbs)
+      .slice(0, 5)
+      .map((x) => `- [局面] 第${x.pt.turn}巡 ${x.pt.actor}「${x.pt.action}」（最大勝率変動: ${x.moverStr}）`)
+      .join('\n');
+
     const moments = g.reviewMoments || [];
     const bigMistakes = [...moments]
       .filter((m) => m.regret >= 1.5)
       .sort((a, b) => b.regret - a.regret)
       .slice(0, 3)
-      .map((m) => `- ${m.mode === 'setup' ? '初期配置' : `第${m.turn}T`}: 実際「${m.chosen.label}」 vs AI最善「${m.best.label}」(差-${m.regret}${m.mode === 'setup' ? '点' : '%'})`)
+      .map((m) => `- ${m.mode === 'setup' ? '初期配置' : `第${m.turn}巡`}: 実際「${m.chosen.label}」 vs AI最善「${m.best.label}」(差-${m.regret}${m.mode === 'setup' ? '点' : '%'})`)
       .join('\n');
 
-    return `あなたはカタンのプロ解説者・コーチです。以下の試合全体データをもとに、この試合を振り返って総評してください。${t('llmMatchLangInstruction')}
+    return `あなたはカタンのAI解説者・コーチです。以下の試合全体データをもとに、この試合を振り返って総評してください。${t('llmMatchLangInstruction')}
+
+【重要ルール】
+- あなた自身は「AIコーチ」であり、出場プレイヤーの名前（${g.players.map((p) => p.name).join('、')}）を絶対に自分の名前として名乗らないこと。
+- 事実データにない架空の出来事やターン数を創作しないこと。
 
 【試合概要】
-- 優勝: ${winner?.name || ''}（${winner?.totalVP || 10}VP / 第${g.turnNumber}ターン決着 / 総サイコロ${g.luckStats?.totalRolls || 0}回 / 7の回数:${g.luckStats?.diceCounts?.[7] || 0}回）
+- モード: ${isCk ? '騎士カタン（都市と騎士・13点先取）' : '通常カタン（10点先取）'}
+- 優勝: ${winner?.name || ''}（${winner?.totalVP || (isCk ? 13 : 10)}VP / 第${g.turnNumber}巡目で決着 / サイコロ総ロール数${g.luckStats?.totalRolls || 0}回 / 7の出目:${g.luckStats?.diceCounts?.[7] || 0}回）
 - 対象プレイヤー: ${meP?.name || ''}
 
 【全プレイヤー最終成績＆運WPA】
 ${playersSummary}
 
-【試合を動かした主なターニングポイント】
-${tps || '（特記なし）'}
+【試合を決定づけたターニングポイント（勝率大変動）】
+${playSwings || '（大きな局面変動なし）'}
+${tps}
 
 【対象プレイヤーの主なAI分岐点】
 ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプレイ）'}`;
