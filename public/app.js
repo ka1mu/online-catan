@@ -53,6 +53,7 @@
     activeGainFxSeq: 0,
     lastAnimatedEventSeq: 0,
     lastSeenChatLogId: 0,
+    lastSeenTradeId: 0,
     lastMyTurnKey: '',
     stealAnimating: false,
     diceRolling: false,
@@ -595,6 +596,7 @@
       state.diceLandedSeq = 0;
       state.lastAnimatedEventSeq = 0;
       state.lastSeenChatLogId = 0;
+      state.lastSeenTradeId = 0;
       state.lastMyTurnKey = '';
       showScreen('lobby');
       renderLobby();
@@ -621,6 +623,15 @@
 
       // チャット発言（💬 ...）が来たら画面上部にポップアップ表示！
       checkChatPopups(state.game, !prevGame);
+
+      // 自分宛（または全員宛）に新しい交渉が来たらカットインエフェクトを表示！
+      const tr = state.game.activeTrade;
+      if (tr && tr.id > state.lastSeenTradeId) {
+        state.lastSeenTradeId = tr.id;
+        if (prevGame && tr.fromId !== state.me.id && (!tr.targetId || tr.targetId === state.me.id) && tr.responses?.[state.me.id] === 'pending') {
+          triggerTradeOfferFx(tr);
+        }
+      }
 
       // 自分のターンになった瞬間に「あなたのターン！」カットインエフェクトを表示！
       const turnKey = `${state.game.turnNumber}:${state.game.phase}:${state.game.currentPlayerId}`;
@@ -1883,18 +1894,18 @@
   function openLogModal() {
     if (!state.game) return;
     const quickReacts = [
-      '👍 いいね！',
-      '👎 ブーイング！',
-      '👏 ナイス！',
-      '😱 やばい！',
-      '😂 草',
-      '🙏 頼む！',
-      '🔥 アツい！',
-      '🐮🐒🌱 うぉw',
+      '👍',
+      '👎',
+      '👏',
+      '😱',
+      '😂',
+      '🙏',
+      '🔥',
+      '🐮🐒🌱',
     ];
     const quickHtml = `
-      <div style="display:flex;gap:5px;flex-wrap:wrap;padding:8px 0 6px;border-top:1px solid var(--border)">
-        ${quickReacts.map((txt) => `<button type="button" class="btn btn-sm btn-outline" style="padding:4px 8px;font-size:0.78rem" onclick="window._sendQuickChat('${txt}')">${txt}</button>`).join('')}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 0 6px;border-top:1px solid var(--border)">
+        ${quickReacts.map((txt) => `<button type="button" class="btn btn-sm btn-outline" style="padding:4px 10px;font-size:1.05rem" onclick="window._sendQuickChat('${txt}')">${txt}</button>`).join('')}
       </div>`;
     openModal('log', `
       <h3>${t('logTitle')}</h3>
@@ -3269,6 +3280,27 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         }, 1550);
       }
     }
+  }
+
+  let tradeOfferFxTimer = null;
+  function triggerTradeOfferFx(tr) {
+    const overlay = $('event-fx-overlay');
+    if (!overlay) return;
+    clearTimeout(eventFxTimer);
+    clearTimeout(tradeOfferFxTimer);
+    const keys = activeCardKeys();
+    const gStr = keys.filter((k) => (tr.give[k] || 0) > 0).map((k) => `${cardMeta(k).icon}×${tr.give[k]}`).join(' ');
+    const wStr = keys.filter((k) => (tr.want[k] || 0) > 0).map((k) => `${cardMeta(k).icon}×${tr.want[k]}`).join(' ');
+    overlay.innerHTML = `
+      <div class="event-fx-card theme-gold">
+        <div class="event-fx-icon">🤝</div>
+        <div class="event-fx-title">交渉が届いた！</div>
+        <div class="event-fx-sub">${escapeHtml(tr.fromName)} から：${gStr} ⇄ ${wStr}</div>
+      </div>`;
+    overlay.classList.remove('hidden');
+    tradeOfferFxTimer = setTimeout(() => {
+      overlay.classList.add('hidden');
+    }, 1700);
   }
 
   let myTurnFxTimer = null;
