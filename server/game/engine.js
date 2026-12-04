@@ -99,6 +99,7 @@ class CatanGame {
       if (v.metropolis === undefined) v.metropolis = null;
     }
     this.showWinProbInGame = !!options.showWinProbInGame;
+    this.showLuckInGame = options.showLuckInGame !== false;
     this.reviewMoments = [];
     this.reviewSeq = 0;
     this.bank = {};
@@ -2444,6 +2445,7 @@ class CatanGame {
       activeTrade: this.activeTrade,
       winnerId: this.winnerId,
       showWinProbInGame: this.showWinProbInGame,
+      showLuckInGame: this.showLuckInGame,
       lastMyActionEval: (this.lastPlayerActionEval && this.lastPlayerActionEval[viewerId]) || null,
       canUndo: isViewerTurn && this._isUndoablePhase() && this.undoStack.length > 0 && this.undoStack[this.undoStack.length - 1].playerId === viewerId,
       lastUndoLabel: this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null,

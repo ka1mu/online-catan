@@ -134,6 +134,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         hostId: room.hostId,
         started: !!room.game,
         showWinProbInGame: !!room.showWinProbInGame,
+        showLuckInGame: room.showLuckInGame !== false,
         centerDesert: !!room.centerDesert,
         gameMode: room.gameMode || 'standard',
         previewBoard: room.game ? null : room.previewBoard,
@@ -347,6 +348,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
             centerDesert: false,
             gameMode: 'standard',
             showWinProbInGame: false,
+            showLuckInGame: true,
             game: null,
             botTimer: null,
           };
@@ -443,6 +445,15 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           return;
         }
 
+        if (ev === 'toggle_luck_display') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.showLuckInGame = room.showLuckInGame === false;
+          if (room.game) room.game.showLuckInGame = room.showLuckInGame;
+          cb?.({ ok: true, showLuckInGame: room.showLuckInGame });
+          hostBroadcastState();
+          return;
+        }
+
         if (ev === 'toggle_game_mode') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
           if (data?.mode === 'standard' || data?.mode === 'ck') {
@@ -465,7 +476,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
             ? room.previewBoard
             : generateBoard({ centerDesert: !!room.centerDesert });
           room.previewBoard = boardToUse;
-          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
+          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, mode: room.gameMode || 'standard' });
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();

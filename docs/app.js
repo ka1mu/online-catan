@@ -526,6 +526,7 @@
   $('act-player-trade').addEventListener('click', openPlayerTradeModal);
   $('btn-open-luck').addEventListener('click', openLuckModal);
   $('btn-open-log').addEventListener('click', openLogModal);
+  if ($('btn-open-settings')) $('btn-open-settings').addEventListener('click', openSettingsModal);
   $('btn-open-rules').addEventListener('click', openRulesModal);
 
   function executeLeaveRoom() {
@@ -826,6 +827,12 @@
     // 行動評価(+/-)モード：自分の直前行動の勝率増減をポップアップ表示
     if (g.lastMyActionEval) {
       triggerActionEvalBadge(g.lastMyActionEval);
+    }
+
+    // ホストが運カウンターを試合中OFFにした場合、終了までは運ボタンも非表示に
+    const luckBtn = $('btn-open-luck');
+    if (luckBtn) {
+      luckBtn.classList.toggle('hidden', g.phase !== 'finished' && g.showLuckInGame === false);
     }
 
     renderOrderRollBar();
@@ -1453,16 +1460,18 @@
 
       const pByTr = p.progressCardsByTrack || { trade: 0, science: 0, politics: 0 };
       const progColorSummary = `📜進歩 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
+      const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
+      const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>` : '';
       const metaHtml = g.mode === 'ck'
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️戦力 ${p.activeKnightStrength || 0}</span>
            <span>${progColorSummary}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
-           <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>`
+           ${luckSpan}`
         : `<span>📜${t('metaDev')} ${p.devCardCount}</span>
            <span>⚔️${t('metaKnight')} ${p.knightsPlayed}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
-           <span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>
+           ${luckSpan}
            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}`;
 
       return `
@@ -1773,6 +1782,73 @@
       </div>
     `);
   }
+
+  function openSettingsModal() {
+    const g = state.game;
+    const lb = state.lobby;
+    if (!g || !lb) return;
+    const isHost = lb.hostId === state.me?.id;
+    const wpOn = !!g.showWinProbInGame;
+    const luckOn = g.showLuckInGame !== false;
+
+    const hostSection = isHost
+      ? `<div class="luck-section" style="margin-bottom:10px">
+          <h4 style="margin-bottom:8px">👑 ゲームマスター設定（全員に即時反映）</h4>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button class="btn ${wpOn ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleWinProbFromSettings()">
+              📊 試合中の勝率表示：${wpOn ? 'ON（公開中）' : 'OFF（終了後公開）'}
+            </button>
+            <button class="btn ${luckOn ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleLuckFromSettings()">
+              🍀 試合中の運カウンター表示：${luckOn ? 'ON（表示中）' : 'OFF（終了後公開）'}
+            </button>
+          </div>
+        </div>`
+      : `<p class="muted" style="font-size:0.8rem;margin-bottom:10px">※勝率・運カウンターの全体表示設定はホスト（ゲームマスター）のみ変更できます。</p>`;
+
+    openModal('settings', `
+      <h3>⚙️ 試合設定</h3>
+      ${hostSection}
+      <div class="luck-section" style="margin-bottom:10px">
+        <h4 style="margin-bottom:8px">👤 自分の表示設定</h4>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button id="btn-modal-toggle-action-eval" class="btn ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleActionEval(); window._openSettingsModal();">
+            ${state.showActionEval ? t('actionEvalOn') : t('actionEvalOff')}
+          </button>
+          <button id="btn-modal-toggle-ai-assist" class="btn ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleAiAssist(); window._openSettingsModal();">
+            ${state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff')}
+          </button>
+        </div>
+      </div>
+      ${isHost ? `<div style="margin-top:8px">
+        <button class="btn btn-outline btn-sm" style="width:100%" onclick="window._returnToLobby()">🗺️ ロビーへ戻ってマップを作り直す</button>
+      </div>` : ''}
+      <div class="modal-actions">
+        <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
+      </div>
+    `);
+  }
+
+  window._openSettingsModal = openSettingsModal;
+
+  window._toggleWinProbFromSettings = () => {
+    socket.emit('toggle_win_prob', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '変更できません');
+      else {
+        showToast(res.showWinProbInGame ? '📊 試合中の勝率表示をONにしました' : '📊 試合中の勝率表示をOFFにしました', res.showWinProbInGame);
+        setTimeout(() => { if (state.modalType === 'settings') openSettingsModal(); }, 120);
+      }
+    });
+  };
+
+  window._toggleLuckFromSettings = () => {
+    socket.emit('toggle_luck_display', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || '変更できません');
+      else {
+        showToast(res.showLuckInGame ? '🍀 試合中の運カウンター表示をONにしました' : '🍀 試合中の運カウンター表示をOFFにしました', res.showLuckInGame);
+        setTimeout(() => { if (state.modalType === 'settings') openSettingsModal(); }, 120);
+      }
+    });
+  };
 
   window._toggleWinProbMidGame = () => {
     socket.emit('toggle_win_prob', {}, (res) => {

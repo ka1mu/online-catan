@@ -37,6 +37,7 @@ function broadcastRoom(room) {
     hostId: room.hostId,
     started: !!room.game,
     showWinProbInGame: !!room.showWinProbInGame,
+    showLuckInGame: room.showLuckInGame !== false,
     previewBoard: room.game ? null : room.previewBoard,
     centerDesert: !!room.centerDesert,
     gameMode: room.gameMode || 'standard',
@@ -99,6 +100,7 @@ io.on('connection', (socket) => {
       centerDesert: false,
       gameMode: 'standard',
       showWinProbInGame: false,
+      showLuckInGame: true,
       game: null,
       botTimer: null,
       createdAt: Date.now(),
@@ -247,6 +249,15 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('toggle_luck_display', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+    room.showLuckInGame = room.showLuckInGame === false;
+    if (room.game) room.game.showLuckInGame = room.showLuckInGame;
+    cb?.({ ok: true, showLuckInGame: room.showLuckInGame });
+    broadcastRoom(room);
+  });
+
   socket.on('toggle_game_mode', (data, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
@@ -266,7 +277,7 @@ io.on('connection', (socket) => {
     if (room.players.length < 3 || room.players.length > 4) {
       return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
     }
-    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
+    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, mode: room.gameMode || 'standard' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -283,7 +294,7 @@ io.on('connection', (socket) => {
       ? room.previewBoard
       : generateBoard({ centerDesert: !!room.centerDesert });
     room.previewBoard = boardToUse;
-    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, mode: room.gameMode || 'standard' });
+    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, mode: room.gameMode || 'standard' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
