@@ -433,10 +433,29 @@
   applyStaticI18n();
 
   $('btn-start-game').addEventListener('click', () => {
+    const lb = state.lobby;
+    if (!lb) return;
+    const modeTxt = lb.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）' : '🏝️ 通常カタン（10点先取）';
+    const names = lb.players.map((p) => escapeHtml(p.name)).join('・');
+    openModal('start_confirm', `
+      <h3>🎲 ゲームを開始しますか？</h3>
+      <div class="luck-section" style="margin-bottom:12px;font-size:0.86rem;line-height:1.6">
+        <div><strong>モード：</strong>${modeTxt}</div>
+        <div><strong>参加者（${lb.players.length}人）：</strong>${names}</div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+        <button class="btn btn-emerald" onclick="window._confirmStartGame()">✅ これで確定して開始</button>
+      </div>
+    `);
+  });
+
+  window._confirmStartGame = () => {
+    closeModal();
     socket.emit('start_game', {}, (res) => {
       if (!res?.ok) showToast(res?.error || '開始できません');
     });
-  });
+  };
 
   // =========================================================================
   // ゲームアクション送信
@@ -2975,9 +2994,11 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   };
 
   let gainFxTimer = null;
+  let gainCutInTimer = null;
   function triggerResourceGainFx(dice) {
     state.activeGainFxSeq = dice.seq;
     clearTimeout(gainFxTimer);
+    clearTimeout(gainCutInTimer);
     gainFxTimer = setTimeout(() => {
       if (state.activeGainFxSeq === dice.seq) {
         state.activeGainFxSeq = 0;
@@ -2988,15 +3009,24 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     const myId = state.me?.id;
     const myGains = myId && dice.gainsByPlayer ? dice.gainsByPlayer[myId] : null;
     if (myGains && myGains.length > 0) {
-      const old = document.getElementById('gain-banner-fx');
-      if (old) old.remove();
-      const div = document.createElement('div');
-      div.id = 'gain-banner-fx';
-      div.className = 'gain-banner';
-      const itemsHtml = myGains.map((it) => `<span>${cardMeta(it.key).icon}${cardMeta(it.key).short}×${it.amt}</span>`).join(' ');
-      div.innerHTML = `<span>✨ 資源獲得</span> ${itemsHtml}`;
-      document.body.appendChild(div);
-      setTimeout(() => div.remove(), 1900);
+      const iconsStr = myGains.map((it) => cardMeta(it.key).icon).join('');
+      const detailStr = myGains.map((it) => `${cardMeta(it.key).icon}${cardMeta(it.key).name}×${it.amt}`).join('　');
+
+      // 盗賊強奪などと同じ盤面中央カットインカードで資源ゲットを演出！
+      const overlay = $('event-fx-overlay');
+      if (overlay && overlay.classList.contains('hidden')) {
+        clearTimeout(eventFxTimer);
+        overlay.innerHTML = `
+          <div class="event-fx-card theme-emerald">
+            <div class="event-fx-icon">${iconsStr}</div>
+            <div class="event-fx-title">✨ 資源ゲット！</div>
+            <div class="event-fx-sub">${escapeHtml(detailStr)}</div>
+          </div>`;
+        overlay.classList.remove('hidden');
+        gainCutInTimer = setTimeout(() => {
+          overlay.classList.add('hidden');
+        }, 1550);
+      }
     }
   }
 
