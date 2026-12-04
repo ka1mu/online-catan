@@ -963,6 +963,10 @@
       const need = g.pendingDiscards[state.me.id];
       return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
+    if (g.phase === 'ck_discard_progress') {
+      const waitMe = (g.ck?.pendingProgressDiscard || []).includes(state.me.id);
+      return waitMe ? '🃏 進歩カード上限(4枚)超過：山札の底へ戻すカードを1枚選んでください' : '🃏 他のプレイヤーが不要な進歩カードを選択中…';
+    }
     if (g.phase === 'ck_aqueduct') {
       const waitMe = (g.ck?.pendingAqueduct || []).includes(state.me.id);
       return waitMe ? '💧 水道橋（科学Lv3）：好きな資源を1枚選んでください' : '💧 他のプレイヤーが水道橋で資源を選択中…';
@@ -2112,9 +2116,9 @@
     } else if (helpTab === 'cards' && isCk) {
       bodyHtml = `
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">⚠️ 進歩カードの使用ルール</h4>
-          <div>・手札上限は<strong>4枚</strong>。勝利点カード（印刷機・憲法）は引いた瞬間に即時 +1VP（上限に含まない）。</div>
-          <div>・<strong>1ターンに何枚でも使用可能</strong>（引いたターンでも使用可）。ただし<strong>⚗️錬金術のみサイコロを振る前専用</strong>です。</div>
+          <h4 style="margin-bottom:4px">⚠️ 進歩カードの使用ルール（公式準拠）</h4>
+          <div>・手札上限は<strong>4枚</strong>。5枚目を引いた場合、他人のターンなら即座に好きな1枚を選んで山札の底へ戻し、自分のターンならターン終了時までに4枚以下にします（印刷機・憲法は即時+1VPで上限外）。</div>
+          <div>・<strong>1ターンに何枚でも使用可能</strong>（引いたターンでも使用可）。ただし<strong>⚗️錬金術師のみサイコロを振る前専用</strong>です。</div>
         </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
           <h4 style="margin-bottom:4px">🟡 商業（Trade）の進歩カード（全18枚）</h4>
@@ -2187,6 +2191,15 @@
       if (state.modalType !== 'discard') openDiscardModal(discardNeed);
       return;
     } else if (state.modalType === 'discard') {
+      closeModal();
+    }
+
+    // 1.4. 騎士カタン：進歩カード5枚以上所持時の破棄選択（公式ルール）
+    if (g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id)) {
+      if (state.diceRolling) return;
+      if (state.modalType !== 'progress_discard') openProgressDiscardModal();
+      return;
+    } else if (state.modalType === 'progress_discard') {
       closeModal();
     }
 
@@ -2277,6 +2290,35 @@
     };
     render();
   }
+
+  function openProgressDiscardModal() {
+    const meP = getMePlayer();
+    const cards = meP?.progressCards || [];
+    const needDrop = Math.max(1, cards.length - 4);
+    const btns = cards.map((c) => {
+      const info = ckCardInfo(c);
+      return `<button class="btn btn-sm btn-danger" style="text-align:left;padding:8px 10px" onclick="window._discardProgressCard(${c.id})">
+        <strong>${info.icon} ${escapeHtml(info.name)}</strong><br>
+        <small style="opacity:0.85">${escapeHtml(info.desc)}</small>
+      </button>`;
+    }).join('');
+    openModal('progress_discard', `
+      <h3>🃏 進歩カード上限（4枚）超過</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">現在 ${cards.length}枚 所持しています。山札の底へ戻すカードを <strong>${needDrop}枚</strong> 選んでください：</p>
+      <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+    `);
+  }
+  window._discardProgressCard = (cardId) => {
+    sendAction({ type: 'discard_progress_card', cardId }, () => {
+      closeModal();
+      setTimeout(() => {
+        const g = state.game;
+        if (g && g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id)) {
+          openProgressDiscardModal();
+        }
+      }, 60);
+    });
+  };
 
   function openAqueductModal() {
     const btns = RESOURCES.map((r) =>

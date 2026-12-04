@@ -398,7 +398,24 @@ function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = n
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
-  // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
+  // 1. 騎士カタン：進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  if (game.phase === 'ck_discard_progress') {
+    for (const pid of [...(game.ck?.pendingProgressDiscard || [])]) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot && p.progressCards.length > 4) {
+        // 既に自分が商人を持っている2枚目の商人や、今すぐ使いにくいカードを優先して戻す
+        const sorted = [...p.progressCards].sort((a, b) => {
+          const valA = a.type === 'alchemist' ? 9 : a.type === 'crane' ? 8 : a.type === 'medicine' ? 8 : a.type === 'merchant' && game.ck.merchantOwnerId === pid ? 1 : 5;
+          const valB = b.type === 'alchemist' ? 9 : b.type === 'crane' ? 8 : b.type === 'medicine' ? 8 : b.type === 'merchant' && game.ck.merchantOwnerId === pid ? 1 : 5;
+          return valA - valB;
+        });
+        game.discardProgressCard(pid, sorted[0].id);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_aqueduct') {
     for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
       const p = game.getPlayer(pid);

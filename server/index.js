@@ -431,6 +431,9 @@ io.on('connection', (socket) => {
         case 'choose_aqueduct':
           g.chooseAqueductResource(pid, payload.resource);
           break;
+        case 'discard_progress_card':
+          g.discardProgressCard(pid, payload.cardId);
+          break;
         case 'choose_metropolis_city':
           g.chooseMetropolisCity(pid, payload.vertexId);
           break;

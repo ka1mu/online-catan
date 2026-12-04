@@ -4717,6 +4717,8 @@ class CatanGame {
       freeKnightLevel: 0,      // 投降兵で無料配置する騎士のレベル
       freeKnightActive: false, // 投降兵で無料配置する騎士の活性状態（公式ルール引き継ぎ）
       pendingAqueduct: [],     // 科学Lv3（水道橋）で好きな資源を1枚選ぶ待ちプレイヤーID一覧
+      pendingProgressDiscard: [], // 進歩カード5枚以上所持で選んで捨てる待ちプレイヤーID一覧
+      postProgressDiscardPhase: null, // 進歩カード破棄完了後に復帰するフェーズ
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -5346,13 +5348,13 @@ class CatanGame {
           .map((id) => `${this.getPlayer(id).name}(${this.pendingDiscards[id]}枚)`)
           .join('、');
         this.addLog(`💥 7が出た！バースト発生：${names} は手札を半分捨ててください。`);
-        this.phase = 'discard';
+        this._setPhaseOrProgressDiscard('discard');
       } else if (this.mode === 'ck' && !this.ck.barbarianFirstAttackDone) {
         this.addLog(`⛵ 初回の蛮族襲来前のため、盗賊は移動しません。`);
-        this.phase = 'main';
+        this._setPhaseOrProgressDiscard('main');
       } else {
         this.addLog(`🏴‍☠️ 7が出た！${p.name} は盗賊を移動させてください。`);
-        this.phase = 'robber_move';
+        this._setPhaseOrProgressDiscard('robber_move');
       }
       return this.lastDice;
     }
@@ -5483,9 +5485,9 @@ class CatanGame {
     if (this.mode === 'ck' && this.ck.pendingAqueduct.length > 0) {
       const aqNames = this.ck.pendingAqueduct.map((id) => this.getPlayer(id)?.name || '').join('・');
       this.addLog(`💧 水道橋（科学Lv3）発動！${aqNames} は好きな資源を1枚選んでください。`);
-      this.phase = 'ck_aqueduct';
+      this._setPhaseOrProgressDiscard('ck_aqueduct');
     } else {
-      this.phase = 'main';
+      this._setPhaseOrProgressDiscard('main');
     }
     return this.lastDice;
   }
@@ -6125,6 +6127,14 @@ class CatanGame {
   endTurn(playerId) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
+    // 公式ルール：自分のターン中に進歩カードを5枚以上持っている場合、ターン終了前に4枚以下へ選んで捨てる
+    if (this.mode === 'ck' && this.currentPlayer().progressCards.length > 4) {
+      this.ck.pendingProgressDiscard = [playerId];
+      this.ck.postProgressDiscardPhase = 'end_turn';
+      this.phase = 'ck_discard_progress';
+      this.addLog(`🃏 ${this.currentPlayer().name} は進歩カードが上限(4枚)を超えているため、山札の底へ戻すカードを選んでください。`);
+      return;
+    }
     this._recordReviewMoment(this.currentPlayer(), 'main', 'end_turn', '⏭️ 温存してターン終了', null);
     this.activeTrade = null;
     this._clearUndo();
@@ -6324,16 +6334,56 @@ class CatanGame {
       if (this.currentPlayer()?.id === player.id) this.checkVictory();
       return { type, meta };
     }
-    if (player.progressCards.length >= 4) {
-      // 上限4枚のときは引いたカードを山札の底へ戻す（消滅バグ防止）
-      deck.unshift(type);
-      this.addLog(`🃏 ${player.name} の進歩カードが上限(4枚)のため、獲得をスキップしました。`);
-      return null;
-    }
     const card = { id: this.devCardSeq++, type, track, meta };
     player.progressCards.push(card);
     this.addLog(`${CK_TRACKS[track].icon} ${player.name} が${CK_TRACKS[track].name}の進歩カードを獲得！`);
+    // 公式ルール：手札上限は4枚。他人のターンに5枚目を引いたら即座に1枚選んで山札の底へ戻す
+    if (player.progressCards.length > 4 && this.currentPlayer()?.id !== player.id) {
+      if (!Array.isArray(this.ck.pendingProgressDiscard)) this.ck.pendingProgressDiscard = [];
+      if (!this.ck.pendingProgressDiscard.includes(player.id)) {
+        this.ck.pendingProgressDiscard.push(player.id);
+      }
+      this.addLog(`🃏 ${player.name} は進歩カードが5枚になったため、1枚選んで山札の底へ戻します。`);
+    }
     return card;
+  }
+
+  _setPhaseOrProgressDiscard(nextPhase) {
+    if (this.mode === 'ck' && Array.isArray(this.ck.pendingProgressDiscard) && this.ck.pendingProgressDiscard.length > 0) {
+      this.ck.postProgressDiscardPhase = nextPhase;
+      this.phase = 'ck_discard_progress';
+    } else {
+      this.phase = nextPhase;
+    }
+  }
+
+  discardProgressCard(playerId, cardId) {
+    if (this.mode !== 'ck' || this.phase !== 'ck_discard_progress') {
+      throw new Error('今は進歩カードの破棄フェーズではありません');
+    }
+    if (!Array.isArray(this.ck.pendingProgressDiscard) || !this.ck.pendingProgressDiscard.includes(playerId)) {
+      throw new Error('あなたは進歩カードを捨てる必要がありません');
+    }
+    const p = this.getPlayer(playerId);
+    if (!p) throw new Error('プレイヤーが見つかりません');
+    const idx = p.progressCards.findIndex((c) => c.id === Number(cardId));
+    if (idx < 0) throw new Error('その進歩カードを持っていません');
+    const removed = this._consumeProgressCard(p, idx);
+    this.addLog(`🃏 ${p.name} が上限超過のため進歩カード1枚を山札の底へ戻しました。`);
+    if (p.progressCards.length <= 4) {
+      this.ck.pendingProgressDiscard = this.ck.pendingProgressDiscard.filter((id) => id !== playerId);
+    }
+    if (this.ck.pendingProgressDiscard.length === 0) {
+      const nextP = this.ck.postProgressDiscardPhase || 'main';
+      this.ck.postProgressDiscardPhase = null;
+      if (nextP === 'end_turn') {
+        this.phase = 'main';
+        this.endTurn(this.currentPlayer().id);
+      } else {
+        this.phase = nextP;
+      }
+    }
+    return removed;
   }
 
   _consumeProgressCard(player, idx) {
@@ -7317,6 +7367,7 @@ class CatanGame {
         bishopActive: this.ck.bishopActive,
         freeKnightLevel: this.ck.freeKnightLevel,
         pendingAqueduct: this.ck.pendingAqueduct || [],
+        pendingProgressDiscard: this.ck.pendingProgressDiscard || [],
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,
@@ -7840,7 +7891,24 @@ function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = n
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
-  // 1. 7バースト破棄（小麦・鉄鉱石を優先的に温存）
+  // 1. 騎士カタン：進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  if (game.phase === 'ck_discard_progress') {
+    for (const pid of [...(game.ck?.pendingProgressDiscard || [])]) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot && p.progressCards.length > 4) {
+        // 既に自分が商人を持っている2枚目の商人や、今すぐ使いにくいカードを優先して戻す
+        const sorted = [...p.progressCards].sort((a, b) => {
+          const valA = a.type === 'alchemist' ? 9 : a.type === 'crane' ? 8 : a.type === 'medicine' ? 8 : a.type === 'merchant' && game.ck.merchantOwnerId === pid ? 1 : 5;
+          const valB = b.type === 'alchemist' ? 9 : b.type === 'crane' ? 8 : b.type === 'medicine' ? 8 : b.type === 'merchant' && game.ck.merchantOwnerId === pid ? 1 : 5;
+          return valA - valB;
+        });
+        game.discardProgressCard(pid, sorted[0].id);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_aqueduct') {
     for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
       const p = game.getPlayer(pid);
