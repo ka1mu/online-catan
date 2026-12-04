@@ -173,21 +173,32 @@
             if (data.reconnectPlayerId) {
               const ex = room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot);
               if (ex) {
-                res = { ok: true, code: room.code, playerId: ex.id };
+                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true };
                 sendBroadcast('rpc_res', { reqId, res });
-                setTimeout(hostBroadcastState, 120);
+                setTimeout(hostBroadcastState, 160);
+                setTimeout(hostBroadcastState, 520);
                 return;
               }
             }
             const cleanName = String(data.name || '').trim().slice(0, 16);
             if (!cleanName) throw new Error('名前を入力してください');
-            if (room.game) throw new Error('この部屋はすでにゲームが始まっています');
+            // 同じ名前の既存非Botプレイヤーがいれば、ロビーでも試合中でも元の席へ再入室を許可！
+            const sameName = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId);
+            if (sameName) {
+              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true };
+              sendBroadcast('rpc_res', { reqId, res });
+              setTimeout(hostBroadcastState, 160);
+              setTimeout(hostBroadcastState, 520);
+              return;
+            }
+            if (room.game) throw new Error('この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室できます）');
             if (room.players.length >= 4) throw new Error('この部屋は満員（4人）です');
             const newId = makeId();
             room.players.push({ id: newId, name: cleanName, isBot: false });
             res = { ok: true, code: room.code, playerId: newId };
             sendBroadcast('rpc_res', { reqId, res });
-            setTimeout(hostBroadcastState, 120);
+            setTimeout(hostBroadcastState, 160);
+            setTimeout(hostBroadcastState, 520);
             return;
           } else if (event === 'game_action') {
             res = executeHostAction(senderId, data);

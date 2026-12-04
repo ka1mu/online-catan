@@ -3701,6 +3701,15 @@ class CatanGame {
     const commDemands = { cloth: {}, paper: {}, coin: {} };
     const TERRAIN_TO_COMM = { sheep: 'cloth', wood: 'paper', ore: 'coin' };
 
+    const vertexGainMap = new Map(); // vertexId -> { vertexId, playerId, items: [{ key, amt }] }
+    const addVertexGain = (vid, pid, key, amt) => {
+      if (!vertexGainMap.has(vid)) vertexGainMap.set(vid, { vertexId: vid, playerId: pid, items: [] });
+      const entry = vertexGainMap.get(vid);
+      const ex = entry.items.find((x) => x.key === key);
+      if (ex) ex.amt += amt;
+      else entry.items.push({ key, amt });
+    };
+
     for (const hex of this.board.hexes) {
       if (hex.number !== sum || hex.terrain === 'desert') continue;
       const isBlocked = hex.id === this.board.robberHexId;
@@ -3718,14 +3727,25 @@ class CatanGame {
           demands[hex.terrain][v.owner] = (demands[hex.terrain][v.owner] || 0) + 1;
           const cm = TERRAIN_TO_COMM[hex.terrain];
           commDemands[cm][v.owner] = (commDemands[cm][v.owner] || 0) + 1;
+          addVertexGain(vid, v.owner, hex.terrain, 1);
+          addVertexGain(vid, v.owner, cm, 1);
         } else {
           demands[hex.terrain][v.owner] = (demands[hex.terrain][v.owner] || 0) + mult;
+          addVertexGain(vid, v.owner, hex.terrain, mult);
         }
       }
     }
 
     const gainSummary = [];
     const gainedByPlayer = new Set();
+    const gainsByPlayer = {};
+    const recordGain = (pid, key, amt) => {
+      if (!gainsByPlayer[pid]) gainsByPlayer[pid] = [];
+      const ex = gainsByPlayer[pid].find((x) => x.key === key);
+      if (ex) ex.amt += amt;
+      else gainsByPlayer[pid].push({ key, amt });
+    };
+
     for (const r of RESOURCES) {
       const entries = Object.entries(demands[r]);
       if (entries.length === 0) continue;
@@ -3737,6 +3757,7 @@ class CatanGame {
           if (got > 0) {
             pl.luck.actualGainedByDice += got;
             gainedByPlayer.add(pid);
+            recordGain(pid, r, got);
             gainSummary.push(`${pl.name}:${RESOURCE_META[r].icon}×${got}`);
           }
         }
@@ -3756,6 +3777,7 @@ class CatanGame {
             pl.commodities[cm] += got;
             pl.luck.actualGainedByDice += got;
             gainedByPlayer.add(pid);
+            recordGain(pid, cm, got);
             gainSummary.push(`${pl.name}:${COMMODITY_META[cm].icon}×${got}`);
           }
         }
@@ -3767,6 +3789,7 @@ class CatanGame {
             // Bot は手札で一番少ない資源を自動獲得
             const leastRes = [...RESOURCES].sort((a, b) => pl.resources[a] - pl.resources[b])[0];
             if (this.giveFromBank(pl, leastRes, 1) > 0) {
+              recordGain(pl.id, leastRes, 1);
               gainSummary.push(`${pl.name}(水道橋):${RESOURCE_META[leastRes].icon}×1`);
             }
           } else {
@@ -3776,6 +3799,9 @@ class CatanGame {
         }
       }
     }
+
+    this.lastDice.gainsByPlayer = gainsByPlayer;
+    this.lastDice.gainVertices = [...vertexGainMap.values()];
 
     for (const pl of this.players) {
       pl.luck.luckScore = Math.round((pl.luck.actualGainedByDice - pl.luck.expectedGainedByDice) * 10) / 10;

@@ -49,6 +49,7 @@
     finishedShown: false,
     lastAnimatedRollSeq: 0,
     diceLandedSeq: 0,
+    activeGainFxSeq: 0,
     lastAnimatedEventSeq: 0,
     stealAnimating: false,
     diceRolling: false,
@@ -271,7 +272,10 @@
         clearInterval(diceAnimTimer);
         renderStage(dice.d1, dice.d2, false, true);
         state.diceLandedSeq = dice.seq;
-        // サイコロ着地と同時に手札増加・資源・水色枠・ボタン等を一斉に反映！
+        // サイコロ着地と同時に手札増加・資源獲得エフェクト・水色枠・ボタン等を一斉に反映！
+        if (dice.kind !== 'order' && dice.gainVertices?.length > 0) {
+          triggerResourceGainFx(dice);
+        }
         if (state.game) {
           renderAll();
         }
@@ -341,6 +345,7 @@
       if (!res?.ok) return showToast(res?.error || '部屋の作成に失敗しました');
       sessionStorage.setItem('catan_code', res.code);
       sessionStorage.setItem('catan_pid', res.playerId);
+      localStorage.setItem(`catan_pid_${res.code}`, res.playerId);
       showToast(`部屋 ${res.code} を作成しました！`, true);
     });
   });
@@ -350,11 +355,13 @@
     const code = $('input-code').value.replace(/\D/g, '');
     if (!name) return showToast('名前を入力してください');
     if (code.length !== 6) return showToast('6桁の部屋コードを入力してください');
-    socket.emit('join_room', { code, name }, (res) => {
+    const savedPidForRoom = localStorage.getItem(`catan_pid_${code}`) || undefined;
+    socket.emit('join_room', { code, name, reconnectPlayerId: savedPidForRoom }, (res) => {
       if (!res?.ok) return showToast(res?.error || '参加に失敗しました');
       sessionStorage.setItem('catan_code', res.code);
       sessionStorage.setItem('catan_pid', res.playerId);
-      showToast(`部屋 ${res.code} に参加しました！`, true);
+      localStorage.setItem(`catan_pid_${res.code}`, res.playerId);
+      showToast(res.rejoined ? `部屋 ${res.code} に再入室しました！` : `部屋 ${res.code} に参加しました！`, true);
     });
   });
 
@@ -637,6 +644,20 @@
           </g>`;
       }
     }
+    // 7. 資源獲得フローティングSVGエフェクト（サイコロ着地直後の1.7秒間）
+    if (g.lastDice && g.lastDice.seq === state.activeGainFxSeq && g.lastDice.gainVertices?.length > 0) {
+      for (const gv of g.lastDice.gainVertices) {
+        const v = b.vertices[gv.vertexId];
+        if (!v) continue;
+        const txt = gv.items.map((it) => `+${cardMeta(it.key).icon}${it.amt > 1 ? `×${it.amt}` : ''}`).join(' ');
+        const isMine = gv.playerId === state.me?.id;
+        html += `
+          <g transform="translate(${v.x},${v.y - 20})" pointer-events="none">
+            <text class="gain-float-svg" text-anchor="middle" font-size="${isMine ? '15' : '12'}" font-weight="900" fill="${isMine ? '#6ee7b7' : '#fde68a'}" stroke="#0f172a" stroke-width="3.2" paint-order="stroke">${txt}</text>
+          </g>`;
+      }
+    }
+
     svg.innerHTML = html;
   }
 
@@ -885,11 +906,9 @@
             <polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" />
           </g>`;
       } else if (v.building === 'city') {
-        const wallStroke = pl.color.id === 'white' ? '#0f172a' : '#fff';
         const metroSpire = v.metropolis
           ? `<g pointer-events="none">
-               <polygon points="-8,-15 4,-29 16,-15" fill="#fbbf24" stroke="#78350f" stroke-width="1.8" stroke-linejoin="round" />
-               <text x="4" y="-27" text-anchor="middle" font-size="13">👑</text>
+               <polygon points="-2,-15 -2,-24 4.5,-32 11,-24 11,-15" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round" />
              </g>`
           : '';
         html += `
@@ -898,7 +917,7 @@
             ${metroSpire}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
             <text y="3" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">★</text>
-            ${v.cityWall ? `<path d="M-19,15 L-19,4 L-14,4 L-14,8 L-9,8 L-9,4 L-4,4 L-4,8 L4,8 L4,4 L9,4 L9,8 L14,8 L14,4 L19,4 L19,15 Z" fill="${pl.color.hex}" stroke="${wallStroke}" stroke-width="1.8" stroke-linejoin="round" />` : ''}
+            ${v.cityWall ? `<path d="M-19,15 L-19,4 L-14,4 L-14,8 L-9,8 L-9,4 L-4,4 L-4,8 L4,8 L4,4 L9,4 L9,8 L14,8 L14,4 L19,4 L19,15 Z" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round" />` : ''}
           </g>`;
       }
     }
@@ -965,6 +984,20 @@
           html += `<polygon points="${pts}" fill="none" stroke="#34d399" stroke-width="4.5" stroke-dasharray="6 3" pointer-events="none" />`;
           html += `<text x="${hex.x}" y="${hex.y - 34}" text-anchor="middle" font-size="12" font-weight="900" fill="#34d399" stroke="#0f172a" stroke-width="3" paint-order="stroke" pointer-events="none">AI ${topItem.recommendPct}%</text>`;
         }
+      }
+    }
+
+    // 7. 資源獲得フローティングSVGエフェクト（サイコロ着地直後の1.7秒間）
+    if (g.lastDice && g.lastDice.seq === state.activeGainFxSeq && g.lastDice.gainVertices?.length > 0) {
+      for (const gv of g.lastDice.gainVertices) {
+        const v = b.vertices[gv.vertexId];
+        if (!v) continue;
+        const txt = gv.items.map((it) => `+${cardMeta(it.key).icon}${it.amt > 1 ? `×${it.amt}` : ''}`).join(' ');
+        const isMine = gv.playerId === state.me?.id;
+        html += `
+          <g transform="translate(${v.x},${v.y - 20})" pointer-events="none">
+            <text class="gain-float-svg" text-anchor="middle" font-size="${isMine ? '15' : '12'}" font-weight="900" fill="${isMine ? '#6ee7b7' : '#fde68a'}" stroke="#0f172a" stroke-width="3.2" paint-order="stroke">${txt}</text>
+          </g>`;
       }
     }
 
@@ -2827,6 +2860,32 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   window._confirmProgressCard = (cardId, options) => {
     sendAction({ type: 'play_progress_card', cardId, options: options || {} }, closeModal);
   };
+
+  let gainFxTimer = null;
+  function triggerResourceGainFx(dice) {
+    state.activeGainFxSeq = dice.seq;
+    clearTimeout(gainFxTimer);
+    gainFxTimer = setTimeout(() => {
+      if (state.activeGainFxSeq === dice.seq) {
+        state.activeGainFxSeq = 0;
+        if (state.game) renderBoard();
+      }
+    }, 1750);
+
+    const myId = state.me?.id;
+    const myGains = myId && dice.gainsByPlayer ? dice.gainsByPlayer[myId] : null;
+    if (myGains && myGains.length > 0) {
+      const old = document.getElementById('gain-banner-fx');
+      if (old) old.remove();
+      const div = document.createElement('div');
+      div.id = 'gain-banner-fx';
+      div.className = 'gain-banner';
+      const itemsHtml = myGains.map((it) => `<span>${cardMeta(it.key).icon}${cardMeta(it.key).short}×${it.amt}</span>`).join(' ');
+      div.innerHTML = `<span>✨ 資源獲得</span> ${itemsHtml}`;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 1900);
+    }
+  }
 
   window._closeModal = closeModal;
 

@@ -139,19 +139,21 @@ io.on('connection', (socket) => {
     const cleanName = String(name || '').trim().slice(0, 16);
     if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
 
+    // 同じ名前の既存非Botプレイヤーがいれば、ロビー・試合中問わず元の席へ即再入室（復帰）を許可！
+    const sameNamePlayer = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId)
+      || room.players.find((p) => !p.isBot && !p.socketId && p.name === cleanName);
+    if (sameNamePlayer) {
+      sameNamePlayer.socketId = socket.id;
+      currentRoomCode = cleanCode;
+      currentPlayerId = sameNamePlayer.id;
+      socket.join(cleanCode);
+      cb?.({ ok: true, code: cleanCode, playerId: sameNamePlayer.id, rejoined: true });
+      broadcastRoom(room);
+      return;
+    }
+
     if (room.game) {
-      // ゲーム開始後でも同名の切断プレイヤーがいれば復帰を許可
-      const disc = room.players.find((p) => !p.isBot && !p.socketId && p.name === cleanName);
-      if (disc) {
-        disc.socketId = socket.id;
-        currentRoomCode = cleanCode;
-        currentPlayerId = disc.id;
-        socket.join(cleanCode);
-        cb?.({ ok: true, code: cleanCode, playerId: disc.id });
-        broadcastRoom(room);
-        return;
-      }
-      return cb?.({ ok: false, error: 'この部屋はすでにゲームが始まっています' });
+      return cb?.({ ok: false, error: 'この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室できます）' });
     }
 
     if (room.players.length >= 4) {
