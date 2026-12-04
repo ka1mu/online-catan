@@ -207,18 +207,26 @@ for (const k of FEATS) {
   learnedCkValueWeights[k] = Math.round(theta[k] * 1000) / 1000;
 }
 
-// Stage 1b: 2層残差ニューラルネット (31 -> 32 tanh -> 1)
+// Stage 1b: 2層残差ニューラルネット (36 -> 48 tanh -> 1)
+//           AdamW + Cosine Annealing + Train/Val分割（検証ロス最小のベスト重みを自動採用）
 const D = FEATS.length;
-const H = 32;
+const H = 48;
 const randInit = (s) => (Math.random() - 0.5) * 2 * s;
 const mlp = {
-  W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.16))),
+  W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.14))),
   b1: new Array(H).fill(0),
   W2: Array.from({ length: H }, () => randInit(0.08)),
   b2: 0,
 };
 
-const nnSamples = samples.map((s) => ({
+// Adam モーメントバッファ
+const mW1 = Array.from({ length: H }, () => new Array(D).fill(0));
+const vW1 = Array.from({ length: H }, () => new Array(D).fill(0));
+const mb1 = new Array(H).fill(0), vb1 = new Array(H).fill(0);
+const mW2 = new Array(H).fill(0), vW2 = new Array(H).fill(0);
+let mb2 = 0, vb2 = 0;
+
+const allNnSamples = samples.map((s) => ({
   winnerIdx: s.winnerIdx,
   linLogits: s.playerFeatures.map((f) => {
     let z = 0;
@@ -228,16 +236,59 @@ const nnSamples = samples.map((s) => ({
   vecs: s.playerFeatures.map((f) => featuresToVec(f, FEATS)),
 }));
 
-console.log(`🧠 Stage 1b (騎士カタン): 2層残差MLP (${D}→${H}→1) を誤差逆伝播法で学習中...`);
-const nnEpochs = 60;
-const nnLr = 0.055;
-const nnL2 = 0.002;
+// シャッフルして 85% Train / 15% Val に分割（過学習防止）
+for (let i = allNnSamples.length - 1; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [allNnSamples[i], allNnSamples[j]] = [allNnSamples[j], allNnSamples[i]];
+}
+const valSplit = Math.floor(allNnSamples.length * 0.85);
+const trainSamples = allNnSamples.slice(0, valSplit);
+const valSamples = allNnSamples.slice(valSplit);
+
+function evalNll(dataset, model) {
+  let loss = 0;
+  for (const s of dataset) {
+    const logits = [];
+    for (let i = 0; i < 4; i++) {
+      const v = s.vecs[i];
+      let zNn = model.b2;
+      for (let h = 0; h < H; h++) {
+        let pre = model.b1[h];
+        const row = model.W1[h];
+        for (let j = 0; j < D; j++) pre += row[j] * v[j];
+        zNn += model.W2[h] * Math.tanh(pre);
+      }
+      logits.push(s.linLogits[i] + zNn);
+    }
+    const maxZ = Math.max(...logits);
+    const exps = logits.map((z) => Math.exp(Math.max(-30, Math.min(30, z - maxZ))));
+    const sumE = exps.reduce((a, b) => a + b, 0) || 1;
+    loss -= Math.log(Math.max(1e-9, exps[s.winnerIdx] / sumE));
+  }
+  return loss / Math.max(1, dataset.length);
+}
+
+console.log(`🧠 Stage 1b (騎士カタン): 2層残差MLP (${D}→${H}→1) を AdamW + Cosine LR で学習中 (Train=${trainSamples.length} / Val=${valSamples.length})...`);
+const nnEpochs = 65;
+const baseLr = 0.008;
+const weightDecay = 0.004;
 const batchSize = 128;
+const beta1 = 0.9, beta2 = 0.999, eps = 1e-8;
+let adamStep = 0;
+let bestValNll = Infinity;
+let bestMlpSnap = null;
 
 for (let ep = 0; ep < nnEpochs; ep++) {
-  let totalNll = 0;
-  for (let start = 0; start < nnSamples.length; start += batchSize) {
-    const end = Math.min(nnSamples.length, start + batchSize);
+  // エポックごとに訓練データをシャッフル
+  for (let i = trainSamples.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [trainSamples[i], trainSamples[j]] = [trainSamples[j], trainSamples[i]];
+  }
+  // Cosine Annealing 学習率
+  const curLr = baseLr * (0.1 + 0.9 * 0.5 * (1 + Math.cos(Math.PI * ep / nnEpochs)));
+
+  for (let start = 0; start < trainSamples.length; start += batchSize) {
+    const end = Math.min(trainSamples.length, start + batchSize);
     const bs = end - start;
     const gW1 = Array.from({ length: H }, () => new Array(D).fill(0));
     const gb1 = new Array(H).fill(0);
@@ -245,7 +296,7 @@ for (let ep = 0; ep < nnEpochs; ep++) {
     let gb2 = 0;
 
     for (let idx = start; idx < end; idx++) {
-      const s = nnSamples[idx];
+      const s = trainSamples[idx];
       const hActs = [];
       const logits = [];
       for (let i = 0; i < 4; i++) {
@@ -268,7 +319,6 @@ for (let ep = 0; ep < nnEpochs; ep++) {
       const exps = logits.map((z) => Math.exp(Math.max(-30, Math.min(30, z - maxZ))));
       const sumE = exps.reduce((a, b) => a + b, 0) || 1;
       const probs = exps.map((e) => e / sumE);
-      totalNll -= Math.log(Math.max(1e-9, probs[s.winnerIdx]));
 
       for (let i = 0; i < 4; i++) {
         const diff = probs[i] - (i === s.winnerIdx ? 1 : 0);
@@ -285,27 +335,59 @@ for (let ep = 0; ep < nnEpochs; ep++) {
       }
     }
 
+    adamStep += 1;
+    const bc1 = 1 - Math.pow(beta1, adamStep);
+    const bc2 = 1 - Math.pow(beta2, adamStep);
     const invBs = 1 / bs;
-    mlp.b2 -= nnLr * (gb2 * invBs);
+
+    const gb2Avg = gb2 * invBs;
+    mb2 = beta1 * mb2 + (1 - beta1) * gb2Avg;
+    vb2 = beta2 * vb2 + (1 - beta2) * gb2Avg * gb2Avg;
+    mlp.b2 -= curLr * (mb2 / bc1) / (Math.sqrt(vb2 / bc2) + eps);
+
     for (let h = 0; h < H; h++) {
-      mlp.W2[h] -= nnLr * (gW2[h] * invBs + nnL2 * mlp.W2[h]);
-      mlp.b1[h] -= nnLr * (gb1[h] * invBs);
+      const g2 = gW2[h] * invBs + weightDecay * mlp.W2[h];
+      mW2[h] = beta1 * mW2[h] + (1 - beta1) * g2;
+      vW2[h] = beta2 * vW2[h] + (1 - beta2) * g2 * g2;
+      mlp.W2[h] -= curLr * (mW2[h] / bc1) / (Math.sqrt(vW2[h] / bc2) + eps);
+
+      const gb = gb1[h] * invBs;
+      mb1[h] = beta1 * mb1[h] + (1 - beta1) * gb;
+      vb1[h] = beta2 * vb1[h] + (1 - beta2) * gb * gb;
+      mlp.b1[h] -= curLr * (mb1[h] / bc1) / (Math.sqrt(vb1[h] / bc2) + eps);
+
+      const row = mlp.W1[h], gRow = gW1[h], mRow = mW1[h], vRow = vW1[h];
       for (let j = 0; j < D; j++) {
-        mlp.W1[h][j] -= nnLr * (gW1[h][j] * invBs + nnL2 * mlp.W1[h][j]);
+        const g1 = gRow[j] * invBs + weightDecay * row[j];
+        mRow[j] = beta1 * mRow[j] + (1 - beta1) * g1;
+        vRow[j] = beta2 * vRow[j] + (1 - beta2) * g1 * g1;
+        row[j] -= curLr * (mRow[j] / bc1) / (Math.sqrt(vRow[j] / bc2) + eps);
       }
     }
   }
-  if (ep === nnEpochs - 1) {
-    console.log(`  ✓ V_ck(s) 2層残差MLP 学習完了（最終NLL=${(totalNll / Math.max(1, nnSamples.length)).toFixed(3)}）`);
+
+  const valNll = evalNll(valSamples, mlp);
+  if (valNll < bestValNll) {
+    bestValNll = valNll;
+    bestMlpSnap = {
+      W1: mlp.W1.map((r) => [...r]),
+      b1: [...mlp.b1],
+      W2: [...mlp.W2],
+      b2: mlp.b2,
+    };
   }
 }
 
+const finalMlp = bestMlpSnap || mlp;
+const trainNllFinal = evalNll(trainSamples, finalMlp);
+console.log(`  ✓ V_ck(s) AdamW 2層残差MLP (${D}→${H}→1) 学習完了（Train NLL=${trainNllFinal.toFixed(3)} / Best Val NLL=${bestValNll.toFixed(3)}）`);
+
 const round3 = (x) => Math.round(x * 1000) / 1000;
 const learnedCkMlp = {
-  W1: mlp.W1.map((row) => row.map(round3)),
-  b1: mlp.b1.map(round3),
-  W2: mlp.W2.map(round3),
-  b2: round3(mlp.b2),
+  W1: finalMlp.W1.map((row) => row.map(round3)),
+  b1: finalMlp.b1.map(round3),
+  W2: finalMlp.W2.map(round3),
+  b2: round3(finalMlp.b2),
 };
 setGlobalCkModel(learnedCkValueWeights, learnedCkMlp);
 

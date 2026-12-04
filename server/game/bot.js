@@ -127,6 +127,113 @@ function edgeScore(game, eid, weights, playerId) {
   return best;
 }
 
+// 錬金術（Alchemist）：自分の生産最大＆相手生産最小＆進歩カード獲得条件を満たす最適な (d1, d2) を算出
+function chooseBestAlchemistDice(game, cur) {
+  let best = { d1: 4, d2: 4, score: -1e9 };
+  const maxLv = Math.max(cur.cityTracks?.trade || 0, cur.cityTracks?.science || 0, cur.cityTracks?.politics || 0);
+  for (let d1 = 1; d1 <= 6; d1++) {
+    for (let d2 = 1; d2 <= 6; d2++) {
+      const sum = d1 + d2;
+      if (sum === 7) continue;
+      let myGain = 0;
+      let oppGain = 0;
+      for (const h of game.board.hexes) {
+        if (h.number !== sum || h.terrain === 'desert' || h.id === game.board.robberHexId) continue;
+        for (const vid of h.vertexIds) {
+          const v = game.board.vertices[vid];
+          if (!v.owner) continue;
+          const mult = v.building === 'city' ? 2.4 : 1.0;
+          if (v.owner === cur.id) myGain += mult;
+          else oppGain += mult;
+        }
+      }
+      const progBonus = (maxLv >= 1 && d1 <= maxLv + 1) ? 1.2 : 0;
+      const sc = myGain * 2.5 - oppGain * 0.9 + progBonus;
+      if (sc > best.score) best = { d1, d2, score: sc };
+    }
+  }
+  return { d1: best.d1, d2: best.d2 };
+}
+
+// 騎士カタン進歩カードのインテリジェントな対象選択
+function buildSmartProgressOptions(game, cur, pc) {
+  const bestMonoRes = [...RESOURCES].sort((a, b) =>
+    game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[b], 0) -
+    game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[a], 0)
+  )[0];
+  const bestMonoComm = [...COMMODITIES].sort((a, b) =>
+    game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[b] || 0), 0) -
+    game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[a] || 0), 0)
+  )[0];
+  const mostOwnedCard = [...RESOURCES, ...COMMODITIES].sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a))[0];
+
+  const opts = { card: mostOwnedCard, resource: bestMonoRes, commodity: bestMonoComm };
+
+  if (pc.type === 'deserter') {
+    const enemyKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner !== cur.id);
+    if (enemyKnights.length > 0) {
+      enemyKnights.sort((a, b) => {
+        const scA = a.knight.level * 3 + (a.knight.active ? 2 : 0) + game.calcVP(a.knight.owner, false);
+        const scB = b.knight.level * 3 + (b.knight.active ? 2 : 0) + game.calcVP(b.knight.owner, false);
+        return scB - scA;
+      });
+      opts.vertexId = enemyKnights[0].id;
+    }
+  } else if (pc.type === 'diplomat') {
+    const openRoads = game.getOpenRoads().filter((eid) => game.board.edges[eid].owner !== cur.id);
+    if (openRoads.length > 0) {
+      openRoads.sort((a, b) => {
+        const oa = game.board.edges[a].owner;
+        const ob = game.board.edges[b].owner;
+        const scA = (game.longestRoadHolder === oa ? 10 : 0) + game.calcVP(oa, false);
+        const scB = (game.longestRoadHolder === ob ? 10 : 0) + game.calcVP(ob, false);
+        return scB - scA;
+      });
+      opts.edgeId = openRoads[0];
+    }
+  } else if (pc.type === 'inventor') {
+    const swappable = game.board.hexes.filter((h) => h.number && ![2, 6, 8, 12].includes(h.number));
+    const myWeak = swappable
+      .filter((h) => h.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id))
+      .sort((a, b) => (DICE_PIPS[a.number] || 0) - (DICE_PIPS[b.number] || 0));
+    const oppStrong = swappable
+      .filter((h) => !h.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id))
+      .sort((a, b) => (DICE_PIPS[b.number] || 0) - (DICE_PIPS[a.number] || 0));
+    if (myWeak.length > 0 && oppStrong.length > 0 && (DICE_PIPS[oppStrong[0].number] || 0) > (DICE_PIPS[myWeak[0].number] || 0)) {
+      opts.hex1 = myWeak[0].id;
+      opts.hex2 = oppStrong[0].id;
+    } else {
+      return null; // 有利な交換がなければ温存
+    }
+  } else if (pc.type === 'master_merchant') {
+    const myVP = game.calcVP(cur.id, false);
+    const eligible = game.players
+      .filter((op) => op.id !== cur.id && game.calcVP(op.id, false) > myVP && game.getPlayerHandCount(op) > 0)
+      .sort((a, b) => game.calcVP(b.id, false) - game.calcVP(a.id, false));
+    if (eligible.length > 0) {
+      const t = eligible[0];
+      opts.targetId = t.id;
+      const prio = ['paper', 'cloth', 'coin', 'ore', 'wheat', 'sheep', 'wood', 'brick'];
+      const picked = [];
+      for (const k of prio) {
+        let cnt = game._getCardCount(t, k);
+        while (cnt > 0 && picked.length < 2) { picked.push(k); cnt--; }
+      }
+      opts.cards = picked;
+    }
+  } else if (pc.type === 'crane') {
+    const trackMeta = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
+    const cand = trackMeta
+      .filter(([tk, cm]) => {
+        const lv = cur.cityTracks[tk] || 0;
+        return lv < 5 && (cur.commodities[cm] || 0) >= Math.max(0, lv);
+      })
+      .sort(([tkA], [tkB]) => (cur.cityTracks[tkB] || 0) - (cur.cityTracks[tkA] || 0));
+    if (cand.length > 0) opts.track = cand[0][0];
+  }
+  return opts;
+}
+
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
 function tryGoalBankTrade(game, cur, w) {
   const ratios = game.getTradeRatios(cur.id);
@@ -366,7 +473,8 @@ function stepBot(game, weightsByPlayerId = null) {
     if (game.mode === 'ck' && cur.progressCards) {
       const alch = cur.progressCards.find((c) => c.type === 'alchemist');
       if (alch) {
-        game.playProgressCard(cur.id, alch.id, { d1: 4, d2: 4 });
+        const bestDice = chooseBestAlchemistDice(game, cur);
+        game.playProgressCard(cur.id, alch.id, bestDice);
         return true;
       }
     }
@@ -468,6 +576,35 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
 
+    // 0. リーサル最優先チェック（この1手で即勝利できるなら迷わず実行！）
+    const curVP = game.calcVP(cur.id, true);
+    const needVP = (game.winningVP || 10) - curVP;
+    if (needVP <= 2) {
+      const lethalCities = game.getValidCities(cur.id);
+      if (needVP <= 1 && lethalCities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+        game.buildCity(cur.id, lethalCities[0]);
+        return true;
+      }
+      const lethalSettles = game.getValidSettlements(cur.id);
+      if (needVP <= 1 && lethalSettles.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
+        game.buildSettlement(cur.id, lethalSettles[0]);
+        return true;
+      }
+      if (game.mode === 'ck' && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
+        for (const [tk, cm] of [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']]) {
+          const lv = cur.cityTracks[tk] || 0;
+          if (lv >= 5) continue;
+          const curM = game.ck.metropolis[tk];
+          const winsMetro = lv + 1 >= 4 && (!curM || (curM.ownerId !== cur.id && lv + 1 > curM.level));
+          const cost = Math.max(1, lv + 1 - (cur.craneDiscount ? 1 : 0));
+          if (winsMetro && (cur.commodities[cm] || 0) >= cost) {
+            game.upgradeCityTrack(cur.id, tk);
+            return true;
+          }
+        }
+      }
+    }
+
     // 騎士カタン（Cities & Knights）専用アクション
     if (game.mode === 'ck') {
       // 0. 緊急蛮族防衛：襲来が近く(barbarianPos >= 4)全体防衛不足で自分が都市陥落の危機なら最優先で騎士を活性化・雇用！
@@ -481,25 +618,14 @@ function stepBot(game, weightsByPlayerId = null) {
         if (hireUrgent.length > 0) { game.buildKnight(cur.id, hireUrgent[0]); return true; }
       }
 
-      // 1. 進歩カードがあれば積極使用（条件を満たすカードから実行）
+      // 1. 進歩カードがあれば賢い対象を選んで積極使用
       if (cur.progressCards && cur.progressCards.length > 0) {
-        const bestMonoRes = [...RESOURCES].sort((a, b) =>
-          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[b], 0) -
-          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + p.resources[a], 0)
-        )[0];
-        const bestMonoComm = [...COMMODITIES].sort((a, b) =>
-          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[b] || 0), 0) -
-          game.players.filter((p) => p.id !== cur.id).reduce((s, p) => s + (p.commodities?.[a] || 0), 0)
-        )[0];
-        const mostOwnedCard = [...RESOURCES, ...COMMODITIES].sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a))[0];
         for (const pc of cur.progressCards) {
           if (pc.type === 'alchemist') continue; // pre_roll専用
+          const smartOpts = buildSmartProgressOptions(game, cur, pc);
+          if (smartOpts === null) continue;
           try {
-            game.playProgressCard(cur.id, pc.id, {
-              card: mostOwnedCard,
-              resource: bestMonoRes,
-              commodity: bestMonoComm,
-            });
+            game.playProgressCard(cur.id, pc.id, smartOpts);
             return true;
           } catch {
             // 条件未達なら次のカードを試す

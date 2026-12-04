@@ -39,6 +39,12 @@ const CK_EXTRA_FEATURES = [
   'ckCityWalls',        // 城壁の数 (0〜3)
   'ckCommProd',         // 都市による交易品生産ピップ（森/羊/山の都市価値）
   'ckBarbarianRisk',    // 蛮族襲来による都市陥落リスク (0〜2)
+  // 明示的クロス特徴量（騎士カタン特有の強い掛け合わせ）
+  'ckWallHandSynergy',  // 城壁 × 手札枚数（手札が多いほど城壁のバースト防御価値が高い）
+  'ckAqueductLowProd',  // 水道橋 × 低生産度（生産が低いほど水道橋の救済価値が高い）
+  'ckMetroRaceLead',    // 自分の最大開発Lv − 他家最大開発Lv（メトロポリス争奪リード）
+  'ckDefenderRaceLead', // 自分の活性騎士力 − 他家最大活性騎士力（守護者+1VP争奪リード）
+  'ckCommHandTotal',    // 手札の交易品合計枚数（都市開発の近さ）
 ];
 const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
 
@@ -61,6 +67,11 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
   ckCityWalls: 0.45,
   ckCommProd: 0.07,
   ckBarbarianRisk: -0.75,
+  ckWallHandSynergy: 0.06,
+  ckAqueductLowProd: 0.04,
+  ckMetroRaceLead: 0.25,
+  ckDefenderRaceLead: 0.18,
+  ckCommHandTotal: 0.14,
 };
 
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
@@ -189,6 +200,27 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const trackSum = ckScienceLv + ckTradeLv + ckPoliticsLv;
   const knightsMetric = isCk ? (ckActiveKnightStr + trackSum * 0.5) : player.knightsPlayed;
 
+  // 騎士カタン明示的クロス特徴量5種
+  const ckWallHandSynergy = isCk ? ckCityWalls * Math.min(handTotal, 11) : 0;
+  const ckAqueductLowProd = isCk ? ckAqueduct * Math.max(0, 18 - prodTotal) : 0;
+  let ckMetroRaceLead = 0;
+  let ckDefenderRaceLead = 0;
+  if (isCk) {
+    const myMaxTrack = Math.max(ckScienceLv, ckTradeLv, ckPoliticsLv);
+    let oppMaxTrack = 0;
+    let oppMaxKnight = 0;
+    for (const op of game.players) {
+      if (op.id === player.id) continue;
+      const ot = Math.max(op.cityTracks?.science || 0, op.cityTracks?.trade || 0, op.cityTracks?.politics || 0);
+      if (ot > oppMaxTrack) oppMaxTrack = ot;
+      const ok = typeof game._getActiveKnightStrength === 'function' ? game._getActiveKnightStrength(op.id) : 0;
+      if (ok > oppMaxKnight) oppMaxKnight = ok;
+    }
+    ckMetroRaceLead = myMaxTrack - oppMaxTrack;
+    ckDefenderRaceLead = ckActiveKnightStr - oppMaxKnight;
+  }
+  const ckCommHandTotal = commTotal;
+
   // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
   const turn = Math.max(1, game.turnNumber || 1);
   const earlyFactor = Math.max(0, 1 - (turn - 1) / 8);
@@ -229,6 +261,11 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckCityWalls,
     ckCommProd: Math.round(ckCommProd * 10) / 10,
     ckBarbarianRisk: Math.round(ckBarbarianRisk * 100) / 100,
+    ckWallHandSynergy,
+    ckAqueductLowProd: Math.round(ckAqueductLowProd * 10) / 10,
+    ckMetroRaceLead,
+    ckDefenderRaceLead,
+    ckCommHandTotal,
   };
 }
 
@@ -252,6 +289,8 @@ const FEATURE_SCALES = {
   ckScienceLv: 5, ckTradeLv: 5, ckPoliticsLv: 5,
   ckAqueduct: 1, ckActiveKnightStr: 4, ckTotalKnightStr: 5,
   ckCityWalls: 3, ckCommProd: 12, ckBarbarianRisk: 1.5,
+  ckWallHandSynergy: 18, ckAqueductLowProd: 12, ckMetroRaceLead: 3,
+  ckDefenderRaceLead: 3, ckCommHandTotal: 5,
 };
 
 function featuresToVec(features, featureList = FEATURE_NAMES) {
