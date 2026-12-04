@@ -590,8 +590,17 @@
       cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
     }
     const isCkMode = lobby.gameMode === 'ck';
-    if ($('btn-mode-standard')) $('btn-mode-standard').classList.toggle('active', !isCkMode);
-    if ($('btn-mode-ck')) $('btn-mode-ck').classList.toggle('active', isCkMode);
+    if ($('mode-selector-title')) {
+      $('mode-selector-title').textContent = isHost ? '🎮 ゲームモードを選択' : '🎮 選択中のゲームモード（ホスト設定）';
+    }
+    if ($('btn-mode-standard')) {
+      $('btn-mode-standard').classList.toggle('active', !isCkMode);
+      $('btn-mode-standard').disabled = !isHost;
+    }
+    if ($('btn-mode-ck')) {
+      $('btn-mode-ck').classList.toggle('active', isCkMode);
+      $('btn-mode-ck').disabled = !isHost;
+    }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
     const wpOn = !!lobby.showWinProbInGame;
@@ -603,10 +612,6 @@
     const wpNote = $('lobby-winprob-note');
     if (wpNote) {
       wpNote.textContent = wpOn ? t('winProbNoteOn') : t('winProbNoteOff');
-    }
-
-    if (lobby.previewBoard) {
-      renderLobbyPreviewBoard(lobby.previewBoard);
     }
 
     const listEl = $('lobby-players');
@@ -624,6 +629,10 @@
       })
       .join('');
 
+    if (lobby.previewBoard) {
+      renderLobbyPreviewBoard(lobby.previewBoard);
+    }
+
     const canStart = lobby.players.length >= 3 && lobby.players.length <= 4;
     const startBtn = $('btn-start-game');
     startBtn.disabled = !canStart;
@@ -635,7 +644,7 @@
 
   function renderLobbyPreviewBoard(b) {
     const svg = $('lobby-map-svg');
-    if (!svg || !b) return;
+    if (!svg || !b || !b.hexes || !b.vertices) return;
     let html = '';
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
