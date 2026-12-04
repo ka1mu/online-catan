@@ -58,8 +58,8 @@
     stealAnimating: false,
     diceRolling: false,
     openVpPlayerId: null,
-    showActionEval: localStorage.getItem('catan_action_eval') === '1',
-    showAiAssist: localStorage.getItem('catan_ai_assist') === '1',
+    showActionEval: false,
+    showAiAssist: false,
     lastActionEvalSeq: 0,
     selectedChartIdx: null,
   };
@@ -82,36 +82,43 @@
   }
 
   function updateActionEvalButtons() {
+    const isHost = !!(state.lobby && state.me && state.lobby.hostId === state.me.id);
     const label = state.showActionEval ? t('actionEvalOn') : t('actionEvalOff');
     const btnLobby = $('btn-toggle-action-eval');
     if (btnLobby) {
       btnLobby.textContent = label;
       btnLobby.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
+      btnLobby.disabled = !isHost;
     }
     const btnModal = $('btn-modal-toggle-action-eval');
     if (btnModal) {
       btnModal.textContent = state.showActionEval ? t('actionEvalShortOn') : t('actionEvalShortOff');
       btnModal.className = `btn btn-sm ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}`;
+      btnModal.disabled = !isHost;
     }
     const assistLbl = state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff');
     const btnAssistLobby = $('btn-toggle-ai-assist');
     if (btnAssistLobby) {
       btnAssistLobby.textContent = assistLbl;
       btnAssistLobby.className = `btn btn-sm ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}`;
+      btnAssistLobby.disabled = !isHost;
     }
     const btnAssistModal = $('btn-modal-toggle-ai-assist');
     if (btnAssistModal) {
       btnAssistModal.textContent = assistLbl;
       btnAssistModal.className = `btn btn-sm ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}`;
+      btnAssistModal.disabled = !isHost;
     }
   }
 
   window._toggleAiAssist = () => {
-    state.showAiAssist = !state.showAiAssist;
-    localStorage.setItem('catan_ai_assist', state.showAiAssist ? '1' : '0');
-    updateActionEvalButtons();
-    if (state.game) renderAll();
-    showToast(state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff'), state.showAiAssist);
+    socket.emit('toggle_ai_assist', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || 'ホストのみ変更できます');
+      else {
+        showToast(res.allowAiAssist ? t('aiAssistOn') : t('aiAssistOff'), res.allowAiAssist);
+        setTimeout(() => { if (state.modalType === 'settings') openSettingsModal(); }, 120);
+      }
+    });
   };
 
   function applyStaticI18n() {
@@ -161,13 +168,17 @@
     if (state.lobby && !state.game) renderLobby();
     if (state.game) renderAll();
     if (state.modalType === 'rules') openRulesModal();
+    if (state.modalType === 'settings') openSettingsModal();
   };
 
   window._toggleActionEval = () => {
-    state.showActionEval = !state.showActionEval;
-    localStorage.setItem('catan_action_eval', state.showActionEval ? '1' : '0');
-    updateActionEvalButtons();
-    showToast(state.showActionEval ? '⚡ 行動評価(+/-)モードをONにしました' : '行動評価(+/-)モードをOFFにしました', state.showActionEval);
+    socket.emit('toggle_action_eval', {}, (res) => {
+      if (!res?.ok) showToast(res?.error || 'ホストのみ変更できます');
+      else {
+        showToast(res.allowActionEval ? '⚡ 行動評価(+/-)モードをONにしました' : '行動評価(+/-)モードをOFFにしました', res.allowActionEval);
+        setTimeout(() => { if (state.modalType === 'settings') openSettingsModal(); }, 120);
+      }
+    });
   };
 
   let eventFxTimer = null;
@@ -589,6 +600,10 @@
     const prevGame = state.game;
     const prevPhase = prevGame?.phase;
     state.game = data.game;
+    // ルームマスターが設定したAIアシスト・行動評価を全員に同期
+    state.showAiAssist = !!(state.game ? state.game.allowAiAssist : state.lobby?.allowAiAssist);
+    state.showActionEval = !!(state.game ? state.game.allowActionEval : state.lobby?.allowActionEval);
+    updateActionEvalButtons();
 
     if (!state.game) {
       state.finishedShown = false;
@@ -1816,32 +1831,35 @@
     const isHost = lb.hostId === state.me?.id;
     const wpOn = !!g.showWinProbInGame;
     const luckOn = g.showLuckInGame !== false;
-
-    const hostSection = isHost
-      ? `<div class="luck-section" style="margin-bottom:10px">
-          <h4 style="margin-bottom:8px">👑 ゲームマスター設定（全員に即時反映）</h4>
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <button class="btn ${wpOn ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleWinProbFromSettings()">
-              📊 試合中の勝率表示：${wpOn ? 'ON（公開中）' : 'OFF（終了後公開）'}
-            </button>
-            <button class="btn ${luckOn ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleLuckFromSettings()">
-              🍀 試合中の運カウンター表示：${luckOn ? 'ON（表示中）' : 'OFF（終了後公開）'}
-            </button>
-          </div>
-        </div>`
-      : `<p class="muted" style="font-size:0.8rem;margin-bottom:10px">※勝率・運カウンターの全体表示設定はホスト（ゲームマスター）のみ変更できます。</p>`;
+    const aiOn = !!g.allowAiAssist;
+    const evalOn = !!g.allowActionEval;
+    const lang = i18n ? i18n.getLang() : 'ja';
 
     openModal('settings', `
       <h3>⚙️ 試合設定</h3>
-      ${hostSection}
       <div class="luck-section" style="margin-bottom:10px">
-        <h4 style="margin-bottom:8px">👤 自分の表示設定</h4>
+        <h4 style="margin-bottom:8px">🌐 言語 / Language / Idioma</h4>
+        <div class="lang-bar" style="justify-content:flex-start;margin:0">
+          <button type="button" class="lang-btn ${lang === 'ja' ? 'active' : ''}" data-lang="ja" onclick="window._setLang('ja')">🇯🇵 日本語</button>
+          <button type="button" class="lang-btn ${lang === 'en' ? 'active' : ''}" data-lang="en" onclick="window._setLang('en')">🇺🇸 English</button>
+          <button type="button" class="lang-btn ${lang === 'es' ? 'active' : ''}" data-lang="es" onclick="window._setLang('es')">🇲🇽 Español</button>
+        </div>
+      </div>
+      <div class="luck-section" style="margin-bottom:10px">
+        <h4 style="margin-bottom:8px">👑 ルームマスター設定（全員に即時反映）</h4>
+        ${!isHost ? '<p class="muted" style="font-size:0.78rem;margin-bottom:8px">※ルームマスターのみ変更できます（現在の部屋設定を表示中）</p>' : ''}
         <div style="display:flex;flex-direction:column;gap:8px">
-          <button id="btn-modal-toggle-action-eval" class="btn ${state.showActionEval ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleActionEval(); window._openSettingsModal();">
-            ${state.showActionEval ? t('actionEvalOn') : t('actionEvalOff')}
+          <button class="btn ${wpOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleWinProbFromSettings()">
+            📊 試合中の勝率表示：${wpOn ? 'ON（公開中）' : 'OFF（終了後公開）'}
           </button>
-          <button id="btn-modal-toggle-ai-assist" class="btn ${state.showAiAssist ? 'btn-emerald' : 'btn-outline'}" onclick="window._toggleAiAssist(); window._openSettingsModal();">
-            ${state.showAiAssist ? t('aiAssistOn') : t('aiAssistOff')}
+          <button class="btn ${luckOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleLuckFromSettings()">
+            🍀 試合中の運カウンター表示：${luckOn ? 'ON（表示中）' : 'OFF（終了後公開）'}
+          </button>
+          <button class="btn ${aiOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleAiAssist()">
+            ${aiOn ? t('aiAssistOn') : t('aiAssistOff')}
+          </button>
+          <button class="btn ${evalOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleActionEval()">
+            ${evalOn ? t('actionEvalOn') : t('actionEvalOff')}
           </button>
         </div>
       </div>

@@ -51,6 +51,8 @@
         started: !!room.game,
         showWinProbInGame: !!room.showWinProbInGame,
         showLuckInGame: room.showLuckInGame !== false,
+        allowAiAssist: !!room.allowAiAssist,
+        allowActionEval: !!room.allowActionEval,
         centerDesert: !!room.centerDesert,
         gameMode: room.gameMode || 'standard',
         previewBoard: room.game ? null : room.previewBoard,
@@ -265,6 +267,8 @@
             gameMode: 'standard',
             showWinProbInGame: false,
             showLuckInGame: true,
+            allowAiAssist: false,
+            allowActionEval: false,
             game: null,
             botTimer: null,
           };
@@ -370,6 +374,24 @@
           return;
         }
 
+        if (ev === 'toggle_ai_assist') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.allowAiAssist = !room.allowAiAssist;
+          if (room.game) room.game.allowAiAssist = room.allowAiAssist;
+          cb?.({ ok: true, allowAiAssist: room.allowAiAssist });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'toggle_action_eval') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          room.allowActionEval = !room.allowActionEval;
+          if (room.game) room.game.allowActionEval = room.allowActionEval;
+          cb?.({ ok: true, allowActionEval: room.allowActionEval });
+          hostBroadcastState();
+          return;
+        }
+
         if (ev === 'toggle_game_mode') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
           if (data?.mode === 'standard' || data?.mode === 'ck') {
@@ -392,7 +414,7 @@
             ? room.previewBoard
             : generateBoard({ centerDesert: !!room.centerDesert });
           room.previewBoard = boardToUse;
-          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, mode: room.gameMode || 'standard' });
+          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();
