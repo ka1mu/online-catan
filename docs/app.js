@@ -481,7 +481,11 @@
       sendAction({ type: 'roll_dice' });
     }
   });
-  $('act-buy-dev').addEventListener('click', () => sendAction({ type: 'buy_dev_card' }));
+  $('act-buy-dev').addEventListener('click', () => {
+    state.buildMode = null;
+    state.pendingConfirm = { type: 'buy_dev' };
+    renderAll();
+  });
   if ($('act-ck-knight')) $('act-ck-knight').addEventListener('click', openCkKnightModal);
   if ($('act-ck-dev')) $('act-ck-dev').addEventListener('click', openCkDevelopModal);
   $('act-undo').addEventListener('click', () => {
@@ -503,6 +507,8 @@
       sendAction({ type: 'place_setup_settlement', vertexId: pc.vertexId });
     } else if (pc.type === 'setup_road') {
       sendAction({ type: 'place_setup_road', edgeId: pc.edgeId });
+    } else if (pc.type === 'buy_dev') {
+      sendAction({ type: 'buy_dev_card' });
     } else if (pc.type === 'end_turn') {
       sendAction({ type: 'end_turn' });
     }
@@ -1224,6 +1230,7 @@
       const validPc = pc && (
         (pc.type === 'setup_settlement' && g.phase === 'setup_settlement') ||
         (pc.type === 'setup_road' && g.phase === 'setup_road') ||
+        (pc.type === 'buy_dev' && g.phase === 'main' && g.mode !== 'ck' && g.devDeckCount > 0) ||
         (pc.type === 'end_turn' && g.phase === 'main')
       );
       if (!validPc) {
@@ -1235,7 +1242,9 @@
           ? `📍 ${pieceLabel}を仮置き中（別の場所をタップで変更可）`
           : pc.type === 'setup_road'
             ? '🛤️ 初期街道を仮置き中（別の辺をタップで変更可）'
-            : '⏭️ このターンを終了しますか？';
+            : pc.type === 'buy_dev'
+              ? `🃏 発展カードを1枚購入しますか？（🐑1・🌾1・⛰️1 / 残${g.devDeckCount}枚）`
+              : '⏭️ このターンを終了しますか？';
         confirmBar.classList.remove('hidden');
         confirmBar.innerHTML = `
           <span>${msg}</span>
