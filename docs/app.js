@@ -1886,7 +1886,7 @@
       { id: 'basic', label: '🏝️ 基本・コスト' },
       { id: 'ck',    label: '⚔️ 騎士カタン' },
       { id: 'cards', label: '📜 進歩カード全種' },
-      { id: 'tips',  label: '💡 操作・AI・攻略' },
+      { id: 'tips',  label: '💡 操作・AI機能' },
     ];
     const tabBar = `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
       ${tabs.map((tb) => `<button type="button" class="btn btn-sm ${helpTab === tb.id ? 'btn-primary' : 'btn-outline'}" onclick="window._openRulesTab('${tb.id}')">${tb.label}</button>`).join('')}
@@ -1970,19 +1970,12 @@
         </div>`;
     } else {
       bodyHtml = `
-        <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
           <h4 style="margin-bottom:4px">⚙️ 便利機能・AIツール</h4>
           <div>・<strong>⚙️ 歯車ボタン</strong>：試合途中でもホストは「勝率表示」「運カウンター表示」をON/OFF切替可能。全員が「AIアシスト」「行動評価」を切替できます。</div>
           <div>・<strong>🍀 運カウンター</strong>：サイコロ・盗賊・バーストによる勝率増減（WPA）をリアルタイム集計。</div>
           <div>・<strong>🤖 AIアシスト / 行動評価</strong>：強化学習AIによる推奨手（%）と直前手の評価を表示。試合後はリザルトから「🧠 AI盤面振り返り」で総評も見られます。</div>
           <div>・<strong>🚪 退出 ＆ 再入室</strong>：途中で抜けても同じ部屋コードと同じ名前でいつでも元の席へ復帰できます。</div>
-        </div>
-        <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
-          <h4 style="margin-bottom:4px">🧠 AI 2,000試合分析：騎士カタン必勝のコツ</h4>
-          <div>1. <strong>初期都市は🌲森（📜紙）を絡める</strong>：勝率29.1%でダントツ1位！</div>
-          <div>2. <strong>🟢科学Lv3（水道橋）→ 科学メトロポリスが最強</strong>：到達勝率44.3%、科学メトロポリス保持者の勝率は<strong>64.0%</strong>！</div>
-          <div>3. <strong>🧱 城壁は必須投資</strong>：建てた人の勝率33.5% vs 建てない人6.4%（約5倍の差）。</div>
-          <div>4. <strong>🛡️ 守護者＋👑 メトロポリス</strong>：メトロポリスなし勝率は9.7%。1つは確実に確保しよう！</div>
         </div>`;
     }
 
