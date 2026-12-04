@@ -1502,7 +1502,7 @@
       const pByTr = p.progressCardsByTrack || { trade: 0, science: 0, politics: 0 };
       const progColorSummary = `📜進歩 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
-      const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">🍀${t('metaLuck')} ${lkSign}</span>` : '';
+      const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">${t('metaLuck')} ${lkSign}</span>` : '';
       const metaHtml = g.mode === 'ck'
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️戦力 ${p.activeKnightStrength || 0}</span>
@@ -1942,73 +1942,106 @@
     renderLogs();
   }
 
-  let helpTab = 'basic';
+  let helpTab = 'main';
   function openRulesModal(tab) {
-    if (tab) helpTab = tab;
-    else if (state.game?.mode === 'ck' && helpTab === 'basic') helpTab = 'ck';
-    const lang = i18n ? i18n.getLang() : 'ja';
+    const isCk = state.game?.mode === 'ck';
+    const validTabs = isCk
+      ? [
+          { id: 'main',  label: '⚔️ 騎士カタンルール' },
+          { id: 'cards', label: '📜 進歩カード全17種' },
+          { id: 'tips',  label: '⚙️ 操作・AI機能' },
+        ]
+      : [
+          { id: 'main',  label: '🏝️ ルール・コスト' },
+          { id: 'cards', label: '🃏 発展カード全25枚' },
+          { id: 'tips',  label: '⚙️ 操作・AI機能' },
+        ];
+    if (tab && validTabs.some((tb) => tb.id === tab)) helpTab = tab;
+    else if (!validTabs.some((tb) => tb.id === helpTab)) helpTab = 'main';
 
-    const tabs = [
-      { id: 'basic', label: '🏝️ 基本・コスト' },
-      { id: 'ck',    label: '⚔️ 騎士カタン' },
-      { id: 'cards', label: '📜 進歩カード全種' },
-      { id: 'tips',  label: '💡 操作・AI機能' },
-    ];
+    const lang = i18n ? i18n.getLang() : 'ja';
     const tabBar = `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
-      ${tabs.map((tb) => `<button type="button" class="btn btn-sm ${helpTab === tb.id ? 'btn-primary' : 'btn-outline'}" onclick="window._openRulesTab('${tb.id}')">${tb.label}</button>`).join('')}
+      ${validTabs.map((tb) => `<button type="button" class="btn btn-sm ${helpTab === tb.id ? 'btn-primary' : 'btn-outline'}" onclick="window._openRulesTab('${tb.id}')">${tb.label}</button>`).join('')}
     </div>`;
 
     let bodyHtml = '';
-    if (helpTab === 'basic') {
-      bodyHtml = `
-        <div class="luck-section" style="font-size:0.83rem;line-height:1.65;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🏆 勝利条件とターンの流れ</h4>
-          <div>・<strong>通常カタン：10点先取</strong> ／ <strong>騎士カタン：13点先取</strong>（自分のターンに到達で即勝利）</div>
-          <div>・ターンの流れ：①サイコロを振る → ②資源生産（7ならバースト＆盗賊） → ③建設・貿易・交渉 → ④ターン終了</div>
-          <div>・<strong>相手ターン中の交渉</strong>：相手のメインフェーズ中でも「🤝 交渉」から手番プレイヤーへ逆提案できます。</div>
-        </div>
-        <div class="luck-section" style="font-size:0.83rem;line-height:1.65;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🔨 基本建設コスト表</h4>
-          <div>🛤️ <strong>街道</strong>：🌲木1 ＋ 🧱煉1（5本以上で最長交易路 +2VP）</div>
-          <div>🏠 <strong>開拓地</strong>：🌲木1 ＋ 🧱煉1 ＋ 🐑羊1 ＋ 🌾麦1（+1VP・距離ルールあり）</div>
-          <div>🏰 <strong>都市</strong>：🌾麦2 ＋ ⛰️鉄3（開拓地を昇格 +2VP・生産2倍）</div>
-          <div>🃏 <strong>発展カード（通常のみ）</strong>：🐑羊1 ＋ 🌾麦1 ＋ ⛰️鉄1</div>
-        </div>
-        <div class="luck-section" style="font-size:0.83rem;line-height:1.65">
-          <h4 style="margin-bottom:4px">🏴‍☠️ 7バースト・港・取り消し</h4>
-          <div>・<strong>7が出た時</strong>：手札（騎士カタンは交易品含む）が上限（通常7枚）を超えている全員が半分を破棄。その後、手番プレイヤーが盗賊を移動して隣接相手から1枚奪います。</div>
-          <div>・<strong>港貿易</strong>：沿岸の港に建物を建てると <strong>3:1</strong> や特定資源 <strong>2:1</strong> で銀行と交換可能。</div>
-          <div>・<strong>↩️ 取り消し（Undo）</strong>：建設・銀行貿易・都市開発など個人完結の操作は取り消せます（交渉やカード使用後は不可）。</div>
-        </div>`;
-    } else if (helpTab === 'ck') {
+    if (helpTab === 'main' && !isCk) {
       bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">⚔️ 騎士カタン（都市と騎士）の基本</h4>
-          <div>・<strong>13点先取</strong>。初期配置の<strong>2つ目が最初から都市（2点）</strong>になります。</div>
-          <div>・<strong>3種の交易品</strong>：都市が生産する際、🌲森→資源1＋<strong>📜紙1</strong>、🐑羊→資源1＋<strong>🧣布1</strong>、⛰️山→資源1＋<strong>🪙貨幣1</strong> を獲得！</div>
-          <div>・交易品も<strong>手札枚数・バースト・強奪・銀行貿易・プレイヤー交渉</strong>すべてに含まれます。</div>
+          <h4 style="margin-bottom:4px">🏆 勝利条件とターンの流れ（通常カタン）</h4>
+          <div>・<strong>勝利条件：10点先取</strong>（自分のターンに10点到達で即勝利。秘密の勝利点カードも自動加算）</div>
+          <div>・ターンの流れ：①サイコロを振る（振る前に発展カード使用可） → ②資源生産（7ならバースト＆盗賊） → ③建設・貿易・交渉 → ④ターン終了</div>
+          <div>・<strong>相手ターン中の交渉</strong>：相手のメインフェーズ中でも「🤝 交渉」から手番プレイヤーへ交換を提案できます。</div>
+        </div>
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+          <h4 style="margin-bottom:4px">🔨 建設コスト ＆ 細かい配置ルール</h4>
+          <div>🛤️ <strong>街道</strong>（上限15本）：🌲木1 ＋ 🧱煉1（5本以上で最長交易路 +2VP／上回られると移動）</div>
+          <div>🏠 <strong>開拓地</strong>（上限5個）：🌲木1 ＋ 🧱煉1 ＋ 🐑羊1 ＋ 🌾麦1（+1VP）</div>
+          <div>🏰 <strong>都市</strong>（上限4個）：🌾麦2 ＋ ⛰️鉄3（開拓地を昇格 +2VP・生産2倍）</div>
+          <div>🃏 <strong>発展カード</strong>（山札25枚）：🐑羊1 ＋ 🌾麦1 ＋ ⛰️鉄1</div>
+          <div style="margin-top:4px;color:#fde68a">・<strong>距離ルール</strong>：他の開拓地・都市の隣（1辺隣）には建てられません（最低2辺離す）。</div>
+          <div>・<strong>街道の分断</strong>：相手の開拓地・都市がある頂点を通過して街道を伸ばすことはできず、最長交易路もそこで分断されます。</div>
+        </div>
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+          <h4 style="margin-bottom:4px">🏴‍☠️ 7バースト・銀行枯渇・港・取り消し</h4>
+          <div>・<strong>7が出た時</strong>：手札が<strong>8枚以上</strong>の全員が半分（切り捨て）を破棄。その後、手番プレイヤーが盗賊を別のマスへ移動し、隣接する他プレイヤー1人からランダムに1枚奪います（盗賊のマスは生産ストップ）。</div>
+          <div>・<strong>港貿易</strong>：沿岸の港に開拓地・都市を建てると <strong>3:1</strong> や特定資源 <strong>2:1</strong> で銀行と交換可能（建てたターンから即有効）。</div>
+          <div>・<strong>銀行の資源枯渇</strong>：配布時に銀行の残りが複数人の合計必要数に足りない場合、その資源は誰ももらえません（対象が1人だけなら残り全て獲得）。</div>
+          <div>・<strong>↩️ 取り消し（Undo）</strong>：建設・銀行貿易など個人完結の操作は取り消せます（交渉や発展カード購入・使用後は取り消し不可）。</div>
+        </div>`;
+    } else if (helpTab === 'cards' && !isCk) {
+      bodyHtml = `
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+          <h4 style="margin-bottom:4px">⚠️ 発展カードの使用ルール（重要）</h4>
+          <div>・<strong>購入した同じターンには使えません</strong>（次の自分のターンから使用可能）。※勝利点カードのみ引いた瞬間に自動カウントされます。</div>
+          <div>・<strong>1ターンに使用できるのは1枚まで</strong>です。</div>
+          <div>・<strong>サイコロを振る前（ロール前）にも使用可能</strong>です（先に騎士で盗賊をどかしてから振る等）。</div>
+          <div>・山札は全25枚で、引き切ると購入できなくなります。</div>
+        </div>
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+          <h4 style="margin-bottom:4px">🃏 発展カード 全25枚の内訳と効果</h4>
+          <div>⚔️ <strong>騎士（14枚）</strong>：盗賊を別のマスに移動し、隣接する他プレイヤー1人からランダムに1枚奪う。3枚以上使用で<strong>最大騎士力（+2VP）</strong>を獲得（他プレイヤーに枚数で上回られると移動）。</div>
+          <div>🏆 <strong>勝利点（5枚）</strong>：持っているだけで<strong>+1VP</strong>。他プレイヤーには伏せられ、10点到達時に公開されて即勝利。</div>
+          <div>🛤️ <strong>街道建設（2枚）</strong>：資源を使わず無料で街道を2本建設できる（残りコマが1本なら1本のみ）。</div>
+          <div>🌾 <strong>発見（2枚）</strong>：銀行から好きな資源を合計2枚（同じ種類2枚も可）獲得できる。</div>
+          <div>👑 <strong>独占（2枚）</strong>：資源を1種類指定し、他の全プレイヤーの手札からその資源を<strong>すべて</strong>奪い取る。</div>
+        </div>`;
+    } else if (helpTab === 'main' && isCk) {
+      bodyHtml = `
+        <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+          <h4 style="margin-bottom:4px">⚔️ 騎士カタン（都市と騎士）基本ルール</h4>
+          <div>・<strong>勝利条件：13点先取</strong>。初期配置の<strong>2つ目が最初から都市（2点）</strong>になります（初期資源は隣接ヘクスから各1枚）。</div>
+          <div>・<strong>3種の交易品</strong>：都市が生産する際、🌲森→木1＋<strong>📜紙1</strong>、🐑羊→羊1＋<strong>🧣布1</strong>、⛰️山→鉄1＋<strong>🪙貨幣1</strong> を獲得！</div>
+          <div>・交易品も<strong>手札合計・7バースト・盗賊強奪・銀行貿易・プレイヤー交渉</strong>すべてに含まれます。</div>
+          <div>・通常カタンの発展カード（25枚）や最大騎士力はありません。</div>
         </div>
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
           <h4 style="margin-bottom:4px">⛵ イベントダイス ＆ 蛮族襲来</h4>
-          <div>・第3ダイスが <strong>⛵蛮族</strong> なら蛮族船が1歩前進（<strong>7歩目で襲来</strong>）。※初回の襲来までは7が出ても盗賊は移動しません。</div>
-          <div>・襲来時に <strong>全活性騎士戦力 ≧ 全都市数</strong> なら撃退成功（単独最多に<strong>🛡️カタンの守護者 +1VP</strong>、同率最多は進歩カード1枚）。未満なら最小戦力のプレイヤーの都市が開拓地に格下げ！襲来後、全騎士は非活性に戻ります。</div>
-          <div>・第3ダイスが <strong>🟡商業 / 🟢科学 / 🔵政治</strong> なら、対応分野がLv1以上で <strong>赤ダイス ≦ 開発Lv＋1</strong> の全員が進歩カードを獲得（手札上限4枚）。</div>
+          <div>・第3ダイスが <strong>⛵蛮族</strong> なら蛮族船が1歩前進（<strong>7歩目で襲来</strong>）。※<strong>初回の蛮族襲来までは7が出ても盗賊は移動しません</strong>（バースト破棄のみ）。</div>
+          <div>・襲来時に <strong>全活性騎士戦力 ≧ 全都市数</strong> なら撃退成功（単独最多に<strong>🛡️カタンの守護者 +1VP</strong>、同率最多は進歩カード1枚）。未満ならメトロポリス以外の都市を持つ最小戦力者全員の都市が1つ開拓地に格下げ（城壁も破壊）！襲来後、全騎士は非活性に戻ります。</div>
+          <div>・第3ダイスが <strong>🟡商業 / 🟢科学 / 🔵政治</strong> なら、対応分野がLv1以上で <strong>赤ダイス ≦ 開発Lv＋1</strong>（Lv1:1-2, Lv2:1-3, …, Lv5:1-6）の全員が進歩カードを獲得（手札上限4枚）。</div>
         </div>
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🛡️ 騎士アクション ＆ 城壁</h4>
-          <div>・<strong>雇用(Lv1)</strong>：🐑羊1＋⛰️鉄1 ／ <strong>活性化</strong>：🌾麦1 ／ <strong>昇格(Lv+1)</strong>：🐑羊1＋⛰️鉄1（Lv3は🔵政治Lv3必須）</div>
-          <div>・<strong>移動</strong>：活性騎士を非活性にして自分の街道沿いに移動（相手の弱い騎士を追い出し可能・敵騎士は相手の街道を分断！）。</div>
-          <div>・<strong>盗賊追放</strong>：盗賊に隣接する活性騎士を非活性にして盗賊を移動。</div>
+          <h4 style="margin-bottom:4px">🛡️ 騎士アクション ＆ 🧱 城壁</h4>
+          <div>・<strong>雇用(Lv1)</strong>：🐑羊1＋⛰️鉄1 ／ <strong>活性化</strong>：🌾麦1 ／ <strong>昇格(Lv+1)</strong>：🐑羊1＋⛰️鉄1（同じターンに連続昇格不可・<strong>Lv3強騎士は🔵政治Lv3必須</strong>）。</div>
+          <div>・<strong>移動</strong>：活性騎士を非活性にして自分の街道沿いに移動（相手のより弱い騎士を追い出し可能）。</div>
+          <div>・<strong>盗賊追放</strong>：盗賊に隣接する活性騎士を非活性にして盗賊を移動（配置したターンは不可・初回襲来後のみ）。</div>
+          <div>・<strong>街道分断</strong>：相手の騎士がいる頂点を超えて街道を伸ばすことはできず、最長交易路も分断されます。</div>
           <div>・<strong>🧱 城壁</strong>：🧱煉2で都市に建設（最大3つ）。1つにつき<strong>手札バースト上限 +2枚</strong>（7→9→11→13）。</div>
         </div>
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
           <h4 style="margin-bottom:4px">🏛️ 都市開発（Lv1〜5）＆ メトロポリス</h4>
-          <div>・対応する交易品を 1→2→3→4→5枚 払って開発（都市が1つ以上必要）。</div>
-          <div>・<strong>Lv3特殊能力</strong>：🟡商業＝交易品2:1交換 ／ 🟢科学＝<strong>水道橋</strong>（7以外で生産0なら好きな資源+1）／ 🔵政治＝強騎士(Lv3)解放</div>
+          <div>・対応する交易品を 1→2→3→4→5枚 払って開発（盤面に自分の都市が1つ以上必要）。</div>
+          <div>・<strong>Lv3特殊能力</strong>：🟡商業＝交易品2:1交換 ／ 🟢科学＝<strong>水道橋</strong>（7以外の出目で生産0なら好きな資源1枚獲得）／ 🔵政治＝強騎士(Lv3)解放</div>
           <div>・<strong>メトロポリス（+2VP）</strong>：各分野で最初にLv4到達で獲得（Lv5で奪取可能）。都市の上に同色の塔が立ち、蛮族に破壊されません！</div>
         </div>`;
-    } else if (helpTab === 'cards') {
+    } else if (helpTab === 'cards' && isCk) {
       bodyHtml = `
+        <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+          <h4 style="margin-bottom:4px">⚠️ 進歩カードの使用ルール</h4>
+          <div>・手札上限は<strong>4枚</strong>。勝利点カード（印刷機・憲法）は引いた瞬間に即時 +1VP（上限に含まない）。</div>
+          <div>・<strong>1ターンに何枚でも使用可能</strong>（引いたターンでも使用可）。ただし<strong>⚗️錬金術のみサイコロを振る前専用</strong>です。</div>
+        </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
           <h4 style="margin-bottom:4px">🟡 商業（Trade）の進歩カード</h4>
           <div>⛵ <strong>商船団</strong>：選んだ資源または交易品1種を、このターン中ずっと銀行と2:1交換。</div>
@@ -2038,22 +2071,17 @@
       bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
           <h4 style="margin-bottom:4px">⚙️ 便利機能・AIツール</h4>
-          <div>・<strong>⚙️ 歯車ボタン</strong>：試合途中でもホストは「勝率表示」「運カウンター表示」をON/OFF切替可能。全員が「AIアシスト」「行動評価」を切替できます。</div>
-          <div>・<strong>🍀 運カウンター</strong>：サイコロ・盗賊・バーストによる勝率増減（WPA）をリアルタイム集計。</div>
-          <div>・<strong>🤖 AIアシスト / 行動評価</strong>：強化学習AIによる推奨手（%）と直前手の評価を表示。試合後はリザルトから「🧠 AI盤面振り返り」で総評も見られます。</div>
+          <div>・<strong>⚙️ 歯車ボタン</strong>：言語切替（日本語 / EN / ES）のほか、ルームマスターは試合途中でも「勝率表示」「運カウンター」「AIアシスト」「行動評価」を全員一括でON/OFF切替できます。</div>
+          <div>・<strong>運カウンター</strong>：サイコロ・盗賊・バーストによる勝率増減（WPA）をリアルタイム集計。</div>
+          <div>・<strong>💬 ログ・リアクション</strong>：チャット入力や絵文字ボタンで全員にポップアップ通知を送れます。</div>
           <div>・<strong>🚪 退出 ＆ 再入室</strong>：途中で抜けても同じ部屋コードと同じ名前でいつでも元の席へ復帰できます。</div>
         </div>`;
     }
 
     openModal('rules', `
       <h3>${t('helpTitle')}</h3>
-      <div class="lang-bar" style="justify-content:flex-start;margin-bottom:8px">
-        <button type="button" class="lang-btn ${lang === 'ja' ? 'active' : ''}" data-lang="ja" onclick="window._setLang('ja')">🇯🇵 日本語</button>
-        <button type="button" class="lang-btn ${lang === 'en' ? 'active' : ''}" data-lang="en" onclick="window._setLang('en')">🇺🇸 English</button>
-        <button type="button" class="lang-btn ${lang === 'es' ? 'active' : ''}" data-lang="es" onclick="window._setLang('es')">🇲🇽 Español</button>
-      </div>
       ${tabBar}
-      <div style="max-height:58vh;overflow-y:auto;padding-right:2px">
+      <div style="max-height:60vh;overflow-y:auto;padding-right:2px">
         ${bodyHtml}
       </div>
       <div class="modal-actions">
