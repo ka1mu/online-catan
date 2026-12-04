@@ -1884,6 +1884,7 @@
       '😂 草',
       '🙏 頼む！',
       '🔥 アツい！',
+      '🐮🐒🌱 うぉw',
     ];
     const quickHtml = `
       <div style="display:flex;gap:5px;flex-wrap:wrap;padding:8px 0 6px;border-top:1px solid var(--border)">
