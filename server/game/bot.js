@@ -78,13 +78,24 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
     }
   }
 
+  const isCk = game.mode === 'ck';
+  const isCkSecondCity = isCk && game.phase === 'setup_settlement' && game.setupStep >= game.players.length;
   for (const hid of v.hexIds) {
     const h = game.board.hexes[hid];
     if (h.terrain !== 'desert' && h.number) {
       const pips = DICE_PIPS[h.number] || 0;
       let resMult = 1.0;
-      if (h.terrain === 'wheat' || h.terrain === 'ore') resMult = weights.wheatOreWeight;
-      else if (h.terrain === 'wood' || h.terrain === 'brick') resMult = weights.woodBrickWeight;
+      if (isCkSecondCity) {
+        // 騎士カタンの2つ目初期都市は「森(紙)→科学水道橋」と「羊(布)・鉄(貨)・麦」が超重要！
+        if (h.terrain === 'wood') resMult = 1.75 * (weights.ckSciencePriority || 1.2);
+        else if (h.terrain === 'ore') resMult = 1.50;
+        else if (h.terrain === 'wheat') resMult = 1.45;
+        else if (h.terrain === 'sheep') resMult = 1.25;
+        else resMult = 0.85;
+      } else {
+        if (h.terrain === 'wheat' || h.terrain === 'ore') resMult = weights.wheatOreWeight;
+        else if (h.terrain === 'wood' || h.terrain === 'brick') resMult = weights.woodBrickWeight;
+      }
       score += pips * weights.pipWeight * resMult;
       terrains.add(h.terrain);
       if (playerId && !ownedTerrains.has(h.terrain)) {
@@ -459,6 +470,17 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 騎士カタン（Cities & Knights）専用アクション
     if (game.mode === 'ck') {
+      // 0. 緊急蛮族防衛：襲来が近く(barbarianPos >= 4)全体防衛不足で自分が都市陥落の危機なら最優先で騎士を活性化・雇用！
+      const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
+      const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
+      const myHasVulnCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis);
+      if (myHasVulnCity && game.ck.barbarianPos >= 4 && totalActive < totalCities) {
+        const actUrgent = game.getValidActivateKnights(cur.id);
+        if (actUrgent.length > 0) { game.activateKnight(cur.id, actUrgent[0]); return true; }
+        const hireUrgent = game.getValidKnightSpots(cur.id);
+        if (hireUrgent.length > 0) { game.buildKnight(cur.id, hireUrgent[0]); return true; }
+      }
+
       // 1. 進歩カードがあれば積極使用（条件を満たすカードから実行）
       if (cur.progressCards && cur.progressCards.length > 0) {
         const bestMonoRes = [...RESOURCES].sort((a, b) =>
@@ -523,6 +545,16 @@ function stepBot(game, weightsByPlayerId = null) {
       if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < defTarget || game.ck.barbarianPos >= Math.min(6, alertPos + 1))) {
         game.buildKnight(cur.id, spotK[0]);
         return true;
+      }
+      // 3.5. 活性騎士で相手の弱い騎士を追い出せるなら撃退！
+      const moveKnights = game.getValidMoveKnights(cur.id);
+      for (const mkId of moveKnights) {
+        const targets = game.getValidKnightMoveTargets(cur.id, mkId);
+        const enemyTarget = targets.find((tid) => game.board.vertices[tid]?.knight && game.board.vertices[tid].knight.owner !== cur.id);
+        if (enemyTarget !== undefined) {
+          game.moveKnight(cur.id, mkId, enemyTarget);
+          return true;
+        }
       }
       // 4. 手札が多いなら城壁建設（バースト上限+2）
       const wallV = game.getValidCityWalls(cur.id);

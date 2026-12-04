@@ -1789,7 +1789,7 @@
             <span class="luck-tag ${cls}">${judge} (${fmtPct(wpa)})</span>
           </div>
           <div class="luck-grid">
-            <span>🎲 ダイス運(WPA)：<strong>${fmtPct(lk.wpaDice)}</strong></span>
+            <span>🎲 ダイス運：<strong>${fmtPct(lk.wpaDice)}</strong></span>
             <span>🏴‍☠️ 強奪・被奪運：<strong>${fmtPct(lk.wpaSteal)}</strong></span>
             <span>💥 バースト運：<strong>${fmtPct(lk.wpaBurst)}</strong></span>
             <span>🃏 発展カード運：<strong>${fmtPct(lk.wpaDevDraw)}</strong></span>
@@ -2164,6 +2164,7 @@
     const roller = g.lastDice?.rollerName || g.currentPlayerName;
     const counts = {};
     keys.forEach((k) => { counts[k] = 0; });
+    let minimized = false;
 
     const aiPlan = state.showAiAssist && g.liveAssist?.phase === 'discard' ? g.liveAssist.discardPlan : null;
     const aiPlanText = aiPlan
@@ -2172,25 +2173,40 @@
 
     const render = () => {
       const sum = keys.reduce((s, k) => s + counts[k], 0);
+      if (minimized) {
+        openModal('discard', `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-size:0.86rem;font-weight:800">💥 バースト破棄中（${sum} / ${need}枚）</span>
+            <button class="btn btn-sm btn-danger" onclick="window._toggleDiscardMin()">🃏 破棄画面を開く</button>
+          </div>
+        `);
+        return;
+      }
       openModal('discard', `
-        <h3>💥 ${escapeHtml(roller)}が7を出しました！バースト破棄</h3>
-        <p class="muted" style="margin-bottom:8px">あなたの手札は <strong>${totalNow}/${limit}枚</strong>（上限超過）のため、自分で選んで <strong>${need}枚</strong> 捨ててください。<br />選択中：<strong>${sum} / ${need} 枚</strong></p>
-        ${aiPlanText ? `<div style="background:rgba(6,78,59,0.45);border:1px solid #34d399;border-radius:8px;padding:6px 9px;margin-bottom:8px;font-size:0.78rem;color:#d1fae5">🤖 <strong>AIおすすめ破棄</strong>：${aiPlanText}</div>` : ''}
-        ${keys.map((k) => `
-          <div class="res-picker-row">
-            <span>${cardMeta(k).icon} ${cardMeta(k).name}（手札 ${cardCount(meP, k)}）</span>
-            <div class="stepper">
-              <button onclick="window._stepDiscard('${k}', -1)">−</button>
-              <span>${counts[k]}</span>
-              <button onclick="window._stepDiscard('${k}', 1)">＋</button>
-            </div>
-          </div>`).join('')}
-        <div class="modal-actions">
-          <button class="btn btn-danger" ${sum !== need ? 'disabled' : ''} onclick="window._submitDiscard()">選んだ ${need} 枚を破棄する</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+          <h3 style="margin:0;font-size:1rem">💥 7バースト（${need}枚破棄）</h3>
+          <button class="btn btn-sm btn-outline" onclick="window._toggleDiscardMin()">🗺️ 盤面を見る</button>
+        </div>
+        <p class="muted" style="margin-bottom:8px;font-size:0.8rem">${escapeHtml(roller)}が7を出しました。手札 <strong>${totalNow}/${limit}枚</strong> → 選択中：<strong>${sum} / ${need}枚</strong></p>
+        ${aiPlanText ? `<div style="background:rgba(6,78,59,0.45);border:1px solid #34d399;border-radius:8px;padding:5px 8px;margin-bottom:8px;font-size:0.76rem;color:#d1fae5">🤖 <strong>AIおすすめ</strong>：${aiPlanText}</div>` : ''}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          ${keys.filter((k) => cardCount(meP, k) > 0).map((k) => `
+            <div class="res-picker-row" style="margin:0;padding:5px 7px">
+              <span style="font-size:0.82rem">${cardMeta(k).icon}${cardMeta(k).short}(${cardCount(meP, k)})</span>
+              <div class="stepper">
+                <button onclick="window._stepDiscard('${k}', -1)">−</button>
+                <span>${counts[k]}</span>
+                <button onclick="window._stepDiscard('${k}', 1)">＋</button>
+              </div>
+            </div>`).join('')}
+        </div>
+        <div class="modal-actions" style="margin-top:10px">
+          <button class="btn btn-danger" style="width:100%" ${sum !== need ? 'disabled' : ''} onclick="window._submitDiscard()">選んだ ${need} 枚を破棄する</button>
         </div>
       `);
     };
 
+    window._toggleDiscardMin = () => { minimized = !minimized; render(); };
     window._stepDiscard = (k, d) => {
       const next = counts[k] + d;
       if (next < 0 || next > cardCount(meP, k)) return;

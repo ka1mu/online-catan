@@ -28,6 +28,41 @@ const FEATURE_NAMES = [
   'roadLength',         // 自分の最長街道長（最長交易路ポテンシャル）
 ];
 
+// 騎士カタン（都市と騎士）専用の追加9特徴量（計31特徴量）
+const CK_EXTRA_FEATURES = [
+  'ckScienceLv',        // 科学レベル (0〜5)
+  'ckTradeLv',          // 商業レベル (0〜5)
+  'ckPoliticsLv',       // 政治レベル (0〜5)
+  'ckAqueduct',         // 科学Lv3 水道橋取得済み (0/1)
+  'ckActiveKnightStr',  // 活性騎士の総戦力
+  'ckTotalKnightStr',   // 盤面上の全騎士の総戦力（雇用・昇格を正当評価）
+  'ckCityWalls',        // 城壁の数 (0〜3)
+  'ckCommProd',         // 都市による交易品生産ピップ（森/羊/山の都市価値）
+  'ckBarbarianRisk',    // 蛮族襲来による都市陥落リスク (0〜2)
+];
+const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
+
+const DEFAULT_CK_VALUE_WEIGHTS = {
+  ...{
+    vp: 0.95, vpDiff: 0.45, cities: 0.55, settlements: 0.15,
+    longestRoad: 0.35, largestArmy: 0.55, knights: 0.10,
+    prodTotal: 0.08, prodWheatOre: 0.09, prodWoodBrick: 0.05,
+    handTotal: 0.07, handWheatOre: 0.10, burstRisk: -0.22,
+    unplayedDevs: 0.22, harborCount: 0.15, blockedPips: -0.10,
+    earlyHandTotal: 0.14, earlyProdTotal: 0.05, lateVpUrgency: 0.50,
+    maxOppUnplayedDevs: -0.10, resDiversity: 0.10, roadLength: 0.05,
+  },
+  ckScienceLv: 0.32,
+  ckTradeLv: 0.20,
+  ckPoliticsLv: 0.18,
+  ckAqueduct: 0.65,
+  ckActiveKnightStr: 0.28,
+  ckTotalKnightStr: 0.22,
+  ckCityWalls: 0.45,
+  ckCommProd: 0.07,
+  ckBarbarianRisk: -0.75,
+};
+
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
 const DEFAULT_VALUE_WEIGHTS = {
   vp: 0.95,
@@ -79,6 +114,7 @@ function extractPlayerFeatures(game, player, observerId = null) {
   let prodWheatOre = 0;
   let prodWoodBrick = 0;
   let blockedPips = 0;
+  let ckCommProd = 0;
   const harborSet = new Set();
 
   for (const v of game.board.vertices) {
@@ -95,6 +131,10 @@ function extractPlayerFeatures(game, player, observerId = null) {
         prodTotal += p;
         if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
         if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+        if (isCk && v.building === 'city' && (h.terrain === 'wood' || h.terrain === 'sheep' || h.terrain === 'ore')) {
+          // 森(紙)は特に価値が高い
+          ckCommProd += (DICE_PIPS[h.number] || 0) * (h.terrain === 'wood' ? 1.25 : 1.0);
+        }
       }
     }
   }
@@ -115,13 +155,39 @@ function extractPlayerFeatures(game, player, observerId = null) {
         ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
         : player.devCards.filter((c) => !c.played).length);
 
-  const trackSum = isCk && player.cityTracks
-    ? (player.cityTracks.trade || 0) + (player.cityTracks.science || 0) + (player.cityTracks.politics || 0)
-    : 0;
-  const activeKnightStr = isCk && typeof game._getActiveKnightStrength === 'function'
-    ? game._getActiveKnightStrength(player.id)
-    : 0;
-  const knightsMetric = isCk ? (activeKnightStr + trackSum * 0.5) : player.knightsPlayed;
+  const ckScienceLv = isCk ? (player.cityTracks?.science || 0) : 0;
+  const ckTradeLv = isCk ? (player.cityTracks?.trade || 0) : 0;
+  const ckPoliticsLv = isCk ? (player.cityTracks?.politics || 0) : 0;
+  const ckAqueduct = ckScienceLv >= 3 ? 1 : 0;
+  let ckActiveKnightStr = 0;
+  let ckTotalKnightStr = 0;
+  if (isCk) {
+    for (const v of game.board.vertices) {
+      if (v.knight && v.knight.owner === player.id) {
+        ckTotalKnightStr += v.knight.level;
+        if (v.knight.active) ckActiveKnightStr += v.knight.level;
+      }
+    }
+  }
+  const ckCityWalls = isCk ? (player.cityWalls || 0) : 0;
+  let ckBarbarianRisk = 0;
+  if (isCk && game.ck && (game.ck.barbarianPos || 0) >= 3) {
+    const hasVulnCity = game.board.vertices.some((v) => v.owner === player.id && v.building === 'city' && !v.metropolis);
+    if (hasVulnCity) {
+      const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
+      const totalActive = game.players.reduce((s, pl) => s + (typeof game._getActiveKnightStrength === 'function' ? game._getActiveKnightStrength(pl.id) : 0), 0);
+      if (totalActive < totalCities) {
+        const minStr = Math.min(...game.players
+          .filter((pl) => game.board.vertices.some((v) => v.owner === pl.id && v.building === 'city' && !v.metropolis))
+          .map((pl) => (typeof game._getActiveKnightStrength === 'function' ? game._getActiveKnightStrength(pl.id) : 0)));
+        if (ckActiveKnightStr <= minStr) {
+          ckBarbarianRisk = (game.ck.barbarianPos - 2) / 3; // 0.33〜1.67
+        }
+      }
+    }
+  }
+  const trackSum = ckScienceLv + ckTradeLv + ckPoliticsLv;
+  const knightsMetric = isCk ? (ckActiveKnightStr + trackSum * 0.5) : player.knightsPlayed;
 
   // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
   const turn = Math.max(1, game.turnNumber || 1);
@@ -154,12 +220,21 @@ function extractPlayerFeatures(game, player, observerId = null) {
     maxOppUnplayedDevs,
     resDiversity,
     roadLength: player.longestRoadLength || 0,
+    ckScienceLv,
+    ckTradeLv,
+    ckPoliticsLv,
+    ckAqueduct,
+    ckActiveKnightStr,
+    ckTotalKnightStr,
+    ckCityWalls,
+    ckCommProd: Math.round(ckCommProd * 10) / 10,
+    ckBarbarianRisk: Math.round(ckBarbarianRisk * 100) / 100,
   };
 }
 
-function dot(features, weights) {
+function dot(features, weights, featureList = FEATURE_NAMES) {
   let s = 0;
-  for (const k of FEATURE_NAMES) {
+  for (const k of featureList) {
     s += (features[k] || 0) * (weights[k] || 0);
   }
   return s;
@@ -174,10 +249,13 @@ const FEATURE_SCALES = {
   unplayedDevs: 4, harborCount: 3, blockedPips: 10,
   earlyHandTotal: 6, earlyProdTotal: 15, lateVpUrgency: 3,
   maxOppUnplayedDevs: 4, resDiversity: 5, roadLength: 8,
+  ckScienceLv: 5, ckTradeLv: 5, ckPoliticsLv: 5,
+  ckAqueduct: 1, ckActiveKnightStr: 4, ckTotalKnightStr: 5,
+  ckCityWalls: 3, ckCommProd: 12, ckBarbarianRisk: 1.5,
 };
 
-function featuresToVec(features) {
-  return FEATURE_NAMES.map((k) => (features[k] || 0) / (FEATURE_SCALES[k] || 1));
+function featuresToVec(features, featureList = FEATURE_NAMES) {
+  return featureList.map((k) => (features[k] || 0) / (FEATURE_SCALES[k] || 1));
 }
 
 // 2層残差ニューラルネットワーク（22 -> H(tanh) -> 1）の順伝播
@@ -230,6 +308,7 @@ function applySetupCompensation(game, rawFeaturesByPid) {
           f.prodTotal += 31.5;
           f.prodWheatOre += 12.6;
           f.prodWoodBrick += 12.6;
+          f.ckCommProd = (f.ckCommProd || 0) + 7.5;
           f.handTotal += 3;
         } else {
           // 1つ目の開拓地は配置済み、2つ目の都市が未配置
@@ -238,6 +317,7 @@ function applySetupCompensation(game, rawFeaturesByPid) {
           f.prodTotal += 21.0;
           f.prodWheatOre += 8.4;
           f.prodWoodBrick += 8.4;
+          f.ckCommProd = (f.ckCommProd || 0) + 7.5;
           f.handTotal += 3;
         }
       } else {
@@ -393,8 +473,13 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
 
   const isCk = game.mode === 'ck';
   const winTarget = game.winningVP || (isCk ? 13 : 10);
-  const useWeights = (isCk && GLOBAL_CK_WEIGHTS && weights === DEFAULT_VALUE_WEIGHTS) ? GLOBAL_CK_WEIGHTS : (isCk && GLOBAL_CK_WEIGHTS && mlpOverride === undefined ? GLOBAL_CK_WEIGHTS : weights);
+  const useWeights = (isCk && GLOBAL_CK_WEIGHTS && (weights === DEFAULT_VALUE_WEIGHTS || mlpOverride === undefined))
+    ? GLOBAL_CK_WEIGHTS
+    : (isCk ? { ...DEFAULT_CK_VALUE_WEIGHTS, ...weights } : weights);
   const mlp = mlpOverride !== undefined ? mlpOverride : (isCk && GLOBAL_CK_MLP ? GLOBAL_CK_MLP : GLOBAL_MLP);
+  const useFeatureList = isCk ? CK_FEATURE_NAMES : FEATURE_NAMES;
+  const mlpDim = mlp && mlp.W1 && mlp.W1[0] ? mlp.W1[0].length : 0;
+  const mlpFeatureList = mlpDim === CK_FEATURE_NAMES.length ? CK_FEATURE_NAMES : FEATURE_NAMES;
 
   const rawMap = {};
   for (const p of game.players) {
@@ -406,8 +491,8 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
   const logits = game.players.map((p) => {
     const f = featMap[p.id];
     if (!isSetup && f.vp >= winTarget) return { id: p.id, z: 30 };
-    const zLin = dot(f, useWeights);
-    const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
+    const zLin = dot(f, useWeights, useFeatureList);
+    const zNn = mlp ? mlpForward(featuresToVec(f, mlpFeatureList), mlp) : 0;
     const zDyn = computeDynamicLogitBonus(game, p, f, observerId);
     return { id: p.id, z: zLin + zNn + zDyn };
   });
@@ -423,8 +508,11 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
 
 module.exports = {
   FEATURE_NAMES,
+  CK_EXTRA_FEATURES,
+  CK_FEATURE_NAMES,
   FEATURE_SCALES,
   DEFAULT_VALUE_WEIGHTS,
+  DEFAULT_CK_VALUE_WEIGHTS,
   extractPlayerFeatures,
   featuresToVec,
   mlpForward,

@@ -8,12 +8,13 @@ const path = require('path');
 const { CatanGame } = require('../server/game/engine');
 const { stepBot, DEFAULT_WEIGHTS } = require('../server/game/bot');
 const {
-  FEATURE_NAMES,
-  DEFAULT_VALUE_WEIGHTS,
+  CK_FEATURE_NAMES,
+  DEFAULT_CK_VALUE_WEIGHTS,
   extractPlayerFeatures,
   featuresToVec,
   setGlobalCkModel,
 } = require('../server/game/value_model');
+const FEATS = CK_FEATURE_NAMES;
 
 const TOTAL_GAMES = Number(process.argv[2]) || 2000;
 const WEIGHTS_PATH = path.join(__dirname, '..', 'server', 'game', 'bot_weights.json');
@@ -161,21 +162,21 @@ for (let g = 0; g < VALUE_GAMES; g++) {
   }
 }
 
-// Linear Softmax 学習
-const theta = { ...DEFAULT_VALUE_WEIGHTS };
+// Linear Softmax 学習（騎士カタン専用31特徴量）
+const theta = { ...DEFAULT_CK_VALUE_WEIGHTS };
 const lr = 0.012;
 const l2 = 0.002;
-const epochs = 28;
+const epochs = 32;
 
 for (let ep = 0; ep < epochs; ep++) {
   const grad = {};
-  FEATURE_NAMES.forEach((k) => { grad[k] = 0; });
+  FEATS.forEach((k) => { grad[k] = 0; });
   let nll = 0;
 
   for (const s of samples) {
     const logits = s.playerFeatures.map((f) => {
       let z = 0;
-      for (const k of FEATURE_NAMES) z += (f[k] || 0) * theta[k];
+      for (const k of FEATS) z += (f[k] || 0) * theta[k];
       return z;
     });
     const maxZ = Math.max(...logits);
@@ -187,31 +188,31 @@ for (let ep = 0; ep < epochs; ep++) {
     for (let i = 0; i < 4; i++) {
       const diff = probs[i] - (i === s.winnerIdx ? 1 : 0);
       const f = s.playerFeatures[i];
-      for (const k of FEATURE_NAMES) {
+      for (const k of FEATS) {
         grad[k] += diff * (f[k] || 0);
       }
     }
   }
 
-  for (const k of FEATURE_NAMES) {
+  for (const k of FEATS) {
     theta[k] -= lr * (grad[k] / Math.max(1, samples.length) + l2 * theta[k]);
   }
   if (ep === epochs - 1) {
-    console.log(`  ✓ V_ck(s) Linear学習完了（${finishedValueGames}試合 / ${samples.length}盤面 / NLL=${(nll / Math.max(1, samples.length)).toFixed(3)}）`);
+    console.log(`  ✓ V_ck(s) Linear学習完了（${FEATS.length}特徴量 / ${finishedValueGames}試合 / ${samples.length}盤面 / NLL=${(nll / Math.max(1, samples.length)).toFixed(3)}）`);
   }
 }
 
 const learnedCkValueWeights = {};
-for (const k of FEATURE_NAMES) {
+for (const k of FEATS) {
   learnedCkValueWeights[k] = Math.round(theta[k] * 1000) / 1000;
 }
 
-// Stage 1b: 2層残差ニューラルネット (22 -> 24 tanh -> 1)
-const D = FEATURE_NAMES.length;
-const H = 24;
+// Stage 1b: 2層残差ニューラルネット (31 -> 32 tanh -> 1)
+const D = FEATS.length;
+const H = 32;
 const randInit = (s) => (Math.random() - 0.5) * 2 * s;
 const mlp = {
-  W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.18))),
+  W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.16))),
   b1: new Array(H).fill(0),
   W2: Array.from({ length: H }, () => randInit(0.08)),
   b2: 0,
@@ -221,14 +222,14 @@ const nnSamples = samples.map((s) => ({
   winnerIdx: s.winnerIdx,
   linLogits: s.playerFeatures.map((f) => {
     let z = 0;
-    for (const k of FEATURE_NAMES) z += (f[k] || 0) * learnedCkValueWeights[k];
+    for (const k of FEATS) z += (f[k] || 0) * learnedCkValueWeights[k];
     return z;
   }),
-  vecs: s.playerFeatures.map((f) => featuresToVec(f)),
+  vecs: s.playerFeatures.map((f) => featuresToVec(f, FEATS)),
 }));
 
 console.log(`🧠 Stage 1b (騎士カタン): 2層残差MLP (${D}→${H}→1) を誤差逆伝播法で学習中...`);
-const nnEpochs = 55;
+const nnEpochs = 60;
 const nnLr = 0.055;
 const nnL2 = 0.002;
 const batchSize = 128;
