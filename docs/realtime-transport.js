@@ -200,6 +200,12 @@
             setTimeout(hostBroadcastState, 160);
             setTimeout(hostBroadcastState, 520);
             return;
+          } else if (event === 'leave_room') {
+            if (!room.game) {
+              room.players = room.players.filter((p) => p.id !== senderId);
+              hostBroadcastState();
+            }
+            res = { ok: true };
           } else if (event === 'game_action') {
             res = executeHostAction(senderId, data);
           } else if (event === 'chat_message') {
@@ -278,6 +284,23 @@
               cb?.(res);
             });
           });
+          return;
+        }
+
+        if (ev === 'leave_room') {
+          if (isHost) {
+            if (room && room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
+            isHost = false;
+            room = null;
+          } else if (channel && myId) {
+            sendBroadcast('rpc_req', { reqId: 'leave_' + Date.now(), event: 'leave_room', data: {}, senderId: myId });
+          }
+          if (channel && supabaseClient) {
+            try { supabaseClient.removeChannel(channel); } catch {}
+            channel = null;
+          }
+          myId = null;
+          cb?.({ ok: true });
           return;
         }
 

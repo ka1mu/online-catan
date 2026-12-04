@@ -485,6 +485,38 @@
   $('btn-open-log').addEventListener('click', openLogModal);
   $('btn-open-rules').addEventListener('click', openRulesModal);
 
+  function executeLeaveRoom() {
+    socket.emit('leave_room', {}, () => {});
+    sessionStorage.removeItem('catan_code');
+    sessionStorage.removeItem('catan_pid');
+    state.lobby = null;
+    state.me = null;
+    state.game = null;
+    state.buildMode = null;
+    closeModal();
+    showScreen('home');
+    showToast('🚪 部屋を抜けました（同じ名前・コードでいつでも再入室できます）', true);
+  }
+  window._confirmLeaveRoom = executeLeaveRoom;
+
+  if ($('btn-leave-lobby')) {
+    $('btn-leave-lobby').addEventListener('click', executeLeaveRoom);
+  }
+  if ($('btn-leave-game')) {
+    $('btn-leave-game').addEventListener('click', () => {
+      openModal('leave_confirm', `
+        <h3>🚪 部屋を抜けますか？</h3>
+        <p class="muted" style="font-size:0.86rem;margin-bottom:12px">
+          ホーム画面に戻ります。<br>同じ部屋コードと同じ名前を入力すれば、いつでも元の席へ再入室できます。
+        </p>
+        <div class="modal-actions">
+          <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+          <button class="btn btn-danger" onclick="window._confirmLeaveRoom()">🚪 部屋を抜ける</button>
+        </div>
+      `);
+    });
+  }
+
   window._submitChat = (e) => {
     e.preventDefault();
     const input = $('modal-chat-input');

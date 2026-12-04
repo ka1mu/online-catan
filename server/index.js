@@ -170,6 +170,33 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
+  socket.on('leave_room', (_, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (room && currentPlayerId) {
+      if (!room.game) {
+        room.players = room.players.filter((p) => p.id !== currentPlayerId);
+        if (room.hostId === currentPlayerId) {
+          const nextHost = room.players.find((p) => !p.isBot);
+          if (nextHost) room.hostId = nextHost.id;
+        }
+        if (room.players.every((p) => p.isBot)) {
+          if (room.botTimer) clearTimeout(room.botTimer);
+          rooms.delete(currentRoomCode);
+        } else {
+          broadcastRoom(room);
+        }
+      } else {
+        const pl = room.players.find((p) => p.id === currentPlayerId);
+        if (pl) pl.socketId = null;
+        broadcastRoom(room);
+      }
+      socket.leave(currentRoomCode);
+    }
+    currentRoomCode = null;
+    currentPlayerId = null;
+    cb?.({ ok: true });
+  });
+
   socket.on('add_bot', (_, cb) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
