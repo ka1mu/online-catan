@@ -1139,10 +1139,8 @@
 
   window._onVertexClick = (vid) => {
     const g = state.game;
-    if (g.phase === 'setup_settlement') {
-      state.pendingConfirm = { type: 'setup_settlement', vertexId: vid };
-      renderAll();
-    } else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
+    if (g.phase === 'setup_settlement') sendAction({ type: 'place_setup_settlement', vertexId: vid });
+    else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
     else if (g.phase === 'main' && state.buildMode === 'settlement') {
       sendAction({ type: 'build_settlement', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'city') {
@@ -1174,8 +1172,16 @@
   window._onEdgeClick = (eid) => {
     const g = state.game;
     if (g.phase === 'setup_road') {
-      state.pendingConfirm = { type: 'setup_road', edgeId: eid };
-      renderAll();
+      // 最後の手番プレイヤーの1つ目の街道は続けて自分の2つ目の配置になるため即確定（Undo可）
+      const meP = getMePlayer();
+      const myBuildings = g.board.vertices.filter((v) => v.owner === state.me.id).length;
+      const isLastPlayerFirstRoad = meP && meP.seatIndex === g.players.length - 1 && myBuildings === 1;
+      if (isLastPlayerFirstRoad) {
+        sendAction({ type: 'place_setup_road', edgeId: eid });
+      } else {
+        state.pendingConfirm = { type: 'setup_road', edgeId: eid };
+        renderAll();
+      }
     } else if (g.phase === 'road_building') sendAction({ type: 'build_road', edgeId: eid });
     else if (g.phase === 'main' && state.buildMode === 'road') {
       // 連続タップでポンポン街道を置けるように buildMode は維持（資源切れ時に自動解除）
