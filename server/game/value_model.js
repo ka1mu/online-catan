@@ -209,6 +209,116 @@ function setGlobalCkModel(weights, mlp) {
   GLOBAL_CK_MLP = mlp || null;
 }
 
+// 初期配置フェーズ中、未配置の開拓地・都市を平均期待値で補完する
+// （先に置いた人だけ勝率が跳ね上がる先行配置バイアスを完全に解消）
+function applySetupCompensation(game, rawFeaturesByPid) {
+  const isCk = game.mode === 'ck';
+  const compFeatures = {};
+  const virtualVps = {};
+
+  for (const p of game.players) {
+    const f = { ...rawFeaturesByPid[p.id] };
+    const placedCount = (f.settlements || 0) + (f.cities || 0);
+    const missing = Math.max(0, 2 - placedCount);
+    if (missing > 0) {
+      if (isCk) {
+        // 騎士カタン：1つ目=開拓地(1VP, ~10.5pip)、2つ目=都市(2VP, ~21pip)
+        if (placedCount === 0) {
+          f.settlements += 1;
+          f.cities += 1;
+          f.vp += 3;
+          f.prodTotal += 31.5;
+          f.prodWheatOre += 12.6;
+          f.prodWoodBrick += 12.6;
+          f.handTotal += 3;
+        } else {
+          // 1つ目の開拓地は配置済み、2つ目の都市が未配置
+          f.cities += 1;
+          f.vp += 2;
+          f.prodTotal += 21.0;
+          f.prodWheatOre += 8.4;
+          f.prodWoodBrick += 8.4;
+          f.handTotal += 3;
+        }
+      } else {
+        // 通常カタン：未配置1開拓地あたり平均 1VP, ~11.5pip + 初期街道1本
+        f.settlements += missing;
+        f.vp += missing;
+        f.prodTotal += missing * 11.5;
+        f.prodWheatOre += missing * 4.6;
+        f.prodWoodBrick += missing * 4.6;
+        f.roadLength = Math.max(f.roadLength || 0, 1);
+        if (placedCount < 2) f.handTotal += 3;
+      }
+      f.earlyProdTotal = f.prodTotal;
+      f.earlyHandTotal = f.handTotal;
+    }
+    compFeatures[p.id] = f;
+    virtualVps[p.id] = f.vp;
+  }
+
+  // 補完後の仮想VPで vpDiff を再計算
+  for (const p of game.players) {
+    let maxOther = 0;
+    for (const op of game.players) {
+      if (op.id !== p.id && virtualVps[op.id] > maxOther) maxOther = virtualVps[op.id];
+    }
+    compFeatures[p.id].vpDiff = virtualVps[p.id] - maxOther;
+  }
+  return compFeatures;
+}
+
+// 潜在建設力（ダイスで都市・開拓地・メトロポリス資源が揃った瞬間に勝率へ前倒し反映）
+// ＋ 手番順（先手有利）補正
+function computeDynamicLogitBonus(game, p, f) {
+  const isCk = game.mode === 'ck';
+  const n = game.players.length || 4;
+  const turn = Math.max(1, game.turnNumber || 1);
+  let bonus = 0;
+
+  // 1. 手番順（先手有利）補正：序盤〜中盤で先手ほどやや有利（ターン経過で減衰）
+  const seatIdx = typeof p.seatIndex === 'number' ? p.seatIndex : game.players.findIndex((x) => x.id === p.id);
+  const centerSeat = (n - 1) / 2;
+  const orderDecay = Math.max(0.2, 1 - (turn - 1) / 18);
+  bonus += (centerSeat - seatIdx) * 0.095 * orderDecay;
+
+  // 初期配置中は手番順補正のみ（建設ポテンシャルはまだ計算しない）
+  if (game.phase === 'setup_settlement' || game.phase === 'setup_road') {
+    return bonus;
+  }
+
+  // 2. 今すぐ建設できる手札ポテンシャル（ダイスで揃った瞬間に勝率が上がるように！）
+  const isMyMain = game.currentPlayer && game.currentPlayer()?.id === p.id && game.phase === 'main';
+  const handLimit = isCk ? 7 + (p.cityWalls || 0) * 2 : 7;
+  const overBurst = f.handTotal > handLimit;
+  const actMult = isMyMain ? 1.0 : (overBurst ? 0.45 : 0.68);
+
+  const res = p.resources || {};
+  // 都市建設可能（麦2・鉄3 ＋ 開拓地あり ＋ 都市コマ残あり）
+  if ((res.wheat || 0) >= 2 && (res.ore || 0) >= 3 && (f.settlements || 0) > 0 && (p.citiesLeft || 0) > 0) {
+    bonus += 1.55 * actMult;
+  }
+  // 開拓地建設可能（木1・煉1・羊1・麦1 ＋ 建設可能頂点あり）
+  if ((res.wood || 0) >= 1 && (res.brick || 0) >= 1 && (res.sheep || 0) >= 1 && (res.wheat || 0) >= 1 && (p.settlementsLeft || 0) > 0) {
+    const canSettle = typeof game.getValidSettlements === 'function' ? game.getValidSettlements(p.id).length > 0 : true;
+    if (canSettle) bonus += 0.95 * actMult;
+  }
+  // 騎士カタン：都市開発（特にLv3能力・Lv4メトロポリス）が今すぐ可能な交易品手札
+  if (isCk && (f.cities || 0) > 0 && p.commodities && p.cityTracks) {
+    const trackComm = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
+    for (const [tk, cm] of trackComm) {
+      const lv = p.cityTracks[tk] || 0;
+      if (lv < 5 && (p.commodities[cm] || 0) >= lv + 1) {
+        if (lv + 1 >= 4) bonus += 0.85 * actMult;      // メトロポリス圏
+        else if (lv + 1 === 3) bonus += 0.45 * actMult; // Lv3特殊能力
+        else bonus += 0.22 * actMult;
+      }
+    }
+  }
+
+  return bonus;
+}
+
 // 全プレイヤーの勝利確率分布 { [playerId]: 0.0 〜 1.0 } を Softmax で算出（合計 = 1.0）
 // Linear + 2層MLP の残差ニューラルネットワークで特徴量間の非線形相互作用まで評価する
 function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = null, mlpOverride = undefined) {
@@ -218,17 +328,33 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     return out;
   }
 
+  // 先手決めサイコロ中は全員完全均等（4人なら25%ずつ）
+  if (game.phase === 'order_roll') {
+    const eq = 1 / (game.players.length || 4);
+    const out = {};
+    for (const p of game.players) out[p.id] = eq;
+    return out;
+  }
+
   const isCk = game.mode === 'ck';
   const winTarget = game.winningVP || (isCk ? 13 : 10);
   const useWeights = (isCk && GLOBAL_CK_WEIGHTS && weights === DEFAULT_VALUE_WEIGHTS) ? GLOBAL_CK_WEIGHTS : (isCk && GLOBAL_CK_WEIGHTS && mlpOverride === undefined ? GLOBAL_CK_WEIGHTS : weights);
   const mlp = mlpOverride !== undefined ? mlpOverride : (isCk && GLOBAL_CK_MLP ? GLOBAL_CK_MLP : GLOBAL_MLP);
 
+  const rawMap = {};
+  for (const p of game.players) {
+    rawMap[p.id] = extractPlayerFeatures(game, p, observerId);
+  }
+  const isSetup = game.phase === 'setup_settlement' || game.phase === 'setup_road';
+  const featMap = isSetup ? applySetupCompensation(game, rawMap) : rawMap;
+
   const logits = game.players.map((p) => {
-    const f = extractPlayerFeatures(game, p, observerId);
-    if (f.vp >= winTarget) return { id: p.id, z: 30 };
+    const f = featMap[p.id];
+    if (!isSetup && f.vp >= winTarget) return { id: p.id, z: 30 };
     const zLin = dot(f, useWeights);
     const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
-    return { id: p.id, z: zLin + zNn };
+    const zDyn = computeDynamicLogitBonus(game, p, f);
+    return { id: p.id, z: zLin + zNn + zDyn };
   });
 
   const maxZ = Math.max(...logits.map((x) => x.z));
