@@ -644,20 +644,6 @@
           </g>`;
       }
     }
-    // 7. 資源獲得フローティングSVGエフェクト（サイコロ着地直後の1.7秒間）
-    if (g.lastDice && g.lastDice.seq === state.activeGainFxSeq && g.lastDice.gainVertices?.length > 0) {
-      for (const gv of g.lastDice.gainVertices) {
-        const v = b.vertices[gv.vertexId];
-        if (!v) continue;
-        const txt = gv.items.map((it) => `+${cardMeta(it.key).icon}${it.amt > 1 ? `×${it.amt}` : ''}`).join(' ');
-        const isMine = gv.playerId === state.me?.id;
-        html += `
-          <g transform="translate(${v.x},${v.y - 20})" pointer-events="none">
-            <text class="gain-float-svg" text-anchor="middle" font-size="${isMine ? '15' : '12'}" font-weight="900" fill="${isMine ? '#6ee7b7' : '#fde68a'}" stroke="#0f172a" stroke-width="3.2" paint-order="stroke">${txt}</text>
-          </g>`;
-      }
-    }
-
     svg.innerHTML = html;
   }
 
