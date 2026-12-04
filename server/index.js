@@ -431,6 +431,9 @@ io.on('connection', (socket) => {
         case 'choose_aqueduct':
           g.chooseAqueductResource(pid, payload.resource);
           break;
+        case 'choose_metropolis_city':
+          g.chooseMetropolisCity(pid, payload.vertexId);
+          break;
         case 'end_turn':
           g.endTurn(pid);
           break;

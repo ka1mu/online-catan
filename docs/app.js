@@ -939,6 +939,7 @@
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
       if (g.phase === 'ck_place_knight') return `🏳️ 脱走兵：Lv${g.ck?.freeKnightLevel || 1}騎士を空き頂点に無料配置`;
+      if (g.phase === 'ck_place_metropolis') return '🏛️ メトロポリスにする都市を盤面上でタップしてください';
       return t('yourTurn');
     }
     return t('otherTurn', { name: g.currentPlayerName });
@@ -1051,6 +1052,8 @@
       const pl = playerById.get(v.owner);
       const isCityTarget = isMyTurn && g.phase === 'main' && state.buildMode === 'city' && va.cities.includes(v.id);
       const isWallTarget = isMyTurn && g.phase === 'main' && state.buildMode === 'ck_wall' && (va.cityWalls || []).includes(v.id);
+      const isMetroTarget = isMyTurn && g.phase === 'ck_place_metropolis' && (va.metropolisCities || []).includes(v.id);
+      const cityClickable = isWallTarget || isMetroTarget;
       const strokeCol = pl.color.stroke || '#fff';
       const starCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
       if (v.building === 'settlement') {
@@ -1066,8 +1069,8 @@
              </g>`
           : '';
         html += `
-          <g transform="translate(${v.x},${v.y})" ${isWallTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
-            ${isWallTarget ? '<circle r="21" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
+          <g transform="translate(${v.x},${v.y})" ${cityClickable ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
+            ${cityClickable ? '<circle r="21" fill="rgba(250,204,21,0.45)" stroke="#fde047" stroke-width="2.6" />' : ''}
             ${metroSpire}
             <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" />
             <text y="3" text-anchor="middle" font-size="12" fill="${starCol}" font-weight="900">★</text>
@@ -1190,6 +1193,7 @@
     const g = state.game;
     if (g.phase === 'setup_settlement') sendAction({ type: 'place_setup_settlement', vertexId: vid });
     else if (g.phase === 'ck_place_knight') sendAction({ type: 'place_free_knight', vertexId: vid });
+    else if (g.phase === 'ck_place_metropolis') sendAction({ type: 'choose_metropolis_city', vertexId: vid });
     else if (g.phase === 'main' && state.buildMode === 'settlement') {
       sendAction({ type: 'build_settlement', vertexId: vid }, () => { state.buildMode = null; });
     } else if (g.phase === 'main' && state.buildMode === 'city') {

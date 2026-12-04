@@ -2056,21 +2056,54 @@ class CatanGame {
     // メトロポリス判定（Lv4に最初到達、または既存保持者をLv5で上回った場合）
     const curMetro = this.ck.metropolis[track];
     if (newLv >= 4 && (!curMetro || (curMetro.ownerId !== playerId && newLv > curMetro.level))) {
-      const targetCity = this.board.vertices.find((v) => v.owner === playerId && v.building === 'city' && !v.metropolis);
-      if (targetCity) {
+      const candidates = this.board.vertices.filter((v) => v.owner === playerId && v.building === 'city' && !v.metropolis);
+      if (candidates.length === 1 || (candidates.length > 1 && p.isBot)) {
+        const targetCity = candidates[0];
         if (curMetro && this.board.vertices[curMetro.vertexId]) {
           this.board.vertices[curMetro.vertexId].metropolis = null;
         }
         targetCity.metropolis = track;
         this.ck.metropolis[track] = { ownerId: playerId, vertexId: targetCity.id, level: newLv };
-        this.addLog(`👑 ${p.name} が【${meta.name}のメトロポリス】(+2 VP)を獲得！`);
-        this._emitEvent('metropolis', '👑🏰', `${meta.name}メトロポリス！`, `${p.name} が大都市(+2 VP)を建設！`, 'gold');
+        this.addLog(`🏛️ ${p.name} が【${meta.name}のメトロポリス】(+2 VP)を獲得！`);
+        this._emitEvent('metropolis', '🏛️🏰', `${meta.name}メトロポリス！`, `${p.name} が大都市(+2 VP)を建設！`, 'gold');
+      } else if (candidates.length >= 2) {
+        // 人間プレイヤーで候補都市が2つ以上ある場合は、盤面上で好きな都市を選べる！
+        this.ck.pendingMetropolis = { track, level: newLv };
+        this.phase = 'ck_place_metropolis';
+        this.addLog(`🏛️ ${p.name} は【${meta.name}のメトロポリス】にする都市を盤面から選んでください！`);
+        return;
       }
     } else if (curMetro && curMetro.ownerId === playerId) {
       curMetro.level = newLv;
     }
 
     this._recordProbHistory(p.name, `${meta.icon} ${meta.name}Lv${newLv}`, p.id);
+    this.checkVictory();
+  }
+
+  chooseMetropolisCity(playerId, vertexId) {
+    this.assertTurn(playerId);
+    if (this.mode !== 'ck' || this.phase !== 'ck_place_metropolis' || !this.ck.pendingMetropolis) {
+      throw new Error('今はメトロポリスの都市選択フェーズではありません');
+    }
+    const v = this.board.vertices[vertexId];
+    if (!v || v.owner !== playerId || v.building !== 'city' || v.metropolis) {
+      throw new Error('メトロポリスになっていない自分の都市を選んでください');
+    }
+    const p = this.currentPlayer();
+    const { track, level } = this.ck.pendingMetropolis;
+    const meta = CK_TRACKS[track];
+    const curMetro = this.ck.metropolis[track];
+    if (curMetro && this.board.vertices[curMetro.vertexId]) {
+      this.board.vertices[curMetro.vertexId].metropolis = null;
+    }
+    v.metropolis = track;
+    this.ck.metropolis[track] = { ownerId: playerId, vertexId: v.id, level };
+    this.ck.pendingMetropolis = null;
+    this.phase = 'main';
+    this.addLog(`🏛️ ${p.name} が【${meta.name}のメトロポリス】(+2 VP)を建設！`);
+    this._emitEvent('metropolis', '🏛️🏰', `${meta.name}メトロポリス！`, `${p.name} が大都市(+2 VP)を建設！`, 'gold');
+    this._recordProbHistory(p.name, `${meta.icon} ${meta.name}Lv${level}メトロポリス`, p.id);
     this.checkVictory();
   }
 
@@ -2367,6 +2400,7 @@ class CatanGame {
       cityWalls: [],
       freeKnightSpots: [],
       openRoads: [],
+      metropolisCities: [],
     };
 
     if (isViewerTurn && !isFinished) {
@@ -2378,6 +2412,10 @@ class CatanGame {
         validActions.roads = this.getValidRoads(viewerId);
       } else if (this.phase === 'ck_place_knight') {
         validActions.freeKnightSpots = this.getValidFreeKnightSpots(viewerId);
+      } else if (this.phase === 'ck_place_metropolis') {
+        validActions.metropolisCities = this.board.vertices
+          .filter((v) => v.owner === viewerId && v.building === 'city' && !v.metropolis)
+          .map((v) => v.id);
       } else if (this.phase === 'robber_move') {
         validActions.robberHexes = this.board.hexes
           .filter((h) => h.id !== this.board.robberHexId)
