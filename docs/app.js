@@ -397,11 +397,34 @@
   // =========================================================================
   // 画面2: ロビー操作
   // =========================================================================
+  // URLパラメータ (?room=123456) があれば部屋コードを自動入力
+  (() => {
+    try {
+      const urlCode = new URLSearchParams(window.location.search).get('room');
+      if (urlCode && /^\d{6}$/.test(urlCode) && $('input-code')) {
+        $('input-code').value = urlCode;
+      }
+    } catch {}
+  })();
+
   $('btn-copy-code').addEventListener('click', () => {
     if (!state.lobby) return;
     navigator.clipboard?.writeText(state.lobby.code);
     showToast(`部屋コード ${state.lobby.code} をコピーしました！`, true);
   });
+
+  if ($('btn-copy-invite')) {
+    $('btn-copy-invite').addEventListener('click', () => {
+      if (!state.lobby) return;
+      const code = state.lobby.code;
+      const modeName = state.lobby.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）' : '🏝️ 通常カタン（10点先取）';
+      const baseUrl = `${window.location.origin}${window.location.pathname}`;
+      const inviteUrl = `${baseUrl}?room=${code}`;
+      const text = `🏝️ カタンをプレイしよう！\n部屋コード：${code}\nモード：${modeName}\n${inviteUrl}`;
+      navigator.clipboard?.writeText(text);
+      showToast('📤 招待メッセージ（URL・部屋番号付き）をコピーしました！', true);
+    });
+  }
 
   $('btn-add-bot').addEventListener('click', () => {
     socket.emit('add_bot', {}, (res) => {

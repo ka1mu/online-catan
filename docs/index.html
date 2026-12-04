@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mx984udk" />
+  <link rel="stylesheet" href="./style.css?v=mx98ax2b" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -61,7 +61,8 @@
       <h2 id="i18n-lobby-title">部屋コード（6桁）</h2>
       <div class="room-code-box">
         <span id="lobby-code">000000</span>
-        <button id="btn-copy-code" class="btn btn-sm btn-outline">コピー</button>
+        <button id="btn-copy-code" class="btn btn-sm btn-outline">番号コピー</button>
+        <button id="btn-copy-invite" class="btn btn-sm btn-emerald">📤 招待文コピー</button>
       </div>
       <p id="i18n-lobby-sub" class="muted">友達にこの6桁の数字を伝えて参加してもらってください（3〜4人）</p>
 
@@ -122,7 +123,7 @@
       </div>
       <div class="header-actions">
         <button id="btn-open-luck" class="btn btn-amber btn-sm">運</button>
-        <button id="btn-open-log" class="btn btn-outline btn-sm">💬 ログ</button>
+        <button id="btn-open-log" class="btn btn-outline btn-sm" title="ログ・チャット">💬</button>
         <button id="btn-open-settings" class="btn btn-outline btn-sm" title="試合設定（勝率・運・AIアシスト）">⚙️</button>
         <button id="btn-open-rules" class="btn btn-outline btn-sm" title="ルール・建設コスト表">❓</button>
         <button id="btn-leave-game" class="btn btn-outline btn-sm" title="部屋を抜ける">🚪</button>
@@ -195,9 +196,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mx984udk"></script>
-  <script src="./realtime-transport.js?v=mx984udk"></script>
-  <script src="./i18n.js?v=mx984udk"></script>
-  <script src="./app.js?v=mx984udk"></script>
+  <script src="./catan-engine.js?v=mx98ax2b"></script>
+  <script src="./realtime-transport.js?v=mx98ax2b"></script>
+  <script src="./i18n.js?v=mx98ax2b"></script>
+  <script src="./app.js?v=mx98ax2b"></script>
 </body>
 </html>
