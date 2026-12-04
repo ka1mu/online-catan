@@ -269,11 +269,12 @@ function applySetupCompensation(game, rawFeaturesByPid) {
 }
 
 // 潜在建設力（ダイスで都市・開拓地・メトロポリス資源が揃った瞬間に勝率へ前倒し反映）
-// ＋ 手番順（先手有利）補正
-function computeDynamicLogitBonus(game, p, f) {
+// ＋ 手番順（先手有利）補正 ＋ 盗賊ブロック影響 ＋ 発展/進歩カードの中身別評価
+function computeDynamicLogitBonus(game, p, f, observerId = null) {
   const isCk = game.mode === 'ck';
   const n = game.players.length || 4;
   const turn = Math.max(1, game.turnNumber || 1);
+  const canSeeSecret = !observerId || p.id === observerId || game.phase === 'finished';
   let bonus = 0;
 
   // 1. 手番順（先手有利）補正：序盤〜中盤で先手ほどやや有利（ターン経過で減衰）
@@ -282,12 +283,17 @@ function computeDynamicLogitBonus(game, p, f) {
   const orderDecay = Math.max(0.2, 1 - (turn - 1) / 18);
   bonus += (centerSeat - seatIdx) * 0.095 * orderDecay;
 
-  // 初期配置中は手番順補正のみ（建設ポテンシャルはまだ計算しない）
+  // 初期配置中は手番順補正のみ
   if (game.phase === 'setup_settlement' || game.phase === 'setup_road') {
     return bonus;
   }
 
-  // 2. 今すぐ建設できる手札ポテンシャル（ダイスで揃った瞬間に勝率が上がるように！）
+  // 2. 盗賊ブロックの直接インパクト（6/8の都市などを塞がれた瞬間にしっかり勝率が下がる）
+  if ((f.blockedPips || 0) > 0) {
+    bonus -= f.blockedPips * 0.055;
+  }
+
+  // 3. 今すぐ建設できる手札ポテンシャル（ダイスで揃った瞬間に勝率が上がる＆奪われると下がる！）
   const isMyMain = game.currentPlayer && game.currentPlayer()?.id === p.id && game.phase === 'main';
   const handLimit = isCk ? 7 + (p.cityWalls || 0) * 2 : 7;
   const overBurst = f.handTotal > handLimit;
@@ -313,6 +319,55 @@ function computeDynamicLogitBonus(game, p, f) {
         else if (lv + 1 === 3) bonus += 0.45 * actMult; // Lv3特殊能力
         else bonus += 0.22 * actMult;
       }
+    }
+  }
+
+  // 4. 発展カード・進歩カードの「内容別」評価（中身が見えている本人＆試合終了後のみ詳細評価、他家の伏せカードは平均値）
+  if (!isCk && Array.isArray(p.devCards)) {
+    const unplayed = p.devCards.filter((c) => !c.played);
+    if (canSeeSecret) {
+      const armyBest = game.largestArmyBest || 2;
+      const roadBest = game.longestRoadBest || 4;
+      for (const c of unplayed) {
+        if (c.type === 'monopoly') {
+          // 他全員が持つ最多資源の総枚数に応じて評価（独占の爆発力！）
+          let maxSteal = 0;
+          for (const r of RESOURCES) {
+            let sumOpp = 0;
+            for (const op of game.players) {
+              if (op.id !== p.id) sumOpp += (op.resources?.[r] || 0);
+            }
+            if (sumOpp > maxSteal) maxSteal = sumOpp;
+          }
+          bonus += Math.min(1.05, 0.30 + maxSteal * 0.11);
+        } else if (c.type === 'road_building') {
+          const canGrabLR = (p.longestRoadLength || 0) + 2 > roadBest && game.longestRoadHolder !== p.id;
+          bonus += canGrabLR ? 0.80 : 0.45;
+        } else if (c.type === 'year_of_plenty') {
+          bonus += 0.42;
+        } else if (c.type === 'knight') {
+          const nearArmy = (p.knightsPlayed || 0) + 1 > armyBest && game.largestArmyHolder !== p.id;
+          bonus += nearArmy ? 0.55 : 0.20;
+        }
+        // vp はすでに f.vp に +1 として計上済み
+      }
+    } else {
+      // 相手の伏せカードは秘密を漏らさないよう平均期待値で評価
+      bonus += unplayed.length * 0.28;
+    }
+  } else if (isCk && Array.isArray(p.progressCards)) {
+    if (canSeeSecret) {
+      const PROG_VAL = {
+        alchemist: 0.58, resource_monopoly: 0.62, master_merchant: 0.60,
+        road_network: 0.52, crane: 0.50, bishop: 0.42, deserter: 0.45,
+        diplomat: 0.38, merchant_fleet: 0.38, irrigation: 0.36, mining: 0.36,
+        warlord: 0.35, inventor: 0.28, spy: 0.28, trade_monopoly: 0.28,
+      };
+      for (const c of p.progressCards) {
+        bonus += PROG_VAL[c.type] || 0.25;
+      }
+    } else {
+      bonus += p.progressCards.length * 0.35;
     }
   }
 
@@ -353,7 +408,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     if (!isSetup && f.vp >= winTarget) return { id: p.id, z: 30 };
     const zLin = dot(f, useWeights);
     const zNn = mlp ? mlpForward(featuresToVec(f), mlp) : 0;
-    const zDyn = computeDynamicLogitBonus(game, p, f);
+    const zDyn = computeDynamicLogitBonus(game, p, f, observerId);
     return { id: p.id, z: zLin + zNn + zDyn };
   });
 
