@@ -169,7 +169,28 @@ function buildSmartProgressOptions(game, cur, pc) {
 
   const opts = { card: mostOwnedCard, resource: bestMonoRes, commodity: bestMonoComm };
 
-  if (pc.type === 'deserter') {
+  if (pc.type === 'merchant') {
+    const validHexes = game.getValidMerchantHexes(cur.id);
+    if (validHexes.length === 0) return null;
+    // すでに自分が商人を持っているなら温存（誰かに奪われた時に取り返す方が強い）
+    if (game.ck.merchantOwnerId === cur.id) return null;
+    const ratios = game.getTradeRatios(cur.id);
+    validHexes.sort((a, b) => {
+      const ha = game.board.hexes[a];
+      const hb = game.board.hexes[b];
+      const scA = (ratios[ha.terrain] > 2 ? 4 : 0) + (cur.resources[ha.terrain] || 0) * 1.5 + (DICE_PIPS[ha.number] || 0);
+      const scB = (ratios[hb.terrain] > 2 ? 4 : 0) + (cur.resources[hb.terrain] || 0) * 1.5 + (DICE_PIPS[hb.number] || 0);
+      return scB - scA;
+    });
+    opts.hexId = validHexes[0];
+  } else if (pc.type === 'merchant_fleet') {
+    const ratios = game.getTradeRatios(cur.id);
+    const candidates = [...RESOURCES, ...COMMODITIES]
+      .filter((k) => game._getCardCount(cur, k) >= 2 && (ratios[k] || 4) > 2)
+      .sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a));
+    if (candidates.length === 0) return null;
+    opts.card = candidates[0];
+  } else if (pc.type === 'deserter') {
     const enemyKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner !== cur.id);
     if (enemyKnights.length > 0) {
       enemyKnights.sort((a, b) => {
@@ -589,6 +610,14 @@ function stepBot(game, weightsByPlayerId = null) {
       if (needVP <= 1 && lethalSettles.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
         game.buildSettlement(cur.id, lethalSettles[0]);
         return true;
+      }
+      if (game.mode === 'ck' && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
+        const mCard = (cur.progressCards || []).find((c) => c.type === 'merchant');
+        const mHexes = mCard ? game.getValidMerchantHexes(cur.id) : [];
+        if (mCard && mHexes.length > 0) {
+          game.playProgressCard(cur.id, mCard.id, { hexId: mHexes[0] });
+          return true;
+        }
       }
       if (game.mode === 'ck' && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
         for (const [tk, cm] of [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']]) {

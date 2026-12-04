@@ -103,6 +103,7 @@ const CK_BARBARIAN_MAX = 7; // 7歩目でカタン島に襲来
 
 const CK_PROGRESS_META = {
   // 商業（黄）
+  merchant:          { track: 'trade',    name: '商人',     icon: '🧳', desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
   merchant_fleet:    { track: 'trade',    name: '商船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
   resource_monopoly: { track: 'trade',    name: '資源独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
   trade_monopoly:    { track: 'trade',    name: '交易独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
@@ -125,7 +126,7 @@ const CK_PROGRESS_META = {
 };
 
 const CK_PROGRESS_DECKS = {
-  trade:    ['merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
+  trade:    ['merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
   science:  ['alchemist', 'alchemist', 'crane', 'crane', 'road_network', 'road_network', 'printer', 'inventor', 'inventor', 'irrigation', 'irrigation', 'mining', 'mining'],
   politics: ['bishop', 'bishop', 'constitution', 'diplomat', 'diplomat', 'spy', 'spy', 'deserter', 'deserter', 'warlord', 'warlord'],
 };

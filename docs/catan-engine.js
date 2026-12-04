@@ -2876,6 +2876,7 @@ const CK_BARBARIAN_MAX = 7; // 7歩目でカタン島に襲来
 
 const CK_PROGRESS_META = {
   // 商業（黄）
+  merchant:          { track: 'trade',    name: '商人',     icon: '🧳', desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
   merchant_fleet:    { track: 'trade',    name: '商船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
   resource_monopoly: { track: 'trade',    name: '資源独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
   trade_monopoly:    { track: 'trade',    name: '交易独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
@@ -2898,7 +2899,7 @@ const CK_PROGRESS_META = {
 };
 
 const CK_PROGRESS_DECKS = {
-  trade:    ['merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
+  trade:    ['merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant', 'merchant_fleet', 'merchant_fleet', 'resource_monopoly', 'resource_monopoly', 'trade_monopoly', 'trade_monopoly', 'master_merchant', 'master_merchant'],
   science:  ['alchemist', 'alchemist', 'crane', 'crane', 'road_network', 'road_network', 'printer', 'inventor', 'inventor', 'irrigation', 'irrigation', 'mining', 'mining'],
   politics: ['bishop', 'bishop', 'constitution', 'diplomat', 'diplomat', 'spy', 'spy', 'deserter', 'deserter', 'warlord', 'warlord'],
 };
@@ -4672,7 +4673,10 @@ class CatanGame {
       barbarianMax: CK_BARBARIAN_MAX,
       barbarianFirstAttackDone: false,
       lastEventDie: null,
-      merchantFleetCard: null, // 商船団で今ターン2:1交換可能なカード
+      merchantFleetCard: null, // 商船団で今ターン2:1交換可能なカード（後方互換）
+      merchantFleetCards: [],  // 商船団で今ターン2:1交換可能なカード一覧（複数枚重ねがけ対応）
+      merchantHexId: null,     // 商人駒が配置されているタイルID
+      merchantOwnerId: null,   // 商人駒の所有者ID（＋1VP＆該当資源2:1交換）
       bishopActive: false,     // 司教で盗賊移動中（隣接全員から1枚ずつ奪う）
       freeKnightLevel: 0,      // 脱走兵で無料配置する騎士のレベル
       pendingAqueduct: [],     // 科学Lv3（水道橋）で好きな資源を1枚選ぶ待ちプレイヤーID一覧
@@ -5898,14 +5902,26 @@ class CatanGame {
         ratios[v.harbor.type] = Math.min(ratios[v.harbor.type], 2);
       }
     }
-    // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1、商船団指定カードも今ターン2:1
+    // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1、商船団指定カード・商人配置タイル資源も2:1
     if (this.mode === 'ck') {
       const p = this.getPlayer(playerId);
       if (p && (p.cityTracks?.trade || 0) >= 3) {
         for (const cm of COMMODITIES) ratios[cm] = Math.min(ratios[cm], 2);
       }
-      if (this.ck.merchantFleetCard && this.currentPlayer()?.id === playerId && ratios[this.ck.merchantFleetCard] !== undefined) {
-        ratios[this.ck.merchantFleetCard] = Math.min(ratios[this.ck.merchantFleetCard], 2);
+      if (this.currentPlayer()?.id === playerId) {
+        const fleetList = Array.isArray(this.ck.merchantFleetCards) ? this.ck.merchantFleetCards : [];
+        if (this.ck.merchantFleetCard && !fleetList.includes(this.ck.merchantFleetCard)) {
+          fleetList.push(this.ck.merchantFleetCard);
+        }
+        for (const fc of fleetList) {
+          if (ratios[fc] !== undefined) ratios[fc] = Math.min(ratios[fc], 2);
+        }
+      }
+      if (this.ck.merchantOwnerId === playerId && this.ck.merchantHexId !== null && this.ck.merchantHexId !== undefined) {
+        const mHex = this.board.hexes[this.ck.merchantHexId];
+        if (mHex && ratios[mHex.terrain] !== undefined) {
+          ratios[mHex.terrain] = Math.min(ratios[mHex.terrain], 2);
+        }
       }
     }
     return ratios;
@@ -6068,6 +6084,7 @@ class CatanGame {
     this._clearUndo();
     if (this.mode === 'ck') {
       this.ck.merchantFleetCard = null;
+      this.ck.merchantFleetCards = [];
       this.ck.bishopActive = false;
       this.ck.freeKnightLevel = 0;
     }
@@ -6201,6 +6218,7 @@ class CatanGame {
     }
     const defenderVP = this.mode === 'ck' && p ? (p.defenderVP || 0) : 0;
     const progressVP = this.mode === 'ck' && p ? (p.progressVP || 0) : 0;
+    const merchantVP = this.mode === 'ck' && this.ck.merchantOwnerId === playerId ? 1 : 0;
     return {
       settlements,      // 個数（×1点）
       cities,           // 個数（×2点）
@@ -6210,7 +6228,8 @@ class CatanGame {
       metropolisVP,     // 0, 2, 4, 6
       defenderVP,       // 0+
       progressVP,       // 0+
-      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards + metropolisVP + defenderVP + progressVP,
+      merchantVP,       // 0 or 1（商人駒所有）
+      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards + metropolisVP + defenderVP + progressVP + merchantVP,
     };
   }
 
@@ -6721,6 +6740,19 @@ class CatanGame {
     this.addLog(`🏳️ ${p.name} が脱走兵により Lv${lv} の騎士を無料配置しました！`);
   }
 
+  getValidMerchantHexes(playerId) {
+    if (this.mode !== 'ck') return [];
+    const hexIds = new Set();
+    for (const v of this.board.vertices) {
+      if (v.owner !== playerId || !v.building) continue;
+      for (const hid of v.hexIds) {
+        const h = this.board.hexes[hid];
+        if (h && h.terrain && h.terrain !== 'desert') hexIds.add(hid);
+      }
+    }
+    return [...hexIds];
+  }
+
   playProgressCard(playerId, cardId, payload = {}) {
     this.assertTurn(playerId);
     if (this.mode !== 'ck') throw new Error('騎士カタンモード専用です');
@@ -6746,11 +6778,32 @@ class CatanGame {
 
     const meta = card.meta;
     // 事前バリデーション（エラー時にカードを消費しないよう先に検証）
-    if (card.type === 'merchant_fleet') {
+    if (card.type === 'merchant') {
+      const validHexes = this.getValidMerchantHexes(p.id);
+      if (validHexes.length === 0) throw new Error('商人を配置できる隣接資源タイルがありません');
+      const hexId = validHexes.includes(Number(payload.hexId)) ? Number(payload.hexId) : validHexes[0];
+      p.progressCards.splice(idx, 1);
+      this._clearUndo();
+      const prevOwnerId = this.ck.merchantOwnerId;
+      this.ck.merchantHexId = hexId;
+      this.ck.merchantOwnerId = p.id;
+      const hex = this.board.hexes[hexId];
+      const rm = RESOURCE_META[hex.terrain];
+      const stealNote = prevOwnerId && prevOwnerId !== p.id
+        ? `（${this.getPlayer(prevOwnerId)?.name || ''}から商人駒を奪取！）`
+        : '';
+      this.addLog(`🧳 ${p.name} が【商人】を ${rm.icon}${rm.name}(${hex.number}) に配置！＋1VP ＆ ${rm.name}を2:1で交換可能${stealNote}`);
+      this._emitEvent('progress', '🧳', '商人 配置！', `${p.name} が ${rm.icon}${rm.name}(${hex.number}) に商人を配置（＋1VP＆2:1貿易）`, 'gold');
+      this._recordProbHistory(p.name, `🧳 商人配置(${rm.icon})`, p.id);
+      this.checkVictory();
+      return;
+    } else if (card.type === 'merchant_fleet') {
       const chosen = this._tradableKeys().includes(payload.card) ? payload.card : RESOURCES[0];
       p.progressCards.splice(idx, 1);
       this._clearUndo();
       this.ck.merchantFleetCard = chosen;
+      if (!Array.isArray(this.ck.merchantFleetCards)) this.ck.merchantFleetCards = [];
+      if (!this.ck.merchantFleetCards.includes(chosen)) this.ck.merchantFleetCards.push(chosen);
       const cm = this._cardMeta(chosen);
       this.addLog(`⛵ ${p.name} が【商船団】を発動！このターン中 ${cm.icon}${cm.name} を銀行と 2:1 で交換可能！`);
       this._emitEvent('progress', '⛵', '商船団 発動！', `${p.name} はこのターン ${cm.icon}${cm.name} を 2:1 で交換可能！`, 'gold');
@@ -7011,6 +7064,10 @@ class CatanGame {
         barbarianFirstAttackDone: this.ck.barbarianFirstAttackDone,
         lastEventDie: this.ck.lastEventDie,
         merchantFleetCard: this.ck.merchantFleetCard,
+        merchantFleetCards: this.ck.merchantFleetCards || [],
+        merchantHexId: this.ck.merchantHexId,
+        merchantOwnerId: this.ck.merchantOwnerId,
+        validMerchantHexes: isViewerTurn ? this.getValidMerchantHexes(viewerId) : [],
         bishopActive: this.ck.bishopActive,
         freeKnightLevel: this.ck.freeKnightLevel,
         pendingAqueduct: this.ck.pendingAqueduct || [],
@@ -7308,7 +7365,28 @@ function buildSmartProgressOptions(game, cur, pc) {
 
   const opts = { card: mostOwnedCard, resource: bestMonoRes, commodity: bestMonoComm };
 
-  if (pc.type === 'deserter') {
+  if (pc.type === 'merchant') {
+    const validHexes = game.getValidMerchantHexes(cur.id);
+    if (validHexes.length === 0) return null;
+    // すでに自分が商人を持っているなら温存（誰かに奪われた時に取り返す方が強い）
+    if (game.ck.merchantOwnerId === cur.id) return null;
+    const ratios = game.getTradeRatios(cur.id);
+    validHexes.sort((a, b) => {
+      const ha = game.board.hexes[a];
+      const hb = game.board.hexes[b];
+      const scA = (ratios[ha.terrain] > 2 ? 4 : 0) + (cur.resources[ha.terrain] || 0) * 1.5 + (DICE_PIPS[ha.number] || 0);
+      const scB = (ratios[hb.terrain] > 2 ? 4 : 0) + (cur.resources[hb.terrain] || 0) * 1.5 + (DICE_PIPS[hb.number] || 0);
+      return scB - scA;
+    });
+    opts.hexId = validHexes[0];
+  } else if (pc.type === 'merchant_fleet') {
+    const ratios = game.getTradeRatios(cur.id);
+    const candidates = [...RESOURCES, ...COMMODITIES]
+      .filter((k) => game._getCardCount(cur, k) >= 2 && (ratios[k] || 4) > 2)
+      .sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a));
+    if (candidates.length === 0) return null;
+    opts.card = candidates[0];
+  } else if (pc.type === 'deserter') {
     const enemyKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner !== cur.id);
     if (enemyKnights.length > 0) {
       enemyKnights.sort((a, b) => {
@@ -7728,6 +7806,14 @@ function stepBot(game, weightsByPlayerId = null) {
       if (needVP <= 1 && lethalSettles.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
         game.buildSettlement(cur.id, lethalSettles[0]);
         return true;
+      }
+      if (game.mode === 'ck' && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
+        const mCard = (cur.progressCards || []).find((c) => c.type === 'merchant');
+        const mHexes = mCard ? game.getValidMerchantHexes(cur.id) : [];
+        if (mCard && mHexes.length > 0) {
+          game.playProgressCard(cur.id, mCard.id, { hexId: mHexes[0] });
+          return true;
+        }
       }
       if (game.mode === 'ck' && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
         for (const [tk, cm] of [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']]) {

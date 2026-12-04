@@ -120,6 +120,7 @@
       gainTitle: '✨ 資源ゲット！',
       tradeOfferTitle: '交渉が届いた！',
       ckProgress: {
+        merchant:          { name: '商人',     desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
         merchant_fleet:    { name: '商船団',   desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
         resource_monopoly: { name: '資源独占', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
         trade_monopoly:    { name: '交易独占', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },
@@ -320,6 +321,7 @@
       gainTitle: '✨ Resources Gained!',
       tradeOfferTitle: 'Trade Offer!',
       ckProgress: {
+        merchant:          { name: 'Merchant',          desc: 'Place the Merchant on a resource hex adjacent to your building (+1 VP & 2:1 bank trade for that resource)' },
         merchant_fleet:    { name: 'Merchant Fleet',    desc: 'Choose 1 resource or commodity to trade 2:1 with the bank this turn' },
         resource_monopoly: { name: 'Resource Monopoly', desc: 'Name 1 resource; take up to 2 from each other player' },
         trade_monopoly:    { name: 'Trade Monopoly',    desc: 'Name 1 commodity; take up to 1 from each other player' },
@@ -518,6 +520,7 @@
       gainTitle: '✨ ¡Recursos obtenidos!',
       tradeOfferTitle: '¡Oferta de cambio!',
       ckProgress: {
+        merchant:          { name: 'Mercader',            desc: 'Coloca al Mercader en un hexágono adyacente (+1 PV y cambio 2:1 de ese recurso)' },
         merchant_fleet:    { name: 'Flota Mercante',      desc: 'Elige 1 recurso o mercancía para cambiar 2:1 con el banco este turno' },
         resource_monopoly: { name: 'Monopolio Recursos',  desc: 'Elige 1 recurso y roba hasta 2 a cada rival' },
         trade_monopoly:    { name: 'Monopolio Mercancía', desc: 'Elige 1 mercancía y roba hasta 1 a cada rival' },

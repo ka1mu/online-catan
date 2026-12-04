@@ -1051,6 +1051,18 @@
             <text y="8" text-anchor="middle" font-size="25">🏴‍☠️</text>
           </g>`;
       }
+      // 騎士カタン：商人コマ（所有者の色で縁取り＋2:1バッジ）
+      if (g.mode === 'ck' && g.ck && hex.id === g.ck.merchantHexId) {
+        const mOwner = g.players.find((pl) => pl.id === g.ck.merchantOwnerId);
+        const mColor = mOwner ? mOwner.color.hex : '#a855f7';
+        html += `
+          <g transform="translate(${hex.x - 24},${hex.y - 18})" pointer-events="none">
+            <circle r="19" fill="#581c87" stroke="${mColor}" stroke-width="3.5" />
+            <text y="6" text-anchor="middle" font-size="20">🧳</text>
+            <rect x="-14" y="13" width="28" height="12" rx="4" fill="#fbbf24" stroke="#78350f" stroke-width="1" />
+            <text y="22" text-anchor="middle" font-size="9" font-weight="900" fill="#1e293b">2:1</text>
+          </g>`;
+      }
     }
 
     // 2.5. 出目が出たターンのヘクスを水色に発光（隣接ヘクスに隠れないよう前面に描画）
@@ -1520,6 +1532,7 @@
       if (vb.metropolisVP > 0) vpParts.push(`<span class="vp-item">👑 +${vb.metropolisVP}${t('vpUnit')}</span>`);
       if (vb.defenderVP > 0) vpParts.push(`<span class="vp-item">🛡️ +${vb.defenderVP}${t('vpUnit')}</span>`);
       if (vb.progressVP > 0) vpParts.push(`<span class="vp-item">📖 +${vb.progressVP}${t('vpUnit')}</span>`);
+      if (vb.merchantVP > 0) vpParts.push(`<span class="vp-item">🧳 +${vb.merchantVP}${t('vpUnit')}</span>`);
       const isVpOpen = state.openVpPlayerId === p.id;
       const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
@@ -2105,7 +2118,8 @@
         </div>
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
           <h4 style="margin-bottom:4px">🟡 商業（Trade）の進歩カード</h4>
-          <div>⛵ <strong>商船団</strong>：選んだ資源または交易品1種を、このターン中ずっと銀行と2:1交換。</div>
+          <div>🧳 <strong>商人（6枚）</strong>：自分の建物に隣接する資源タイルに商人駒を置く。所有中は<strong>＋1VP＆その資源を2:1で銀行交換</strong>（他人が使うと移動）。</div>
+          <div>⛵ <strong>商船団（2枚）</strong>：選んだ資源または交易品1種を、このターン中ずっと銀行と2:1交換。</div>
           <div>👑 <strong>資源独占</strong>：選んだ資源1種を、他全員から最大2枚ずつ奪う。</div>
           <div>💰 <strong>交易独占</strong>：選んだ交易品1種を、他全員から最大1枚ずつ奪う。</div>
           <div>⚖️ <strong>豪商</strong>：自分よりVPが高い相手1人の手札を見て、好きな2枚を選んで奪う。</div>
@@ -2376,19 +2390,40 @@
     render();
   }
 
-  function openBankTradeModal() {
+  function openBankTradeModal(preferredGive = null) {
     const meP = getMePlayer();
     const keys = activeCardKeys();
     const ratios = state.game.myTradeRatios;
-    let give = keys.find((k) => cardCount(meP, k) >= (ratios[k] || 4)) || 'wood';
+    let give = (typeof preferredGive === 'string' && keys.includes(preferredGive))
+      ? preferredGive
+      : (keys.find((k) => cardCount(meP, k) >= (ratios[k] || 4)) || 'wood');
     let want = keys.find((k) => k !== give) || 'brick';
+
+    const ck = state.game.mode === 'ck' ? state.game.ck : null;
+    const bonusTags = [];
+    if (ck) {
+      const fleetCards = Array.isArray(ck.merchantFleetCards) && ck.merchantFleetCards.length > 0
+        ? ck.merchantFleetCards
+        : (ck.merchantFleetCard ? [ck.merchantFleetCard] : []);
+      if (state.game.currentPlayerId === state.me.id && fleetCards.length > 0) {
+        bonusTags.push(`⛵ 商船団(2:1): ${fleetCards.map((c) => `${cardMeta(c).icon}${cardMeta(c).name}`).join('・')}`);
+      }
+      if (ck.merchantOwnerId === state.me.id && ck.merchantHexId !== null && ck.merchantHexId !== undefined) {
+        const mh = state.game.board.hexes[ck.merchantHexId];
+        if (mh && mh.terrain) bonusTags.push(`🧳 商人(2:1): ${cardMeta(mh.terrain).icon}${cardMeta(mh.terrain).name}`);
+      }
+      if ((meP.cityTracks?.trade || 0) >= 3) {
+        bonusTags.push('💰 商業Lv3: 交易品 2:1');
+      }
+    }
 
     const render = () => {
       const ratio = ratios[give] || 4;
       const ok = cardCount(meP, give) >= ratio && give !== want && (state.game.bank[want] || 0) > 0;
       openModal('bank_trade', `
         <h3>⚓ 銀行 / 港 貿易</h3>
-        <p class="muted" style="margin-bottom:10px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・商業Lv3で交易品2:1' : ''}）が自動適用されます。</p>
+        <p class="muted" style="margin-bottom:8px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・商船団/商人/商業Lv3' : ''}）が自動適用されます。</p>
+        ${bonusTags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${bonusTags.map((b) => `<span style="background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.5);color:#fde68a;border-radius:6px;padding:3px 8px;font-size:0.78rem;font-weight:800">${b}</span>`).join('')}</div>` : ''}
         <div style="margin-bottom:12px">
           <div style="font-weight:700;margin-bottom:6px">① 渡すカード（現在レート ${ratio}:1）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -3188,16 +3223,48 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       return;
     }
 
+    if (card.type === 'merchant') {
+      const validHexIds = (g.ck && Array.isArray(g.ck.validMerchantHexes)) ? g.ck.validMerchantHexes : [];
+      if (validHexIds.length === 0) {
+        showToast('商人を配置できる隣接資源タイルがありません');
+        return;
+      }
+      const ratios = g.myTradeRatios || {};
+      const btns = validHexIds.map((hid) => {
+        const h = g.board.hexes[hid];
+        const m = RES_META[h.terrain];
+        const curR = ratios[h.terrain] || 4;
+        return `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {hexId:${hid}})">${m.icon}${rName(h.terrain)} (${h.number}) [${curR}:1→2:1]</button>`;
+      }).join('');
+      openModal('ck_prog', `
+        <h3>🧳 ${escapeHtml(ckCardInfo(card).name)}（＋1VP ＆ 2:1貿易）</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>商人駒を配置するタイルを選んでください：</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+      `);
+      return;
+    }
+
     if (card.type === 'merchant_fleet') {
       const keys = activeCardKeys();
       const btns = keys.map((k) =>
-        `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {card:'${k}'})">${cardMeta(k).icon}${cardMeta(k).name} (${cardCount(meP, k)})</button>`
+        `<button class="btn btn-sm btn-primary" onclick="window._confirmMerchantFleet(${cardId}, '${k}')">${cardMeta(k).icon}${cardMeta(k).name} (${cardCount(meP, k)})</button>`
       ).join('');
+      window._confirmMerchantFleet = (cid, chosenKey) => {
+        sendAction({ type: 'play_progress_card', cardId: cid, options: { card: chosenKey } }, () => {
+          closeModal();
+          setTimeout(() => {
+            if (state.game && state.game.phase === 'main' && state.game.currentPlayerId === state.me.id) {
+              openBankTradeModal(chosenKey);
+            }
+          }, 80);
+        });
+      };
       openModal('ck_prog', `
-        <h3>⛵ 商船団（2:1貿易）</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>今ターン中 2:1 にするカードを選んでください：</p>
+        <h3>⛵ ${escapeHtml(ckCardInfo(card).name)}（2:1貿易）</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>今ターン中 2:1 にするカードを選んでください（発動後、自動で銀行交換が開きます）：</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
-        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
       return;
     }
