@@ -542,22 +542,24 @@
   }
   window._confirmLeaveRoom = executeLeaveRoom;
 
+  function openLeaveConfirmModal(inGame) {
+    openModal('leave_confirm', `
+      <h3>🚪 部屋を抜けますか？</h3>
+      <p class="muted" style="font-size:0.86rem;margin-bottom:12px">
+        ホーム画面に戻ります。${inGame ? '<br>同じ部屋コードと同じ名前を入力すれば、いつでも元の席へ再入室できます。' : ''}
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
+        <button class="btn btn-danger" onclick="window._confirmLeaveRoom()">🚪 部屋を抜ける</button>
+      </div>
+    `);
+  }
+
   if ($('btn-leave-lobby')) {
-    $('btn-leave-lobby').addEventListener('click', executeLeaveRoom);
+    $('btn-leave-lobby').addEventListener('click', () => openLeaveConfirmModal(false));
   }
   if ($('btn-leave-game')) {
-    $('btn-leave-game').addEventListener('click', () => {
-      openModal('leave_confirm', `
-        <h3>🚪 部屋を抜けますか？</h3>
-        <p class="muted" style="font-size:0.86rem;margin-bottom:12px">
-          ホーム画面に戻ります。<br>同じ部屋コードと同じ名前を入力すれば、いつでも元の席へ再入室できます。
-        </p>
-        <div class="modal-actions">
-          <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
-          <button class="btn btn-danger" onclick="window._confirmLeaveRoom()">🚪 部屋を抜ける</button>
-        </div>
-      `);
-    });
+    $('btn-leave-game').addEventListener('click', () => openLeaveConfirmModal(true));
   }
 
   window._submitChat = (e) => {
@@ -1296,7 +1298,7 @@
       ? `${t('actBuyDev')} <small>${t('costDev')}(残${g.devDeckCount})</small>`
       : `${t('actBuyDev')} <small>売切(0)</small>`;
     $('act-bank-trade').disabled = !isMain;
-    $('act-player-trade').disabled = !isMain;
+    $('act-player-trade').disabled = !(g.phase === 'main' && !g.activeTrade);
     const undoBtn = $('act-undo');
     undoBtn.disabled = !g.canUndo;
     undoBtn.textContent = t('actUndo');
@@ -2069,10 +2071,13 @@
   }
 
   function openPlayerTradeModal() {
+    const g = state.game;
     const meP = getMePlayer();
+    const isMyTurn = g.currentPlayerId === state.me.id;
     const keys = activeCardKeys();
-    const opponents = state.game.players.filter((p) => p.id !== state.me.id);
-    let targetId = null; // null = 誰でもいい（全員）
+    const opponents = g.players.filter((p) => p.id !== state.me.id);
+    // 相手のターン中は手番プレイヤー宛のみ提案可能（公式ルール）
+    let targetId = isMyTurn ? null : g.currentPlayerId;
     const give = {};
     const want = {};
     keys.forEach((k) => { give[k] = 0; want[k] = 0; });
@@ -2080,11 +2085,8 @@
     const render = () => {
       const gSum = keys.reduce((s, k) => s + give[k], 0);
       const wSum = keys.reduce((s, k) => s + want[k], 0);
-      openModal('player_trade', `
-        <h3>🤝 プレイヤー間交渉を提案</h3>
-        <div style="margin-bottom:12px">
-          <div style="font-weight:700;margin-bottom:6px;font-size:0.86rem">提案する相手</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
+      const targetHtml = isMyTurn
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-sm ${targetId === null ? 'btn-primary' : 'btn-outline'}" onclick="window._setTradeTarget(null)">
               🌐 誰でもいい（全員）
             </button>
@@ -2092,7 +2094,13 @@
               <button class="btn btn-sm ${targetId === op.id ? 'btn-primary' : 'btn-outline'}" onclick="window._setTradeTarget('${op.id}')">
                 👤 ${escapeHtml(op.name)} を指定
               </button>`).join('')}
-          </div>
+          </div>`
+        : `<div class="muted" style="font-size:0.84rem">👤 <strong>${escapeHtml(g.currentPlayerName)}</strong>（現在手番中）に逆提案します</div>`;
+      openModal('player_trade', `
+        <h3>🤝 プレイヤー間交渉を提案</h3>
+        <div style="margin-bottom:12px">
+          <div style="font-weight:700;margin-bottom:6px;font-size:0.86rem">提案する相手</div>
+          ${targetHtml}
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div>

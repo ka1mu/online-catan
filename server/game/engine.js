@@ -1385,10 +1385,19 @@ class CatanGame {
   }
 
   proposeTrade(playerId, give, want, targetId = null) {
-    this.assertTurn(playerId);
+    if (this.phase === 'finished') throw new Error('ゲームはすでに終了しています');
     if (this.phase !== 'main') throw new Error('メインフェーズでのみ交渉できます');
-    this._clearUndo(); // 交渉を始めたら直前までの操作は取り消し不可
-    const p = this.currentPlayer();
+    if (this.activeTrade) throw new Error('現在進行中の交渉が終わるまで待ってください');
+    const p = this.getPlayer(playerId);
+    if (!p) throw new Error('プレイヤーが見つかりません');
+    const cur = this.currentPlayer();
+    const isMyTurn = cur.id === playerId;
+    if (isMyTurn) this._clearUndo(); // 自分の番に交渉を始めたら直前までの操作は取り消し不可
+
+    // 相手のターンの場合は、現在の手番プレイヤー宛にのみ交渉を提案できる（公式ルール）
+    if (!isMyTurn) {
+      targetId = cur.id;
+    }
 
     const keys = this._tradableKeys();
     const cleanGive = {};
@@ -1452,19 +1461,25 @@ class CatanGame {
       this.activeTrade.responses[playerId] = 'accepted';
     } else {
       this.activeTrade.responses[playerId] = 'declined';
+      // 1人宛の提案（相手ターン中の逆提案など）が辞退されたら即クリア
+      if (this.activeTrade.targetId === playerId) {
+        this.addLog(`❌ ${p.name} が ${this.activeTrade.fromName} からの交渉を辞退しました。`);
+        this.activeTrade = null;
+      }
     }
   }
 
   confirmTrade(playerId, targetId) {
-    this.assertTurn(playerId);
+    if (this.phase !== 'main') throw new Error('メインフェーズでのみ交換を確定できます');
     if (!this.activeTrade || this.activeTrade.fromId !== playerId) {
       throw new Error('確定できる交渉がありません');
     }
     if (this.activeTrade.responses[targetId] !== 'accepted') {
       throw new Error('そのプレイヤーはまだ承諾していません');
     }
-    const proposer = this.currentPlayer();
+    const proposer = this.getPlayer(playerId);
     const partner = this.getPlayer(targetId);
+    if (!proposer || !partner) throw new Error('プレイヤーが見つかりません');
     if (!this._hasAllCards(proposer, this.activeTrade.give) || !this._hasAllCards(partner, this.activeTrade.want)) {
       throw new Error('カードが不足しているため交換できません');
     }
