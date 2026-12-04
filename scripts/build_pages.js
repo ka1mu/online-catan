@@ -385,8 +385,9 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           } else if (channel && myId) {
             sendBroadcast('rpc_req', { reqId: 'leave_' + Date.now(), event: 'leave_room', data: {}, senderId: myId });
           }
-          if (channel && supabaseClient) {
-            try { supabaseClient.removeChannel(channel); } catch {}
+          const sb = getSupabase();
+          if (channel && sb) {
+            try { sb.removeChannel(channel); } catch {}
             channel = null;
           }
           myId = null;

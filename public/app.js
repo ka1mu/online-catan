@@ -571,7 +571,7 @@
   $('btn-open-rules').addEventListener('click', openRulesModal);
 
   function executeLeaveRoom() {
-    socket.emit('leave_room', {}, () => {});
+    try { socket.emit('leave_room', {}, () => {}); } catch {}
     sessionStorage.removeItem('catan_code');
     sessionStorage.removeItem('catan_pid');
     state.lobby = null;
