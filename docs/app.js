@@ -362,7 +362,8 @@
     screenGame.classList.toggle('hidden', which !== 'game');
   }
 
-  function closeModal() {
+  function closeModal(expectedType = null) {
+    if (expectedType && state.modalType !== expectedType) return;
     state.modalType = null;
     modalBackdrop.classList.add('hidden');
     modalBackdrop.classList.remove('discard-see-board');
@@ -377,8 +378,9 @@
   }
 
   modalBackdrop.addEventListener('click', (e) => {
-    // 必須アクションモーダル（バースト破棄・強奪選択・水道橋選択）以外は外クリックで閉じられる
-    if (e.target === modalBackdrop && state.modalType !== 'discard' && state.modalType !== 'steal' && state.modalType !== 'aqueduct') {
+    // 必須アクションモーダル（バースト破棄・強奪選択・水道橋・スパイ・進歩カード破棄・蛮族都市破壊）は外クリックで閉じない
+    const lockedModals = new Set(['discard', 'steal', 'aqueduct', 'spy_steal', 'progress_discard', 'barbarian_city']);
+    if (e.target === modalBackdrop && !lockedModals.has(state.modalType)) {
       closeModal();
     }
   });
@@ -981,6 +983,7 @@
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
       if (g.phase === 'ck_place_knight') return t('ckPlaceKnightStatus', { lv: g.ck?.freeKnightLevel || 1 });
       if (g.phase === 'ck_place_metropolis') return '🏛️ メトロポリスにする都市を盤面上でタップしてください';
+      if (g.phase === 'ck_spy_steal') return '🕵️ スパイ：奪う進歩カードを1枚選んでください';
       return t('yourTurn');
     }
     return t('otherTurn', { name: g.currentPlayerName });
@@ -1096,7 +1099,10 @@
     }
     for (const eid of edgeTargets) {
       const e = b.edges[eid];
-      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target" onclick="window._onEdgeClick(${eid})" />`;
+      const dipStyle = (g.phase === 'main' && state.buildMode === 'ck_diplomat')
+        ? (e.owner === state.me.id ? ' style="stroke:#34d399;stroke-width:12"' : ' style="stroke:#f87171;stroke-width:12"')
+        : '';
+      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target"${dipStyle} onclick="window._onEdgeClick(${eid})" />`;
     }
 
     // 5. 既存の開拓地・都市（騎士カタンの城壁・大都市対応）
@@ -1294,9 +1300,13 @@
       sendAction({ type: 'build_road', edgeId: eid });
     } else if (g.phase === 'main' && state.buildMode === 'ck_diplomat' && state.pendingProgressCardId) {
       const cid = state.pendingProgressCardId;
+      const wasOwn = g.board.edges[eid]?.owner === state.me.id;
+      state.buildMode = null;
+      state.pendingProgressCardId = null;
       sendAction({ type: 'play_progress_card', cardId: cid, options: { edgeId: eid } }, () => {
-        state.buildMode = null;
-        state.pendingProgressCardId = null;
+        if (wasOwn && state.game?.phase === 'road_building') {
+          showToast('🛤️ 自分の街道を回収しました！盤面の光っている辺をタップして無料で1本置き直してください', true);
+        }
       });
     }
   };
@@ -2308,7 +2318,7 @@
       render();
     };
     window._submitDiscard = () => {
-      sendAction({ type: 'discard_resources', discards: counts }, closeModal);
+      sendAction({ type: 'discard_resources', discards: counts }, () => closeModal('discard'));
     };
     render();
   }
@@ -2336,7 +2346,7 @@
     `);
   }
   window._chooseBarbarianCity = (vertexId) => {
-    sendAction({ type: 'choose_barbarian_city', vertexId }, closeModal);
+    sendAction({ type: 'choose_barbarian_city', vertexId }, () => closeModal('barbarian_city'));
   };
   window._togglePeekBoard = () => {
     const ov = $('modal-overlay');
@@ -2360,7 +2370,7 @@
     `);
   }
   window._stealSpyCard = (targetCardId) => {
-    sendAction({ type: 'steal_spy_card', targetCardId }, closeModal);
+    sendAction({ type: 'steal_spy_card', targetCardId }, () => closeModal('spy_steal'));
   };
 
   function openProgressDiscardModal() {
@@ -2382,7 +2392,7 @@
   }
   window._discardProgressCard = (cardId) => {
     sendAction({ type: 'discard_progress_card', cardId }, () => {
-      closeModal();
+      closeModal('progress_discard');
       setTimeout(() => {
         const g = state.game;
         if (g && g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id)) {
@@ -2403,7 +2413,7 @@
     `);
   }
   window._chooseAqueduct = (resource) => {
-    sendAction({ type: 'choose_aqueduct', resource }, closeModal);
+    sendAction({ type: 'choose_aqueduct', resource }, () => closeModal('aqueduct'));
   };
 
   function openStealModal(targetIds) {
@@ -3336,8 +3346,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
           `<button class="btn btn-sm ${curVal === n ? 'btn-primary' : 'btn-outline'}" onclick="window._setAlchDie('${which}', ${n})">${n}</button>`
         ).join('');
         openModal('ck_prog', `
-          <h3>⚗️ 錬金術（出目指定）</h3>
-          <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}</p>
+          <h3>⚗️ ${escapeHtml(ckCardInfo(card).name)}（出目指定）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}</p>
           <div style="margin-bottom:8px"><strong>🔴 赤ダイス：</strong><div style="display:flex;gap:4px;margin-top:4px">${numBtns('d1', d1)}</div></div>
           <div style="margin-bottom:10px"><strong>🟡 黄ダイス：</strong><div style="display:flex;gap:4px;margin-top:4px">${numBtns('d2', d2)}</div></div>
           <div style="font-weight:900;color:#fde68a;margin-bottom:10px">指定合計：${d1} ＋ ${d2} ＝ 【${d1 + d2}】</div>
@@ -3408,8 +3418,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {resource:'${r}'})">${RES_META[r].icon}${rName(r)}</button>`
       ).join('');
       openModal('ck_prog', `
-        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>奪う資源を選んでください：</p>
+        <h3>${ckCardInfo(card).icon} ${escapeHtml(ckCardInfo(card).name)}</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>奪う資源を選んでください：</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
@@ -3421,8 +3431,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {commodity:'${cm}'})">${COMM_META[cm].icon}${COMM_META[cm].name}</button>`
       ).join('');
       openModal('ck_prog', `
-        <h3>${card.meta.icon} ${escapeHtml(card.meta.name)}</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>奪う交易品を選んでください：</p>
+        <h3>${ckCardInfo(card).icon} ${escapeHtml(ckCardInfo(card).name)}</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>奪う交易品を選んでください：</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
@@ -3451,8 +3461,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         }).join('');
         const pickedTxt = picked.length > 0 ? picked.map((k) => `${cardMeta(k).icon}${cardMeta(k).name}`).join(' / ') : '未選択';
         openModal('ck_prog', `
-          <h3>⚖️ 豪商（手札から2枚選択奪取）</h3>
-          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(card.meta.desc)}</p>
+          <h3>⚖️ ${escapeHtml(ckCardInfo(card).name)}（手札から2枚選択奪取）</h3>
+          <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(ckCardInfo(card).desc)}</p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${targetTabs}</div>
           <div style="font-size:0.82rem;margin-bottom:6px">選択中 (${picked.length}/${maxPick})：<strong>${pickedTxt}</strong> ${picked.length > 0 ? '<button class="btn btn-sm btn-outline" onclick="window._mmReset()">リセット</button>' : ''}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${cardBtns}</div>
@@ -3493,9 +3503,9 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
     if (card.type === 'inventor') {
       openModal('ck_prog', `
-        <h3>💡 発明家（地図上で数字チップ交換）</h3>
+        <h3>💡 ${escapeHtml(ckCardInfo(card).name)}（地図上で数字チップ交換）</h3>
         <div class="luck-section" style="margin-bottom:10px;font-size:0.86rem">
-          ${escapeHtml(card.meta.desc)}<br>
+          ${escapeHtml(ckCardInfo(card).desc)}<br>
           <small class="muted">※ボタンを押すと地図上の交換可能なヘクスが光るので、入れ替える2つを直接タップしてください。</small>
         </div>
         <div class="modal-actions">
@@ -3521,10 +3531,10 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         return;
       }
       openModal('ck_prog', `
-        <h3>🤝 外交官（端の街道を除去・付け替え）</h3>
+        <h3>🤝 ${escapeHtml(ckCardInfo(card).name)}（端の街道を除去・付け替え）</h3>
         <div class="luck-section" style="margin-bottom:10px;font-size:0.86rem">
-          ${escapeHtml(card.meta.desc)}<br>
-          <small class="muted">※ボタンを押すと盤面上の「端の街道（${openCount}本）」が光るので、除去する1本をタップしてください。</small>
+          ${escapeHtml(ckCardInfo(card).desc)}<br>
+          <small class="muted">🟢 自分の端の街道：回収して無料で別の場所に置き直し<br>🔴 相手の端の街道：除去のみ（計${openCount}本）</small>
         </div>
         <div class="modal-actions">
           <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
@@ -3705,8 +3715,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         </button>`;
       }).join('');
       openModal('ck_prog', `
-        <h3>🏳️ 投降兵（相手の騎士を除去＆無料配置）</h3>
-        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}<br>投降させる相手の騎士を選んでください：</p>
+        <h3>🏳️ ${escapeHtml(ckCardInfo(card).name)}（相手の騎士を除去＆無料配置）</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>投降させる相手の騎士を選んでください：</p>
         <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
       `);
@@ -3724,7 +3734,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   };
 
   window._confirmProgressCard = (cardId, options) => {
-    sendAction({ type: 'play_progress_card', cardId, options: options || {} }, closeModal);
+    sendAction({ type: 'play_progress_card', cardId, options: options || {} }, () => closeModal('ck_prog'));
   };
 
   let gainFxTimer = null;
