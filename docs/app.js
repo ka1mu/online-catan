@@ -1421,6 +1421,14 @@
     $('act-road').disabled = !(isMain && g.validActions.roads.length > 0);
     $('act-settlement').disabled = !(isMain && g.validActions.settlements.length > 0);
     $('act-city').disabled = !(isMain && g.validActions.cities.length > 0);
+    if (meP) {
+      const rLeft = meP.roadsLeft ?? 15;
+      const sLeft = meP.settlementsLeft ?? 5;
+      const cLeft = meP.citiesLeft ?? 4;
+      $('act-road').innerHTML = `${t('actRoad')} <small>${t('costRoad')} (${rLeft})</small>`;
+      $('act-settlement').innerHTML = `${t('actSettlement')} <small>${t('costSettlement')} (${sLeft})</small>`;
+      $('act-city').innerHTML = `${t('actCity')} <small>${t('costCity')} (${cLeft})</small>`;
+    }
     const isCk = g.mode === 'ck';
     $('act-buy-dev').classList.toggle('hidden', isCk);
     if ($('act-ck-knight')) {
@@ -1596,15 +1604,18 @@
       const progColorSummary = `📜${t('ckProgLbl')} 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
       const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">${t('metaLuck')} ${lkSign}</span>` : '';
+      const pieceLeftSpan = `<span title="残りコマ数 / Pieces left">📦🛤️${p.roadsLeft ?? 0} 🏠${p.settlementsLeft ?? 0} 🏰${p.citiesLeft ?? 0}</span>`;
       const metaHtml = g.mode === 'ck'
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️${t('ckStrength')} ${p.activeKnightStrength || 0}</span>
            <span>${progColorSummary}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
+           ${pieceLeftSpan}
            ${luckSpan}`
         : `<span>📜${t('metaDev')} ${p.devCardCount}</span>
            <span>⚔️${t('metaKnight')} ${p.knightsPlayed}</span>
            <span>🛤️${t('metaRoad')} ${p.longestRoadLength}</span>
+           ${pieceLeftSpan}
            ${luckSpan}
            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}`;
 
