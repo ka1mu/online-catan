@@ -21,6 +21,141 @@
     return sbClient;
   }
 
+  // 世界対戦ログ（Supabase catan_matches + localStorage バックアップ）
+  const LOCAL_HISTORY_KEY = 'catan_match_history_v1';
+  function getHostTimezone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Unknown'; } catch { return 'Unknown'; }
+  }
+  function getHostLang() {
+    try { return (global.CatanI18n && global.CatanI18n.getLang && global.CatanI18n.getLang()) || (navigator.language || 'ja').slice(0, 2); } catch { return 'ja'; }
+  }
+  function saveLocalMatch(entry) {
+    try {
+      const list = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+      const idx = list.findIndex((x) => x.localId === entry.localId);
+      if (idx >= 0) list[idx] = { ...list[idx], ...entry };
+      else list.unshift(entry);
+      localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(list.slice(0, 50)));
+    } catch {}
+  }
+  function getLocalMatches() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]'); } catch { return []; }
+  }
+  async function recordMatchStart(room) {
+    if (!room || !room.game) return;
+    const g = room.game;
+    const hostP = room.players.find((p) => p.id === room.hostId) || room.players[0];
+    const humans = room.players.filter((p) => !p.isBot);
+    const localId = 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    room.matchLocalId = localId;
+    room.matchRecordId = null;
+    room.matchFinishedLogged = false;
+
+    const payload = {
+      room_code: String(room.code || ''),
+      status: 'started',
+      mode: g.mode || 'standard',
+      winning_vp: g.winningVP || (g.mode === 'ck' ? 13 : 10),
+      host_name: hostP ? hostP.name : 'Host',
+      host_lang: getHostLang(),
+      host_timezone: getHostTimezone(),
+      player_count: room.players.length,
+      human_count: humans.length,
+      bot_count: room.players.length - humans.length,
+      players: room.players.map((p) => ({ name: p.name, isBot: !!p.isBot })),
+      started_at: new Date().toISOString(),
+    };
+    saveLocalMatch({ localId, ...payload });
+
+    try {
+      const sb = getSupabase();
+      if (!sb) return;
+      const { data, error } = await sb.from('catan_matches').insert(payload).select('id').single();
+      if (!error && data && data.id) {
+        room.matchRecordId = data.id;
+      }
+    } catch (e) {
+      console.warn('[MatchLog] start save skipped:', e?.message || e);
+    }
+  }
+  async function recordMatchFinish(room) {
+    if (!room || !room.game || room.game.phase !== 'finished' || room.matchFinishedLogged) return;
+    room.matchFinishedLogged = true;
+    const g = room.game;
+    const winner = g.getPlayer(g.winnerId);
+    const playersSummary = g.players.map((p) => {
+      const vp = g.calcVP(p.id, true);
+      const item = {
+        name: p.name,
+        isBot: !!p.isBot,
+        vp,
+        luck: p.luck ? Math.round((p.luck.luckScore || 0) * 10) / 10 : 0,
+        isWinner: p.id === g.winnerId,
+      };
+      if (g.mode === 'ck') {
+        item.tracks = p.cityTracks || null;
+        item.defenderVP = p.defenderVP || 0;
+      }
+      return item;
+    });
+    const updatePayload = {
+      status: 'finished',
+      players: playersSummary,
+      winner_name: winner ? winner.name : null,
+      winner_is_bot: winner ? !!winner.isBot : null,
+      winner_vp: winner ? g.calcVP(winner.id, true) : null,
+      turn_number: g.turnNumber || 0,
+      total_rolls: g.totalRolls || 0,
+      finished_at: new Date().toISOString(),
+    };
+    if (room.matchLocalId) {
+      saveLocalMatch({ localId: room.matchLocalId, ...updatePayload });
+    }
+    try {
+      const sb = getSupabase();
+      if (!sb) return;
+      if (room.matchRecordId) {
+        await sb.from('catan_matches').update(updatePayload).eq('id', room.matchRecordId);
+      } else {
+        const hostP = room.players.find((p) => p.id === room.hostId) || room.players[0];
+        const humans = room.players.filter((p) => !p.isBot);
+        await sb.from('catan_matches').insert({
+          room_code: String(room.code || ''),
+          mode: g.mode || 'standard',
+          winning_vp: g.winningVP || (g.mode === 'ck' ? 13 : 10),
+          host_name: hostP ? hostP.name : 'Host',
+          host_lang: getHostLang(),
+          host_timezone: getHostTimezone(),
+          player_count: room.players.length,
+          human_count: humans.length,
+          bot_count: room.players.length - humans.length,
+          started_at: new Date().toISOString(),
+          ...updatePayload,
+        });
+      }
+    } catch (e) {
+      console.warn('[MatchLog] finish save skipped:', e?.message || e);
+    }
+  }
+  global.CatanMatchLog = {
+    getLocalMatches,
+    async fetchWorldMatches(limit = 50) {
+      try {
+        const sb = getSupabase();
+        if (!sb) return { source: 'local', rows: getLocalMatches() };
+        const { data, error } = await sb
+          .from('catan_matches')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (error) return { source: 'local', error: error.message, rows: getLocalMatches() };
+        return { source: 'cloud', rows: data || [] };
+      } catch (e) {
+        return { source: 'local', error: e?.message || String(e), rows: getLocalMatches() };
+      }
+    },
+  };
+
   global.io = function createBrowserCatanSocket() {
     const { CatanGame } = global.CatanEngine.engine;
     const { generateBoard } = global.CatanEngine.board;
@@ -45,6 +180,9 @@
 
     function hostBroadcastState() {
       if (!isHost || !room) return;
+      if (room.game && room.game.phase === 'finished' && !room.matchFinishedLogged) {
+        recordMatchFinish(room);
+      }
       const lobbyPayload = {
         code: room.code,
         hostId: room.hostId,
@@ -420,6 +558,7 @@
             : generateBoard({ centerDesert: !!room.centerDesert });
           room.previewBoard = boardToUse;
           room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
+          recordMatchStart(room);
           cb?.({ ok: true });
           hostBroadcastState();
           scheduleBot();

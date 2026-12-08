@@ -3852,6 +3852,72 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     chatPopupTimer = setTimeout(() => div.remove(), 4000);
   }
 
+  window._openWorldHistory = async () => {
+    openModal('world_history', `
+      <h3>🌍 世界の対戦履歴 / World Match Log</h3>
+      <p class="muted" style="font-size:0.84rem">読み込み中... / Loading...</p>
+      <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+    `);
+    const api = window.CatanMatchLog;
+    if (!api || !api.fetchWorldMatches) {
+      openModal('world_history', `
+        <h3>🌍 世界の対戦履歴</h3>
+        <p class="muted" style="font-size:0.84rem">クラウド履歴機能は GitHub Pages 版で有効です。</p>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+      `);
+      return;
+    }
+    const res = await api.fetchWorldMatches(50);
+    const rows = res.rows || [];
+    const totalMatches = rows.length;
+    const finishedMatches = rows.filter((r) => r.status === 'finished').length;
+    const uniqueRegions = [...new Set(rows.map((r) => r.host_timezone).filter(Boolean))];
+    const langFlag = (l) => (l === 'ja' ? '🇯🇵' : l === 'es' ? '🇲🇽' : l === 'en' ? '🇺🇸' : '🌐');
+    const fmtDate = (iso) => {
+      if (!iso) return '-';
+      try {
+        const d = new Date(iso);
+        return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      } catch { return iso; }
+    };
+    const listHtml = rows.length === 0
+      ? '<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">まだ記録された試合がありません / No matches recorded yet</p>'
+      : rows.map((r) => {
+          const modeTag = r.mode === 'ck' ? '⚔️騎士' : '🏝️通常';
+          const statusTag = r.status === 'finished'
+            ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
+            : '<span style="color:#fbbf24">⏳ 対戦中 / 途中終了</span>';
+          const pls = Array.isArray(r.players)
+            ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join('・')
+            : '';
+          return `
+            <div style="border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(15,23,42,0.55);font-size:0.8rem">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                <span><strong>${modeTag}</strong> ${langFlag(r.host_lang)} <span class="muted">${escapeHtml(r.host_timezone || 'Unknown')}</span></span>
+                <span class="muted">${fmtDate(r.started_at || r.created_at)}</span>
+              </div>
+              <div style="margin-bottom:3px">${statusTag}</div>
+              <div class="muted" style="font-size:0.76rem">👥 ${pls}</div>
+            </div>
+          `;
+        }).join('');
+    const sourceBadge = res.source === 'cloud'
+      ? '<span style="color:#34d399">☁️ クラウド同期中 (Supabase)</span>'
+      : `<span style="color:#fbbf24">💾 ローカル履歴${res.error ? `（Supabaseテーブル未作成: ${escapeHtml(res.error)}）` : ''}</span>`;
+    openModal('world_history', `
+      <h3>🌍 世界の対戦履歴 / World Match Log</h3>
+      <div style="font-size:0.78rem;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+        <span>${sourceBadge}</span>
+        <span class="muted">直近 ${totalMatches}試合（完走 ${finishedMatches}） / 地域 ${uniqueRegions.length}</span>
+      </div>
+      <div style="max-height:52vh;overflow-y:auto;padding-right:2px">${listHtml}</div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="window._openWorldHistory()">🔄 更新</button>
+        <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
+      </div>
+    `);
+  };
+
   window._closeModal = closeModal;
 
   function escapeHtml(s) {
