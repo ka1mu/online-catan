@@ -577,14 +577,17 @@ function stepBot(game, weightsByPlayerId = null) {
     return true;
   }
 
-  // 5. 盗賊移動（VPトップの相手を最優先で妨害）
+  // 5. 盗賊移動（学習済みMLPの1手先読みで最も自分の勝率が上がるヘクスを選択！）
   if (game.phase === 'robber_move') {
     let bestHexId = null;
-    let bestScore = -999;
+    let bestScore = -1e9;
+    const origRobber = game.board.robberHexId;
+    const useMlp = w.useMlpSearch !== false;
     for (const h of game.board.hexes) {
-      if (h.id === game.board.robberHexId) continue;
-      let sc = 0;
+      if (h.id === origRobber) continue;
       let hurtsSelf = false;
+      let stealBonus = 0;
+      let heurSc = 0;
       for (const vid of h.vertexIds) {
         const v = game.board.vertices[vid];
         if (!v.owner) continue;
@@ -593,16 +596,28 @@ function stepBot(game, weightsByPlayerId = null) {
         } else {
           const op = game.getPlayer(v.owner);
           const mult = v.building === 'city' ? 2 : 1;
-          sc += mult * (DICE_PIPS[h.number] || 0) * (1 + game.calcVP(op.id, false) * 0.3);
-          if (totalCards(op.resources) > 0) sc += 4;
+          const opVp = game.calcVP(op.id, false);
+          heurSc += mult * (DICE_PIPS[h.number] || 0) * (1 + opVp * 0.3);
+          if (game.getPlayerHandCount(op) > 0) {
+            stealBonus = Math.max(stealBonus, 0.008 + opVp * 0.0015);
+            heurSc += 4;
+          }
         }
       }
-      if (hurtsSelf) sc -= 60;
+      let sc;
+      if (useMlp) {
+        game.board.robberHexId = h.id;
+        const p = predictWinProbs(game, LEARNED.valueWeights, cur.id)[cur.id] || 0;
+        sc = p + stealBonus - (hurtsSelf ? 0.15 : 0);
+      } else {
+        sc = heurSc - (hurtsSelf ? 60 : 0);
+      }
       if (sc > bestScore) {
         bestScore = sc;
         bestHexId = h.id;
       }
     }
+    game.board.robberHexId = origRobber;
     game.moveRobber(cur.id, bestHexId ?? 0);
     return true;
   }
@@ -818,32 +833,142 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
 
-    // 重み付き建設・購入
+    // 重み付き建設・購入（useMlpSearch有効時は学習済みMLP 1-ply先読みで最善手＋温存を直接比較！）
     const cities = game.getValidCities(cur.id);
     const settlements = game.getValidSettlements(cur.id);
     const roads = game.getValidRoads(cur.id);
 
-    const options = [];
-    if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
-      cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
-      options.push({ score: w.cityBonus, run: () => game.buildCity(cur.id, cities[0]) });
-    }
-    if (settlements.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
-      settlements.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
-      options.push({ score: w.settlementBonus, run: () => game.buildSettlement(cur.id, settlements[0]) });
-    }
-    if (game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
-      options.push({ score: w.devCardBonus, run: () => game.buyDevCard(cur.id) });
-    }
-    if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
-      roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
-      options.push({ score: w.roadBonus, run: () => game.buildRoad(cur.id, roads[0]) });
-    }
+    if (w.useMlpSearch !== false) {
+      const baseProb = predictWinProbs(game, LEARNED.valueWeights, cur.id)[cur.id] || 0;
+      let bestProb = baseProb + 0.0005; // 明確に勝率が上がる手のみ採用（無駄な街道消費を防止）
+      let bestRun = null;
 
-    if (options.length > 0) {
-      options.sort((a, b) => b.score - a.score);
-      options[0].run();
-      return true;
+      const evalInPlace = (applyFn, revertFn, runFn, tieBonus = 0) => {
+        applyFn();
+        try {
+          const p = (predictWinProbs(game, LEARNED.valueWeights, cur.id)[cur.id] || 0) + tieBonus;
+          if (p > bestProb) {
+            bestProb = p;
+            bestRun = runFn;
+          }
+        } finally {
+          revertFn();
+        }
+      };
+
+      // 1. 都市化候補（上位2頂点）
+      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+        cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        for (const vid of cities.slice(0, 2)) {
+          const v = game.board.vertices[vid];
+          evalInPlace(
+            () => {
+              v.building = 'city'; cur.citiesLeft -= 1; cur.settlementsLeft += 1;
+              cur.resources.wheat -= 2; cur.resources.ore -= 3;
+            },
+            () => {
+              v.building = 'settlement'; cur.citiesLeft += 1; cur.settlementsLeft -= 1;
+              cur.resources.wheat += 2; cur.resources.ore += 3;
+            },
+            () => game.buildCity(cur.id, vid),
+            0.008
+          );
+        }
+      }
+
+      // 2. 開拓地候補（上位2頂点）
+      if (settlements.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
+        settlements.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        for (const vid of settlements.slice(0, 2)) {
+          const v = game.board.vertices[vid];
+          evalInPlace(
+            () => {
+              v.owner = cur.id; v.building = 'settlement'; cur.settlementsLeft -= 1;
+              cur.resources.wood -= 1; cur.resources.brick -= 1; cur.resources.sheep -= 1; cur.resources.wheat -= 1;
+            },
+            () => {
+              v.owner = null; v.building = null; cur.settlementsLeft += 1;
+              cur.resources.wood += 1; cur.resources.brick += 1; cur.resources.sheep += 1; cur.resources.wheat += 1;
+            },
+            () => game.buildSettlement(cur.id, vid),
+            0.006
+          );
+        }
+      }
+
+      // 3. 騎士カタン：城壁候補（上位1都市）
+      if (game.mode === 'ck') {
+        const wallSpots = game.getValidCityWalls(cur.id);
+        if (wallSpots.length > 0) {
+          const wv = game.board.vertices[wallSpots[0]];
+          evalInPlace(
+            () => { wv.cityWall = true; cur.cityWalls += 1; cur.resources.brick -= 2; },
+            () => { wv.cityWall = false; cur.cityWalls -= 1; cur.resources.brick += 2; },
+            () => game.buildCityWall(cur.id, wallSpots[0]),
+            0.003
+          );
+        }
+      }
+
+      // 4. 発展カード購入（通常カタン）
+      if (game.mode !== 'ck' && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+        const dummy = { id: -999, type: 'knight', boughtTurn: game.turnNumber, played: false };
+        evalInPlace(
+          () => { cur.devCards.push(dummy); cur.resources.sheep -= 1; cur.resources.wheat -= 1; cur.resources.ore -= 1; },
+          () => { cur.devCards.pop(); cur.resources.sheep += 1; cur.resources.wheat += 1; cur.resources.ore += 1; },
+          () => game.buyDevCard(cur.id),
+          0.003
+        );
+      }
+
+      // 5. 街道建設（開拓地予定地がない・または最長交易路圏内のとき上位2辺を評価。2手先の開拓地投資なので過度に温存しない）
+      if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
+        roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+        const roadInvestBonus = settlements.length === 0 ? 0.015 : 0.006;
+        for (const eid of roads.slice(0, 2)) {
+          const e = game.board.edges[eid];
+          const prevLen = cur.longestRoadLength || 0;
+          evalInPlace(
+            () => {
+              e.owner = cur.id; cur.roadsLeft -= 1; cur.longestRoadLength = prevLen + 1;
+              cur.resources.wood -= 1; cur.resources.brick -= 1;
+            },
+            () => {
+              e.owner = null; cur.roadsLeft += 1; cur.longestRoadLength = prevLen;
+              cur.resources.wood += 1; cur.resources.brick += 1;
+            },
+            () => game.buildRoad(cur.id, eid),
+            roadInvestBonus
+          );
+        }
+      }
+
+      if (bestRun) {
+        bestRun();
+        return true;
+      }
+    } else {
+      const options = [];
+      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+        cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        options.push({ score: w.cityBonus, run: () => game.buildCity(cur.id, cities[0]) });
+      }
+      if (settlements.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
+        settlements.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        options.push({ score: w.settlementBonus, run: () => game.buildSettlement(cur.id, settlements[0]) });
+      }
+      if (game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+        options.push({ score: w.devCardBonus, run: () => game.buyDevCard(cur.id) });
+      }
+      if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
+        roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+        options.push({ score: w.roadBonus, run: () => game.buildRoad(cur.id, roads[0]) });
+      }
+      if (options.length > 0) {
+        options.sort((a, b) => b.score - a.score);
+        options[0].run();
+        return true;
+      }
     }
 
     // 目標達成・バースト回避のための銀行/港トレード

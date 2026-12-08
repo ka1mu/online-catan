@@ -53,6 +53,10 @@ const CK_EXTRA_FEATURES = [
   'ckProgCardValue',    // 手札進歩カードの種別価値合計（錬金術師・クレーン・薬学・商人等）
   'ckDefenderVP',       // 獲得済みカタンの守護者VP
   'ckTradeLv3Synergy',  // 商業Lv3 × (手札交易品 + 交易品生産力)
+  'harborProdSynergy',  // 2:1専門港 × 該当資源の生産ピップ数（港コンボの破壊力）
+  'ckCityCommSynergy',  // 都市数 × 交易品生産力（交易品エンジンの加速力）
+  'ckKnightDeficit',    // 蛮族の脅威度 × 全体防衛不足度
+  'vpLeadSquared',      // トップとのVP差の非線形2乗項（独走・追い上げ圧力）
 ];
 const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
 
@@ -88,6 +92,10 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
   ckProgCardValue: 0.18,
   ckDefenderVP: 0.35,
   ckTradeLv3Synergy: 0.08,
+  harborProdSynergy: 0.06,
+  ckCityCommSynergy: 0.04,
+  ckKnightDeficit: -0.15,
+  vpLeadSquared: 0.08,
 };
 
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
@@ -279,6 +287,35 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const ckDefenderVP = isCk ? (player.defenderVP || 0) : 0;
   const ckTradeLv3Synergy = isCk && ckTradeLv >= 3 ? (ckCommHandTotal + ckCommProd * 0.5) : 0;
 
+  // 追加4つの高次クロス特徴量（48特徴量体制）
+  let harborProdSynergy = 0;
+  for (const hType of harborSet) {
+    if (hType === 'any') {
+      harborProdSynergy += prodTotal * 0.22;
+    } else {
+      for (const v of game.board.vertices) {
+        if (v.owner !== player.id) continue;
+        const mult = v.building === 'city' ? 2 : 1;
+        for (const hid of v.hexIds) {
+          const hex = game.board.hexes[hid];
+          if (hex && hex.terrain === hType && hex.number && hid !== game.board.robberHexId) {
+            harborProdSynergy += (DICE_PIPS[hex.number] || 0) * mult;
+          }
+        }
+      }
+    }
+  }
+  const ckCityCommSynergy = isCk ? (vb.cities * ckCommProd) : 0;
+  let ckKnightDeficit = 0;
+  if (isCk) {
+    const totalCitiesAll = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
+    const totalActiveAll = game.players.reduce((s, pl) => s + (game._getActiveKnightStrength ? game._getActiveKnightStrength(pl.id) : 0), 0);
+    const barbUrg = ((game.ck?.barbarianPos || 0) / (game.ck?.barbarianMax || 7));
+    ckKnightDeficit = Math.max(0, totalCitiesAll - totalActiveAll) * barbUrg;
+  }
+  const rawDiff = vb.total - maxOtherVP;
+  const vpLeadSquared = Math.sign(rawDiff) * Math.min(16, rawDiff * rawDiff);
+
   return {
     vp: vb.total,
     vpDiff: vb.total - maxOtherVP,
@@ -324,6 +361,10 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckProgCardValue: Math.round(ckProgCardValue * 10) / 10,
     ckDefenderVP,
     ckTradeLv3Synergy: Math.round(ckTradeLv3Synergy * 10) / 10,
+    harborProdSynergy: Math.round(harborProdSynergy * 10) / 10,
+    ckCityCommSynergy: Math.round(ckCityCommSynergy * 10) / 10,
+    ckKnightDeficit: Math.round(ckKnightDeficit * 100) / 100,
+    vpLeadSquared: Math.round(vpLeadSquared * 10) / 10,
   };
 }
 
@@ -351,6 +392,7 @@ const FEATURE_SCALES = {
   ckDefenderRaceLead: 3, ckCommHandTotal: 5,
   ckHasMerchant: 1, ckMerchantSynergy: 10, ckTrackMax: 5, ckTrackFocus: 30,
   ckMetroCount: 2, ckProgCardValue: 5, ckDefenderVP: 3, ckTradeLv3Synergy: 8,
+  harborProdSynergy: 12, ckCityCommSynergy: 36, ckKnightDeficit: 3, vpLeadSquared: 12,
 };
 
 function featuresToVec(features, featureList = FEATURE_NAMES) {
