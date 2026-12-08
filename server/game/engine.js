@@ -130,6 +130,7 @@ class CatanGame {
       postProgressDiscardPhase: null, // 進歩カード破棄完了後に復帰するフェーズ
       pendingBarbarianCity: [], // 蛮族襲来で格下げする都市を自分で選ぶ待ちプレイヤーID一覧
       postBarbarianCityPhase: null, // 蛮族都市選択完了後に復帰するフェーズ
+      spyTargetId: null,       // スパイで対象プレイヤーを指定した後の奪取待ち相手ID
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -2686,6 +2687,15 @@ class CatanGame {
       const others = this.players.filter((op) => op.id !== p.id && op.progressCards.length > 0);
       if (others.length === 0) throw new Error('進歩カードを持っている相手がいません');
       const target = others.find((op) => op.id === payload.targetId) || others[0];
+      if (payload.targetCardId === undefined && !p.isBot) {
+        // 公式2ステップ：まず対象プレイヤーを指定してスパイ消費 → その1人の手札だけを見て選ぶ
+        this._consumeProgressCard(p, idx);
+        this._clearUndo();
+        this.ck.spyTargetId = target.id;
+        this.phase = 'ck_spy_steal';
+        this.addLog(`🕵️ ${p.name} が【スパイ】を発動！${target.name} の進歩カードを覗き見ています…`);
+        return;
+      }
       const cIdx = payload.targetCardId !== undefined
         ? target.progressCards.findIndex((c) => c.id === Number(payload.targetCardId))
         : 0;
@@ -2730,6 +2740,30 @@ class CatanGame {
       this.addLog(`⚔️ ${p.name} が【将軍】を発動！自分の騎士 ${inactive.length}体 すべてを無料活性化！`);
       this._emitEvent('progress', '⚔️', '将軍 発動！', `${p.name} の騎士 ${inactive.length}体 が一斉活性化！`, 'blue');
     }
+    this.checkVictory();
+  }
+
+  stealSpyCard(playerId, targetCardId) {
+    this.assertTurn(playerId);
+    if (this.mode !== 'ck' || this.phase !== 'ck_spy_steal') {
+      throw new Error('今はスパイのカード選択フェーズではありません');
+    }
+    const p = this.currentPlayer();
+    const target = this.getPlayer(this.ck.spyTargetId);
+    if (!target || target.progressCards.length === 0) {
+      this.ck.spyTargetId = null;
+      this.phase = 'main';
+      return;
+    }
+    const cIdx = target.progressCards.findIndex((c) => c.id === Number(targetCardId));
+    const stolen = target.progressCards.splice(cIdx >= 0 ? cIdx : 0, 1)[0];
+    if (stolen) {
+      p.progressCards.push(stolen);
+      this.addLog(`🕵️ ${p.name} が【スパイ】で ${target.name} から進歩カードを1枚奪取！`);
+      this._emitEvent('progress', '🕵️', 'スパイ 発動！', `${p.name} が ${target.name} の進歩カードを奪った！`, 'blue');
+    }
+    this.ck.spyTargetId = null;
+    this.phase = 'main';
     this.checkVictory();
   }
 
@@ -2825,6 +2859,7 @@ class CatanGame {
         pendingAqueduct: this.ck.pendingAqueduct || [],
         pendingProgressDiscard: this.ck.pendingProgressDiscard || [],
         pendingBarbarianCity: this.ck.pendingBarbarianCity || [],
+        spyTargetId: this.ck.spyTargetId || null,
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,
@@ -2907,7 +2942,7 @@ class CatanGame {
               politics: p.progressCards.filter((c) => c.track === 'politics').length,
             } : null,
             progressCards: this.mode === 'ck' && (
-              isSelf || isFinished || (isViewerTurn && this.phase === 'main' && cur.progressCards.some((c) => c.type === 'spy'))
+              isSelf || isFinished || (isViewerTurn && this.phase === 'ck_spy_steal' && this.ck.spyTargetId === p.id)
             ) ? p.progressCards : null,
             devCardCount: p.devCards.filter((c) => !c.played).length,
             devCards: isSelf || isFinished

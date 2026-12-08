@@ -207,10 +207,10 @@ for (const k of FEATS) {
   learnedCkValueWeights[k] = Math.round(theta[k] * 1000) / 1000;
 }
 
-// Stage 1b: 2層残差ニューラルネット (36 -> 48 tanh -> 1)
+// Stage 1b: 2層残差ニューラルネット (44 -> 64 tanh -> 1)
 //           AdamW + Cosine Annealing + Train/Val分割（検証ロス最小のベスト重みを自動採用）
 const D = FEATS.length;
-const H = 48;
+const H = 64;
 const randInit = (s) => (Math.random() - 0.5) * 2 * s;
 const mlp = {
   W1: Array.from({ length: H }, () => Array.from({ length: D }, () => randInit(0.14))),

@@ -437,6 +437,9 @@ io.on('connection', (socket) => {
         case 'choose_barbarian_city':
           g.chooseBarbarianCity(pid, payload.vertexId);
           break;
+        case 'steal_spy_card':
+          g.stealSpyCard(pid, payload.targetCardId);
+          break;
         case 'choose_metropolis_city':
           g.chooseMetropolisCity(pid, payload.vertexId);
           break;

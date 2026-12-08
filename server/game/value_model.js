@@ -45,6 +45,14 @@ const CK_EXTRA_FEATURES = [
   'ckMetroRaceLead',    // 自分の最大開発Lv − 他家最大開発Lv（メトロポリス争奪リード）
   'ckDefenderRaceLead', // 自分の活性騎士力 − 他家最大活性騎士力（守護者+1VP争奪リード）
   'ckCommHandTotal',    // 手札の交易品合計枚数（都市開発の近さ）
+  'ckHasMerchant',      // 商人駒所有フラグ（+1VP＆該当資源2:1）
+  'ckMerchantSynergy',  // 商人所有 × 該当資源の生産ピップ数（2:1貿易の実力）
+  'ckTrackMax',         // 最大開発トラックLv（メトロポリス到達距離）
+  'ckTrackFocus',       // 開発集中の2乗和（1点突破Lv3/Lv4の強さ）
+  'ckMetroCount',       // 所有メトロポリス数（0〜3）
+  'ckProgCardValue',    // 手札進歩カードの種別価値合計（錬金術師・クレーン・薬学・商人等）
+  'ckDefenderVP',       // 獲得済みカタンの守護者VP
+  'ckTradeLv3Synergy',  // 商業Lv3 × (手札交易品 + 交易品生産力)
 ];
 const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
 
@@ -72,6 +80,14 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
   ckMetroRaceLead: 0.25,
   ckDefenderRaceLead: 0.18,
   ckCommHandTotal: 0.14,
+  ckHasMerchant: 0.45,
+  ckMerchantSynergy: 0.08,
+  ckTrackMax: 0.22,
+  ckTrackFocus: 0.12,
+  ckMetroCount: 0.65,
+  ckProgCardValue: 0.18,
+  ckDefenderVP: 0.35,
+  ckTradeLv3Synergy: 0.08,
 };
 
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
@@ -229,6 +245,40 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const earlyProdTotal = Math.round(prodTotal * earlyFactor * 100) / 100;
   const lateVpUrgency = Math.round(Math.max(0, vb.total - (winTarget - 4)) * lateFactor * 100) / 100;
 
+  const ckHasMerchant = isCk && game.ck?.merchantOwnerId === player.id ? 1 : 0;
+  let ckMerchantSynergy = 0;
+  if (ckHasMerchant && game.ck?.merchantHexId !== null && game.ck?.merchantHexId !== undefined) {
+    const mTerr = game.board.hexes[game.ck.merchantHexId]?.terrain;
+    if (mTerr) {
+      for (const v of game.board.vertices) {
+        if (v.owner !== player.id) continue;
+        const mult = v.building === 'city' ? 2 : 1;
+        for (const hid of v.hexIds) {
+          const h = game.board.hexes[hid];
+          if (h && h.terrain === mTerr && h.number && hid !== game.board.robberHexId) {
+            ckMerchantSynergy += (DICE_PIPS[h.number] || 0) * mult;
+          }
+        }
+      }
+    }
+  }
+  const ckTrackMax = isCk ? Math.max(ckScienceLv, ckTradeLv, ckPoliticsLv) : 0;
+  const ckTrackFocus = isCk ? (ckScienceLv * ckScienceLv + ckTradeLv * ckTradeLv + ckPoliticsLv * ckPoliticsLv) : 0;
+  const ckMetroCount = isCk ? ((vb.metropolisVP || 0) / 2) : 0;
+  const PROG_VAL = {
+    alchemist: 1.5, crane: 1.4, medicine: 1.4, merchant: 1.3, smith: 1.2,
+    road_network: 1.2, merchant_fleet: 1.1, resource_monopoly: 1.1, master_merchant: 1.2,
+    engineer: 1.1, bishop: 1.0, spy: 1.0, deserter: 1.0, saboteur: 1.0, wedding: 1.0,
+  };
+  let ckProgCardValue = 0;
+  if (isCk && canSeeSecret(player.id) && Array.isArray(player.progressCards)) {
+    for (const pc of player.progressCards) ckProgCardValue += PROG_VAL[pc.type] || 0.8;
+  } else if (isCk && Array.isArray(player.progressCards)) {
+    ckProgCardValue = player.progressCards.length * 0.95;
+  }
+  const ckDefenderVP = isCk ? (player.defenderVP || 0) : 0;
+  const ckTradeLv3Synergy = isCk && ckTradeLv >= 3 ? (ckCommHandTotal + ckCommProd * 0.5) : 0;
+
   return {
     vp: vb.total,
     vpDiff: vb.total - maxOtherVP,
@@ -266,6 +316,14 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckMetroRaceLead,
     ckDefenderRaceLead,
     ckCommHandTotal,
+    ckHasMerchant,
+    ckMerchantSynergy,
+    ckTrackMax,
+    ckTrackFocus,
+    ckMetroCount,
+    ckProgCardValue: Math.round(ckProgCardValue * 10) / 10,
+    ckDefenderVP,
+    ckTradeLv3Synergy: Math.round(ckTradeLv3Synergy * 10) / 10,
   };
 }
 
@@ -291,6 +349,8 @@ const FEATURE_SCALES = {
   ckCityWalls: 3, ckCommProd: 12, ckBarbarianRisk: 1.5,
   ckWallHandSynergy: 18, ckAqueductLowProd: 12, ckMetroRaceLead: 3,
   ckDefenderRaceLead: 3, ckCommHandTotal: 5,
+  ckHasMerchant: 1, ckMerchantSynergy: 10, ckTrackMax: 5, ckTrackFocus: 30,
+  ckMetroCount: 2, ckProgCardValue: 5, ckDefenderVP: 3, ckTradeLv3Synergy: 8,
 };
 
 function featuresToVec(features, featureList = FEATURE_NAMES) {

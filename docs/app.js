@@ -2208,6 +2208,14 @@
       closeModal();
     }
 
+    // 1.35. 騎士カタン：スパイ（指定した相手1人の進歩カードを見て1枚奪う）
+    if (g.phase === 'ck_spy_steal' && g.currentPlayerId === state.me.id) {
+      if (state.modalType !== 'spy_steal') openSpyStealModal();
+      return;
+    } else if (state.modalType === 'spy_steal') {
+      closeModal();
+    }
+
     // 1.4. 騎士カタン：進歩カード5枚以上所持時の破棄選択（公式ルール）
     if (g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id)) {
       if (state.diceRolling) return;
@@ -2333,6 +2341,26 @@
   window._togglePeekBoard = () => {
     const ov = $('modal-overlay');
     if (ov) ov.classList.toggle('peek-board');
+  };
+
+  function openSpyStealModal() {
+    const g = state.game;
+    const target = g?.players?.find((pl) => pl.id === g.ck?.spyTargetId);
+    const cards = target?.progressCards || [];
+    const btns = cards.map((c) => {
+      const info = ckCardInfo(c);
+      return `<button class="btn btn-sm btn-primary" style="text-align:left;padding:8px 10px" onclick="window._stealSpyCard(${c.id})">
+        <strong>${info.icon} ${escapeHtml(info.name)}</strong><br>
+        <small style="opacity:0.85">${escapeHtml(info.desc)}</small>
+      </button>`;
+    }).join('');
+    openModal('spy_steal', `
+      <h3>🕵️ ${escapeHtml(target?.name || '')} — Progress Cards</h3>
+      <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+    `);
+  }
+  window._stealSpyCard = (targetCardId) => {
+    sendAction({ type: 'steal_spy_card', targetCardId }, closeModal);
   };
 
   function openProgressDiscardModal() {
@@ -3278,16 +3306,28 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   window._playProgressCard = (cardId) => {
     const g = state.game;
     const meP = getMePlayer();
-    if (!g || !meP || g.currentPlayerId !== state.me.id) {
-      showToast('自分のターンでのみ進歩カードを使用できます');
-      return;
-    }
+    if (!g || !meP) return;
     const card = (meP.progressCards || []).find((c) => c.id === cardId);
     if (!card) return;
 
+    const showProgInfo = (reason) => {
+      const info = ckCardInfo(card);
+      openModal('ck_prog', `
+        <h3>${info.icon} ${escapeHtml(info.name)}</h3>
+        <div class="luck-section" style="margin-bottom:10px;font-size:0.88rem">${escapeHtml(info.desc)}</div>
+        ${reason ? `<div class="muted" style="color:#fca5a5;font-size:0.84rem;font-weight:700;margin-bottom:8px">⚠️ ${escapeHtml(reason)}</div>` : ''}
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
+      `);
+    };
+
+    if (g.currentPlayerId !== state.me.id) {
+      showProgInfo('自分のターンでのみ使用できます / Only playable on your turn');
+      return;
+    }
+
     if (card.type === 'alchemist') {
       if (g.phase !== 'pre_roll') {
-        showToast('⚗️ 錬金術はサイコロを振る前（ロール前）にのみ使用できます');
+        showProgInfo('サイコロを振る前（ロール前）専用です / Play BEFORE rolling dice');
         return;
       }
       let d1 = 4, d2 = 4;
@@ -3313,14 +3353,14 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     if (g.phase !== 'main') {
-      showToast('メインフェーズでのみ使用できます');
+      showProgInfo('メインフェーズでのみ使用できます / Only playable in Main Phase');
       return;
     }
 
     if (card.type === 'merchant') {
       const validHexIds = (g.ck && Array.isArray(g.ck.validMerchantHexes)) ? g.ck.validMerchantHexes : [];
       if (validHexIds.length === 0) {
-        showToast('商人を配置できる隣接資源タイルがありません');
+        showProgInfo('商人を配置できる隣接資源タイルがありません');
         return;
       }
       const ratios = g.myTradeRatios || {};
@@ -3392,7 +3432,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'master_merchant') {
       const eligible = g.players.filter((op) => op.id !== meP.id && op.publicVP > meP.publicVP && op.resourceCount > 0);
       if (eligible.length === 0) {
-        showToast('自分よりVPが高く手札を持つ相手がいません');
+        showProgInfo('自分よりVPが高く手札を持つ相手がいません');
         return;
       }
       let targetId = eligible[0].id;
@@ -3433,7 +3473,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'crane') {
       const hasCity = g.board.vertices.some((v) => v.owner === meP.id && v.building === 'city');
       if (!hasCity) {
-        showToast(t('ckNeedCityWarn'));
+        showProgInfo(t('ckNeedCityWarn'));
         return;
       }
       const btns = CK_TRACK_UI.filter((tr) => (meP.cityTracks?.[tr.key] || 0) < 5).map((tr) => {
@@ -3477,7 +3517,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'diplomat') {
       const openCount = (g.validActions?.openRoads || []).length;
       if (openCount === 0) {
-        showToast('除去できる端の街道がありません');
+        showProgInfo('除去できる端の街道がありません');
         return;
       }
       openModal('ck_prog', `
@@ -3502,27 +3542,23 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     if (card.type === 'spy') {
-      const targets = g.players.filter((op) => op.id !== meP.id && (op.progressCards || []).length > 0);
+      const targets = g.players.filter((op) => op.id !== meP.id && (op.progressCardCount || 0) > 0);
       if (targets.length === 0) {
-        showToast('進歩カードを持っている相手がいません');
+        showProgInfo('進歩カードを持っている相手がいません / No opponent holds progress cards');
         return;
       }
-      const listHtml = targets.map((op) => `
-        <div class="luck-section" style="margin-bottom:8px;padding:8px">
-          <div style="font-weight:800;margin-bottom:6px">👤 ${escapeHtml(op.name)} の進歩カード</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${op.progressCards.map((c) => `
-              <button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {targetId:'${op.id}', targetCardId:${c.id}})">
-                ${c.meta?.icon || '📜'}${escapeHtml(c.meta?.name || c.type)}
-              </button>`).join('')}
-          </div>
-        </div>
-      `).join('');
+      // 公式2ステップ：まず対象プレイヤーを指定（中身はまだ見せない！）
+      const btns = targets.map((op) => {
+        const tr = op.progressCardsByTrack || {};
+        return `<button class="btn btn-sm btn-primary" style="text-align:left;padding:8px 10px" onclick="window._confirmProgressCard(${cardId}, {targetId:'${op.id}'})">
+          👤 <strong>${escapeHtml(op.name)}</strong> (${op.progressCardCount}) — 🟡${tr.trade || 0} 🟢${tr.science || 0} 🔵${tr.politics || 0}
+        </button>`;
+      }).join('');
       openModal('ck_prog', `
-        <h3>🕵️ スパイ（進歩カードを1枚奪取）</h3>
-        <p class="muted" style="font-size:0.82rem;margin-bottom:8px">奪う相手の進歩カードを選んでください：</p>
-        ${listHtml}
-        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+        <h3>🕵️ ${escapeHtml(ckCardInfo(card).name)}</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(ckCardInfo(card).desc)}</p>
+        <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button></div>
       `);
       return;
     }
@@ -3530,8 +3566,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'commercial_harbor') {
       const myRes = RESOURCES.filter((r) => (meP.resources?.[r] || 0) > 0);
       const ops = g.players.filter((op) => op.id !== meP.id && COMMODITIES.some((cm) => (op.commodities?.[cm] || 0) > 0));
-      if (myRes.length === 0) { showToast('相手に渡せる資源カードがありません'); return; }
-      if (ops.length === 0) { showToast('交易品を持つ他プレイヤーがいません'); return; }
+      if (myRes.length === 0) { showProgInfo('相手に渡せる資源カードが手札にありません / No resources to offer'); return; }
+      if (ops.length === 0) { showProgInfo('交易品を持っている他プレイヤーがいません / No opponent holds commodities'); return; }
       let targetId = ops[0].id;
       let giveRes = myRes[0];
       let wantComm = COMMODITIES.find((cm) => (ops[0].commodities?.[cm] || 0) > 0);
@@ -3540,20 +3576,20 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         const opComms = COMMODITIES.filter((cm) => (tgt.commodities?.[cm] || 0) > 0);
         if (!opComms.includes(wantComm)) wantComm = opComms[0];
         openModal('ck_prog', `
-          <h3>⚓ ${escapeHtml(ckCardInfo(card).name)}（資源⇄交易品 強制交換）</h3>
+          <h3>⚓ ${escapeHtml(ckCardInfo(card).name)}</h3>
           <p class="muted" style="font-size:0.82rem;margin-bottom:8px">${escapeHtml(ckCardInfo(card).desc)}</p>
-          <div style="margin-bottom:8px"><strong>① 相手：</strong>
+          <div style="margin-bottom:8px"><strong>① Target:</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${ops.map((o) => `<button class="btn btn-sm ${o.id === targetId ? 'btn-primary' : 'btn-outline'}" onclick="window._chSetT('${o.id}')">${escapeHtml(o.name)}</button>`).join('')}</div>
           </div>
-          <div style="margin-bottom:8px"><strong>② 渡す資源（1枚）：</strong>
+          <div style="margin-bottom:8px"><strong>② Give (1):</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${myRes.map((r) => `<button class="btn btn-sm ${r === giveRes ? 'btn-primary' : 'btn-outline'}" onclick="window._chSetG('${r}')">${RES_META[r].icon}${rName(r)}(${meP.resources[r]})</button>`).join('')}</div>
           </div>
-          <div style="margin-bottom:10px"><strong>③ もらう交易品（1枚）：</strong>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${opComms.map((cm) => `<button class="btn btn-sm ${cm === wantComm ? 'btn-emerald' : 'btn-outline'}" onclick="window._chSetW('${cm}')">${COMM_META[cm].icon}${cName(cm)}(${tgt.commodities[cm]})</button>`).join('')}</div>
+          <div style="margin-bottom:10px"><strong>③ Receive (1):</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${opComms.map((cm) => `<button class="btn btn-sm ${cm === wantComm ? 'btn-emerald' : 'btn-outline'}" onclick="window._chSetW('${cm}')">${COMM_META[cm].icon}${cardMeta(cm).name}(${tgt.commodities[cm]})</button>`).join('')}</div>
           </div>
           <div class="modal-actions">
             <button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button>
-            <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {targetId:'${targetId}', giveResource:'${giveRes}', wantCommodity:'${wantComm}'})">⚓ 強制交換する</button>
+            <button class="btn btn-primary" onclick="window._confirmProgressCard(${cardId}, {targetId:'${targetId}', giveResource:'${giveRes}', wantCommodity:'${wantComm}'})">⚓ Trade</button>
           </div>
         `);
       };
@@ -3568,7 +3604,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       const spots = (meP.cityWalls || 0) >= 3 ? [] : g.board.vertices
         .filter((v) => v.owner === meP.id && v.building === 'city' && !v.cityWall)
         .map((v) => v.id);
-      if (spots.length === 0) { showToast('無料で城壁を建てられる都市がありません'); return; }
+      if (spots.length === 0) { showProgInfo('無料で城壁を建てられる都市がありません / No eligible city for a free wall'); return; }
       const btns = spots.map((vid, i) => `<button class="btn btn-sm btn-emerald" onclick="window._confirmProgressCard(${cardId}, {vertexId:${vid}})">🧱 都市#${i + 1} (頂点${vid}) に無料建設</button>`).join('');
       openModal('ck_prog', `
         <h3>🧱 ${escapeHtml(ckCardInfo(card).name)}（無料城壁建設）</h3>
@@ -3583,9 +3619,9 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       const spots = (meP.citiesLeft ?? 4) <= 0 ? [] : g.board.vertices
         .filter((v) => v.owner === meP.id && v.building === 'settlement')
         .map((v) => v.id);
-      if (spots.length === 0) { showToast('都市化できる開拓地がありません'); return; }
+      if (spots.length === 0) { showProgInfo('都市化できる開拓地がありません'); return; }
       if ((meP.resources?.ore || 0) < 2 || (meP.resources?.wheat || 0) < 1) {
-        showToast('薬学での都市化には鉄鉱石2枚＋小麦1枚が必要です');
+        showProgInfo('薬学での都市化には鉄鉱石2枚＋小麦1枚が必要です');
         return;
       }
       const btns = spots.map((vid, i) => {
@@ -3604,7 +3640,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
     if (card.type === 'smith') {
       const validIds = g.ck?.validSmithKnights || [];
-      if (validIds.length === 0) { showToast('昇格できる自分の騎士がいません'); return; }
+      if (validIds.length === 0) { showProgInfo('昇格できる自分の騎士がいません'); return; }
       let picked = validIds.slice(0, 2);
       const renderSm = () => {
         const btns = validIds.map((vid) => {
@@ -3636,7 +3672,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
     if (card.type === 'intrigue') {
       const targets = g.ck?.validIntrigueTargets || [];
-      if (targets.length === 0) { showToast('自分の街道に接している相手の騎士がいません'); return; }
+      if (targets.length === 0) { showProgInfo('自分の街道に接している相手の騎士がいません'); return; }
       const playerMap = new Map(g.players.map((pl) => [pl.id, pl]));
       const btns = targets.map((vid) => {
         const kn = g.board.vertices[vid]?.knight;
@@ -3657,7 +3693,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'deserter') {
       const enemyKnights = g.board.vertices.filter((v) => v.knight && v.knight.owner !== meP.id);
       if (enemyKnights.length === 0) {
-        showToast('盤面に他プレイヤーの騎士がいません');
+        showProgInfo('盤面に他プレイヤーの騎士がいません');
         return;
       }
       const playerMap = new Map(g.players.map((pl) => [pl.id, pl]));

@@ -735,14 +735,20 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2. 交易品が貯まっていれば都市開発（学習済み分野優先度でLv1→Lv5＆メトロポリス狙い！）
+      // 2. 交易品が貯まっていれば都市開発（メトロポリス獲得・科学Lv3水道橋を最優先し、あと1枚なら銀行貿易で即達成！）
       const hasCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city');
       if (hasCity) {
         const trackPairs = [
-          ['science', 'paper', w.ckSciencePriority || 1.4],
-          ['trade', 'cloth', w.ckTradePriority || 1.15],
-          ['politics', 'coin', w.ckPoliticsPriority || 1.0],
-        ].sort((a, b) => b[2] - a[2]);
+          ['science', 'paper', w.ckSciencePriority || 2.1],
+          ['trade', 'cloth', w.ckTradePriority || 1.0],
+          ['politics', 'coin', w.ckPoliticsPriority || 1.25],
+        ].sort((a, b) => {
+          const lvA = cur.cityTracks[a[0]] || 0;
+          const lvB = cur.cityTracks[b[0]] || 0;
+          const metroBonusA = lvA === 3 && !game.ck.metropolis[a[0]] ? 10 : 0;
+          const metroBonusB = lvB === 3 && !game.ck.metropolis[b[0]] ? 10 : 0;
+          return (b[2] + metroBonusB) - (a[2] + metroBonusA);
+        });
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
@@ -750,6 +756,25 @@ function stepBot(game, weightsByPlayerId = null) {
             return true;
           }
         }
+        // あと1枚の交易品で Lv3（水道橋等）や Lv4（メトロポリス+2VP）に到達できるなら、余剰カードで銀行貿易して即開発！
+        const ratiosCk = game.getTradeRatios(cur.id);
+        for (const [tk, cm] of trackPairs) {
+          const lv = cur.cityTracks[tk] || 0;
+          if (lv >= 2 && lv < 4 && (cur.commodities[cm] || 0) === lv && (game.bank[cm] || 0) > 0) {
+            const donor = [...RESOURCES, ...COMMODITIES].find((k) => k !== cm && game._getCardCount(cur, k) >= (ratiosCk[k] || 4));
+            if (donor) {
+              game.bankTrade(cur.id, donor, cm);
+              return true;
+            }
+          }
+        }
+      }
+      // 2.5 都市化（開拓地→都市）は交易品産出の要なので、騎士雇用や街道より優先！
+      const ckCitiesNow = game.getValidCities(cur.id);
+      if (ckCitiesNow.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+        ckCitiesNow.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        game.buildCity(cur.id, ckCitiesNow[0]);
+        return true;
       }
       // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動
       const alertPos = w.ckBarbarianAlertPos || 3;
