@@ -1981,7 +1981,7 @@ class CatanGame {
     if (!robberHex) return [];
     return robberHex.vertexIds.filter((vid) => {
       const k = this.board.vertices[vid].knight;
-      return k && k.owner === playerId && k.active && k.placedTurn < this.turnNumber;
+      return k && k.owner === playerId && k.active && k.placedTurn < this.turnNumber && (k.activatedTurn ?? -1) < this.turnNumber;
     });
   }
 
@@ -2007,6 +2007,7 @@ class CatanGame {
       level: 1,
       active: false,
       placedTurn: this.turnNumber,
+      activatedTurn: -1,
       promotedTurn: -1,
     };
     this.updateLongestRoad();
@@ -2023,6 +2024,7 @@ class CatanGame {
     this._pushUndo(p.id, `騎士活性化(Lv${v.knight.level})`);
     this.payToBank(p, CK_COSTS.activate);
     v.knight.active = true;
+    v.knight.activatedTurn = this.turnNumber;
     this.addLog(`⚔️ ${p.name} が騎士(Lv${v.knight.level})を活性化！`);
     this._recordProbHistory(p.name, `⚔️ 騎士活性化(Lv${v.knight.level})`, p.id);
   }
@@ -2048,6 +2050,8 @@ class CatanGame {
     if (this.mode !== 'ck') return [];
     const srcV = this.board.vertices[fromVertexId];
     if (!srcV?.knight || srcV.knight.owner !== playerId || !srcV.knight.active) return [];
+    // 公式ルール：配置したターン・活性化した同じターンには移動できない
+    if (srcV.knight.placedTurn >= this.turnNumber || (srcV.knight.activatedTurn ?? -1) >= this.turnNumber) return [];
     const myLv = srcV.knight.level;
 
     const visited = new Set([fromVertexId]);
@@ -2320,6 +2324,7 @@ class CatanGame {
       level: lv,
       active: isAct,
       placedTurn: this.turnNumber,
+      activatedTurn: isAct ? this.turnNumber : -1,
       promotedTurn: -1,
     };
     this.ck.freeKnightLevel = 0;
@@ -2757,7 +2762,10 @@ class CatanGame {
       if (inactive.length === 0) throw new Error('活性化できる非活性の騎士がいません');
       this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      for (const v of inactive) v.knight.active = true;
+      for (const v of inactive) {
+        v.knight.active = true;
+        v.knight.activatedTurn = this.turnNumber;
+      }
       this.addLog(`⚔️ ${p.name} が【将軍】を発動！自分の騎士 ${inactive.length}体 すべてを無料活性化！`);
       this._emitEvent('progress', '⚔️', '将軍 発動！', `${p.name} の騎士 ${inactive.length}体 が一斉活性化！`, 'blue');
     }
