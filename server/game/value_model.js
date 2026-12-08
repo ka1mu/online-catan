@@ -48,7 +48,7 @@ const CK_EXTRA_FEATURES = [
   'ckHasMerchant',      // 商人駒所有フラグ（+1VP＆該当資源2:1）
   'ckMerchantSynergy',  // 商人所有 × 該当資源の生産ピップ数（2:1貿易の実力）
   'ckTrackMax',         // 最大開発トラックLv（メトロポリス到達距離）
-  'ckTrackFocus',       // 開発集中の2乗和（1点突破Lv3/Lv4の強さ）
+  'ckTrackFocus',       // 開発集中の2乗和（Lv4で頭打ち：Lv3/Lv4到達の強さ、不要なLv5を過大評価しない）
   'ckMetroCount',       // 所有メトロポリス数（0〜3）
   'ckProgCardValue',    // 手札進歩カードの種別価値合計（錬金術師・クレーン・薬学・商人等）
   'ckDefenderVP',       // 獲得済みカタンの守護者VP
@@ -57,6 +57,11 @@ const CK_EXTRA_FEATURES = [
   'ckCityCommSynergy',  // 都市数 × 交易品生産力（交易品エンジンの加速力）
   'ckKnightDeficit',    // 蛮族の脅威度 × 全体防衛不足度
   'vpLeadSquared',      // トップとのVP差の非線形2乗項（独走・追い上げ圧力）
+  // 開発トラックの非線形価値（0→1の2倍ジャンプ・政治Lv3・不要なLv5の抑制）
+  'ckProgDrawProb',     // 3分野の進歩カード実獲得確率合計（Lv0=0, Lv1=2/6, Lv2=3/6... 0→1が2倍！）
+  'ckUnlockedTracks',   // Lv1以上に解放済みの分野数（0〜3：0→1の解放価値）
+  'ckPoliticsLv3',      // 政治Lv3到達フラグ（強騎士Lv3解放：0/1）
+  'ckUsefulLv5',        // メトロポリス奪取/防衛に有効なLv5数（不要なLv5を評価しない）
 ];
 const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
 
@@ -96,6 +101,10 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
   ckCityCommSynergy: 0.04,
   ckKnightDeficit: -0.15,
   vpLeadSquared: 0.08,
+  ckProgDrawProb: 0.35,
+  ckUnlockedTracks: 0.25,
+  ckPoliticsLv3: 0.30,
+  ckUsefulLv5: 0.20,
 };
 
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
@@ -271,7 +280,23 @@ function extractPlayerFeatures(game, player, observerId = null) {
     }
   }
   const ckTrackMax = isCk ? Math.max(ckScienceLv, ckTradeLv, ckPoliticsLv) : 0;
-  const ckTrackFocus = isCk ? (ckScienceLv * ckScienceLv + ckTradeLv * ckTradeLv + ckPoliticsLv * ckPoliticsLv) : 0;
+  // Lv4で頭打ちにすることで、メトロポリス達成後の不要なLv5（コスト5枚）を過大評価しない
+  const cap4 = (lv) => Math.min(lv, 4);
+  const ckTrackFocus = isCk ? (cap4(ckScienceLv) ** 2 + cap4(ckTradeLv) ** 2 + cap4(ckPoliticsLv) ** 2) : 0;
+  const drawSlots = (lv) => (lv <= 0 ? 0 : Math.min(6, lv + 1)); // Lv0=0, Lv1=2(1・2), Lv2=3, Lv3=4, Lv4=5, Lv5=6
+  const ckProgDrawProb = isCk ? (drawSlots(ckScienceLv) + drawSlots(ckTradeLv) + drawSlots(ckPoliticsLv)) / 6 : 0;
+  const ckUnlockedTracks = isCk ? ((ckScienceLv >= 1 ? 1 : 0) + (ckTradeLv >= 1 ? 1 : 0) + (ckPoliticsLv >= 1 ? 1 : 0)) : 0;
+  const ckPoliticsLv3 = isCk && ckPoliticsLv >= 3 ? 1 : 0;
+  let ckUsefulLv5 = 0;
+  if (isCk) {
+    for (const [tk, myLv] of [['science', ckScienceLv], ['trade', ckTradeLv], ['politics', ckPoliticsLv]]) {
+      if (myLv >= 5) {
+        const oppMaxSame = Math.max(0, ...game.players.filter((op) => op.id !== player.id).map((op) => op.cityTracks?.[tk] || 0));
+        // 他家がLv3以上（メトロポリス競合あり）ならLv5が防衛・奪取として有効
+        if (oppMaxSame >= 3) ckUsefulLv5 += 1;
+      }
+    }
+  }
   const ckMetroCount = isCk ? ((vb.metropolisVP || 0) / 2) : 0;
   const PROG_VAL = {
     alchemist: 1.5, crane: 1.4, medicine: 1.4, merchant: 1.3, smith: 1.2,
@@ -365,6 +390,10 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckCityCommSynergy: Math.round(ckCityCommSynergy * 10) / 10,
     ckKnightDeficit: Math.round(ckKnightDeficit * 100) / 100,
     vpLeadSquared: Math.round(vpLeadSquared * 10) / 10,
+    ckProgDrawProb: Math.round(ckProgDrawProb * 100) / 100,
+    ckUnlockedTracks,
+    ckPoliticsLv3,
+    ckUsefulLv5,
   };
 }
 
@@ -393,6 +422,7 @@ const FEATURE_SCALES = {
   ckHasMerchant: 1, ckMerchantSynergy: 10, ckTrackMax: 5, ckTrackFocus: 30,
   ckMetroCount: 2, ckProgCardValue: 5, ckDefenderVP: 3, ckTradeLv3Synergy: 8,
   harborProdSynergy: 12, ckCityCommSynergy: 36, ckKnightDeficit: 3, vpLeadSquared: 12,
+  ckProgDrawProb: 2.5, ckUnlockedTracks: 3, ckPoliticsLv3: 1, ckUsefulLv5: 2,
 };
 
 function featuresToVec(features, featureList = FEATURE_NAMES) {

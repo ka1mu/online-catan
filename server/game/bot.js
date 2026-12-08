@@ -750,7 +750,7 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2. 交易品が貯まっていれば都市開発（メトロポリス獲得・科学Lv3水道橋を最優先し、あと1枚なら銀行貿易で即達成！）
+      // 2. 交易品が貯まっていれば都市開発（0→1解放・科学Lv3水道橋・Lv4メトロポリスを優先し、不要なLv5は温存！）
       const hasCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city');
       if (hasCity) {
         const trackPairs = [
@@ -758,15 +758,32 @@ function stepBot(game, weightsByPlayerId = null) {
           ['trade', 'cloth', w.ckTradePriority || 1.0],
           ['politics', 'coin', w.ckPoliticsPriority || 1.25],
         ].sort((a, b) => {
-          const lvA = cur.cityTracks[a[0]] || 0;
-          const lvB = cur.cityTracks[b[0]] || 0;
-          const metroBonusA = lvA === 3 && !game.ck.metropolis[a[0]] ? 10 : 0;
-          const metroBonusB = lvB === 3 && !game.ck.metropolis[b[0]] ? 10 : 0;
-          return (b[2] + metroBonusB) - (a[2] + metroBonusA);
+          const scoreTrack = ([tk, , prio]) => {
+            const lv = cur.cityTracks[tk] || 0;
+            if (lv === 0) return prio + 3.5; // 0→1はコスト1で出目1・2解放（コスパ最強）
+            if (lv === 2) return prio + (tk === 'science' ? 5.5 : 3.0); // 2→3は特殊能力解放
+            if (lv === 3 && !game.ck.metropolis[tk]) return prio + 10.0; // 3→4はメトロポリス+2VP
+            if (lv === 4) {
+              const curM = game.ck.metropolis[tk];
+              const stealsMetro = curM && curM.ownerId !== cur.id && curM.level < 5;
+              return stealsMetro ? prio + 9.0 : prio - 4.0; // 不要なLv5は低優先
+            }
+            return prio;
+          };
+          return scoreTrack(b) - scoreTrack(a);
         });
+        const handTotalNow = game.getPlayerHandCount(cur);
+        const handLimitNow = 7 + (cur.cityWalls || 0) * 2;
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
+            // Lv4→5はコスト5枚と重いため、メトロポリス奪取/防衛が必要か、バースト回避のときだけ実行
+            if (lv === 4) {
+              const curM = game.ck.metropolis[tk];
+              const stealsMetro = curM && curM.ownerId !== cur.id && curM.level < 5;
+              const oppThreat = game.players.some((op) => op.id !== cur.id && (op.cityTracks?.[tk] || 0) >= 3);
+              if (!stealsMetro && !oppThreat && handTotalNow <= handLimitNow) continue;
+            }
             game.upgradeCityTrack(cur.id, tk);
             return true;
           }
