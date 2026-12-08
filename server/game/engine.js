@@ -2908,6 +2908,7 @@ class CatanGame {
       devCardPlayedThisTurn: this.devCardPlayedThisTurn,
       freeRoadsToPlace: this.freeRoadsToPlace,
       pendingDiscards: this.pendingDiscards,
+      discardReason: this.postDiscardPhase === 'main' ? 'saboteur' : 'seven',
       stealTargets: isViewerTurn ? this.stealTargets : [],
       longestRoadHolder: this.longestRoadHolder,
       largestArmyHolder: this.largestArmyHolder,

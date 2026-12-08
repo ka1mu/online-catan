@@ -2277,21 +2277,26 @@
 
     const render = () => {
       const sum = keys.reduce((s, k) => s + counts[k], 0);
+      const isSaboteur = g.discardReason === 'saboteur';
       if (minimized) {
         openModal('discard', `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <span style="font-size:0.86rem;font-weight:800">💥 バースト破棄中（${sum} / ${need}枚）</span>
+            <span style="font-size:0.86rem;font-weight:800">${isSaboteur ? '💣 妨害破棄中' : '💥 バースト破棄中'}（${sum} / ${need}枚）</span>
             <button class="btn btn-sm btn-danger" onclick="window._toggleDiscardMin()">🃏 破棄画面を開く</button>
           </div>
         `);
         return;
       }
+      const titleText = isSaboteur ? `💣 妨害（手札半減：${need}枚破棄）` : `💥 7バースト（${need}枚破棄）`;
+      const descHtml = isSaboteur
+        ? `${escapeHtml(g.currentPlayerName)}が【妨害】を発動しました。手札 <strong>${totalNow}枚</strong> の半分を破棄 → 選択中：<strong>${sum} / ${need}枚</strong>`
+        : `${escapeHtml(roller)}が7を出しました。手札 <strong>${totalNow}/${limit}枚</strong> → 選択中：<strong>${sum} / ${need}枚</strong>`;
       openModal('discard', `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
-          <h3 style="margin:0;font-size:1rem">💥 7バースト（${need}枚破棄）</h3>
+          <h3 style="margin:0;font-size:1rem">${titleText}</h3>
           <button class="btn btn-sm btn-outline" onclick="window._toggleDiscardMin()">🗺️ 盤面を見る</button>
         </div>
-        <p class="muted" style="margin-bottom:8px;font-size:0.8rem">${escapeHtml(roller)}が7を出しました。手札 <strong>${totalNow}/${limit}枚</strong> → 選択中：<strong>${sum} / ${need}枚</strong></p>
+        <p class="muted" style="margin-bottom:8px;font-size:0.8rem">${descHtml}</p>
         ${aiPlanText ? `<div style="background:rgba(6,78,59,0.45);border:1px solid #34d399;border-radius:8px;padding:5px 8px;margin-bottom:8px;font-size:0.76rem;color:#d1fae5">🤖 <strong>AIおすすめ</strong>：${aiPlanText}</div>` : ''}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
           ${keys.filter((k) => cardCount(meP, k) > 0).map((k) => `
