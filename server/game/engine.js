@@ -390,7 +390,7 @@ class CatanGame {
   }
 
   // ---------------------------------------------------------------------------
-  // 取り消し（Undo）：個人完結アクション（初期開拓地・街道/開拓地/都市建設・銀行/港貿易）のみ
+  // 取り消し（Undo）：サイコロ・ランダム引き・盗賊強奪・交渉など運/他者応答が起きる前の全操作
   // ---------------------------------------------------------------------------
   _pushUndo(playerId, label) {
     const snapshot = {
@@ -399,15 +399,20 @@ class CatanGame {
       phase: this.phase,
       setupStep: this.setupStep,
       lastSetupSettlementId: this.lastSetupSettlementId,
+      freeRoadsToPlace: this.freeRoadsToPlace,
+      postRobberPhase: this.postRobberPhase,
+      devCardPlayedThisTurn: this.devCardPlayedThisTurn,
       board: JSON.parse(JSON.stringify(this.board)),
       bank: { ...this.bank },
       players: JSON.parse(JSON.stringify(this.players)),
       ck: JSON.parse(JSON.stringify(this.ck)),
       longestRoadHolder: this.longestRoadHolder,
       longestRoadBest: this.longestRoadBest,
+      largestArmyHolder: this.largestArmyHolder,
+      largestArmyBest: this.largestArmyBest,
     };
     this.undoStack.push(snapshot);
-    if (this.undoStack.length > 20) this.undoStack.shift();
+    if (this.undoStack.length > 30) this.undoStack.shift();
   }
 
   _clearUndo() {
@@ -417,9 +422,12 @@ class CatanGame {
   _isUndoablePhase() {
     return (
       this.phase === 'main' ||
+      this.phase === 'pre_roll' ||
+      this.phase === 'road_building' ||
+      this.phase === 'ck_place_knight' ||
+      this.phase === 'ck_place_metropolis' ||
       this.phase === 'setup_road' ||
-      this.phase === 'setup_settlement' ||
-      (this.phase === 'pre_roll' && this.totalRolls === 0)
+      this.phase === 'setup_settlement'
     );
   }
 
@@ -428,7 +436,7 @@ class CatanGame {
     if (!this._isUndoablePhase()) {
       throw new Error('今は取り消しできません');
     }
-    if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（交渉やカード購入後は取り消せません）');
+    if (this.undoStack.length === 0) throw new Error('取り消せる操作がありません（運要素や交渉の後は取り消せません）');
 
     const top = this.undoStack[this.undoStack.length - 1];
     if (top.playerId !== playerId) throw new Error('取り消せる操作がありません');
@@ -437,12 +445,17 @@ class CatanGame {
     this.phase = top.phase;
     this.setupStep = top.setupStep;
     this.lastSetupSettlementId = top.lastSetupSettlementId;
+    if (top.freeRoadsToPlace !== undefined) this.freeRoadsToPlace = top.freeRoadsToPlace;
+    if (top.postRobberPhase !== undefined) this.postRobberPhase = top.postRobberPhase;
+    if (top.devCardPlayedThisTurn !== undefined) this.devCardPlayedThisTurn = top.devCardPlayedThisTurn;
     this.board = top.board;
     this.bank = top.bank;
     this.players = top.players;
     if (top.ck) this.ck = top.ck;
     this.longestRoadHolder = top.longestRoadHolder;
     this.longestRoadBest = top.longestRoadBest;
+    if (top.largestArmyHolder !== undefined) this.largestArmyHolder = top.largestArmyHolder;
+    if (top.largestArmyBest !== undefined) this.largestArmyBest = top.largestArmyBest;
     this.addLog(`↩️ ${this.currentPlayer().name} が「${top.label}」を取り消しました。`);
   }
 
@@ -1147,7 +1160,7 @@ class CatanGame {
       this._pushUndo(p.id, '街道建設');
       this.payToBank(p, BUILD_COSTS.road);
     } else {
-      this._clearUndo();
+      this._pushUndo(p.id, '無料街道建設');
     }
     this.board.edges[edgeId].owner = p.id;
     p.roadsLeft -= 1;
@@ -1260,12 +1273,12 @@ class CatanGame {
       throw new Error('購入した同じターンには使用できません（次のターンから使えます）');
     }
 
-    card.played = true;
-    this.devCardPlayedThisTurn = true;
-    this._clearUndo(); // 発展カード使用後は取り消し不可
     const prevPhase = this.phase;
 
     if (card.type === 'knight') {
+      card.played = true;
+      this.devCardPlayedThisTurn = true;
+      this._clearUndo(); // 騎士は盗賊移動＋ランダム強奪を伴うため取り消し不可
       p.knightsPlayed += 1;
       this.addLog(`⚔️ ${p.name} が【騎士】を使用！（累計 ${p.knightsPlayed} 枚）`);
       this._emitEvent('knight', '⚔️', '騎士発動！', `${p.name} が騎士を出撃（累計 ${p.knightsPlayed} 枚）`, 'red');
@@ -1280,9 +1293,15 @@ class CatanGame {
     if (card.type === 'road_building') {
       const avail = Math.min(2, p.roadsLeft);
       if (avail <= 0 || this.getValidRoads(p.id).length === 0) {
+        this._pushUndo(p.id, '街道建設カード');
+        card.played = true;
+        this.devCardPlayedThisTurn = true;
         this.addLog(`🛤️ ${p.name} が【街道建設】を使用しましたが、建設可能な場所がありません。`);
         return;
       }
+      this._pushUndo(p.id, '街道建設カード');
+      card.played = true;
+      this.devCardPlayedThisTurn = true;
       this.freeRoadsToPlace = avail;
       this.postRobberPhase = prevPhase;
       this.phase = 'road_building';
@@ -1294,10 +1313,11 @@ class CatanGame {
     if (card.type === 'year_of_plenty') {
       const { r1, r2 } = payload;
       if (!RESOURCES.includes(r1) || !RESOURCES.includes(r2)) {
-        card.played = false;
-        this.devCardPlayedThisTurn = false;
         throw new Error('獲得する資源を2つ選んでください');
       }
+      this._pushUndo(p.id, '収穫カード');
+      card.played = true;
+      this.devCardPlayedThisTurn = true;
       this.giveFromBank(p, r1, 1);
       this.giveFromBank(p, r2, 1);
       this.addLog(`🎁 ${p.name} が【収穫】を使用！${RESOURCE_META[r1].icon}${RESOURCE_META[r1].name}・${RESOURCE_META[r2].icon}${RESOURCE_META[r2].name}を獲得。`);
@@ -1309,10 +1329,11 @@ class CatanGame {
     if (card.type === 'monopoly') {
       const { resource } = payload;
       if (!RESOURCES.includes(resource)) {
-        card.played = false;
-        this.devCardPlayedThisTurn = false;
         throw new Error('独占する資源を1つ選んでください');
       }
+      this._pushUndo(p.id, '独占カード');
+      card.played = true;
+      this.devCardPlayedThisTurn = true;
       let totalTaken = 0;
       const victimCounts = {};
       for (const op of this.players) {
@@ -1978,8 +1999,8 @@ class CatanGame {
     if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ騎士を雇用できます');
     if (!this.getValidKnightSpots(playerId).includes(vertexId)) throw new Error('そこには騎士を配置できません');
     const p = this.currentPlayer();
+    this._pushUndo(p.id, '騎士雇用(Lv1)');
     this.payToBank(p, CK_COSTS.knight);
-    this._clearUndo();
     p.knightsLeft[1] -= 1;
     this.board.vertices[vertexId].knight = {
       owner: playerId,
@@ -2177,11 +2198,9 @@ class CatanGame {
     if (need > 0) {
       if ((p.commodities[comm] || 0) < need) throw new Error(`${COMMODITY_META[comm].name}が ${need} 枚必要です`);
     }
-    // クレーン（進歩カード経由）でなければ取り消し可能（メトロポリス化も含めてUndo可！）
+    // 通常開発はここでUndo記録（クレーン経由の場合はplayProgressCard側でカード消費前に記録済み）
     if (disc === 0) {
       this._pushUndo(p.id, `${meta.name}開発(Lv${curLv + 1})`);
-    } else {
-      this._clearUndo();
     }
     if (need > 0) {
       p.commodities[comm] -= need;
@@ -2231,6 +2250,7 @@ class CatanGame {
     const p = this.currentPlayer();
     const { track, level } = this.ck.pendingMetropolis;
     const meta = CK_TRACKS[track];
+    this._pushUndo(p.id, `${meta.name}メトロポリス配置`);
     const curMetro = this.ck.metropolis[track];
     if (curMetro && this.board.vertices[curMetro.vertexId]) {
       this.board.vertices[curMetro.vertexId].metropolis = null;
@@ -2292,6 +2312,7 @@ class CatanGame {
       this.phase = 'main';
       return;
     }
+    this._pushUndo(p.id, `無料騎士配置(Lv${lv})`);
     p.knightsLeft[lv] -= 1;
     const isAct = !!this.ck.freeKnightActive;
     this.board.vertices[vertexId].knight = {
@@ -2411,8 +2432,8 @@ class CatanGame {
       return;
     } else if (card.type === 'merchant_fleet') {
       const chosen = this._tradableKeys().includes(payload.card) ? payload.card : RESOURCES[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       this.ck.merchantFleetCard = chosen;
       if (!Array.isArray(this.ck.merchantFleetCards)) this.ck.merchantFleetCards = [];
       if (!this.ck.merchantFleetCards.includes(chosen)) this.ck.merchantFleetCards.push(chosen);
@@ -2421,8 +2442,8 @@ class CatanGame {
       this._emitEvent('progress', '⛵', '交易船団 発動！', `${p.name} はこのターン ${cm.icon}${cm.name} を 2:1 で交換可能！`, 'gold');
     } else if (card.type === 'resource_monopoly') {
       const r = RESOURCES.includes(payload.resource) ? payload.resource : RESOURCES[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       let got = 0;
       for (const op of this.players) {
         if (op.id === p.id) continue;
@@ -2433,8 +2454,8 @@ class CatanGame {
       this._emitEvent('progress', '👑', '資源の独占 発動！', `${p.name} が ${RESOURCE_META[r].icon}${RESOURCE_META[r].name} を ${got}枚 奪取！`, 'purple');
     } else if (card.type === 'trade_monopoly') {
       const cm = COMMODITIES.includes(payload.commodity) ? payload.commodity : COMMODITIES[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       let got = 0;
       for (const op of this.players) {
         if (op.id === p.id) continue;
@@ -2449,8 +2470,8 @@ class CatanGame {
       if (eligible.length === 0) throw new Error('自分より勝利点が高く手札を持つ相手がいません');
       const target = eligible.find((op) => op.id === payload.targetId) || eligible[0];
       const requested = Array.isArray(payload.cards) ? payload.cards.slice(0, 2) : [];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       const takenIcons = [];
       for (const ck of requested) {
         if (this._tradableKeys().includes(ck) && this._getCardCount(target, ck) > 0) {
@@ -2477,8 +2498,8 @@ class CatanGame {
       const giveRes = myResAvail.includes(payload.giveResource) ? payload.giveResource : myResAvail[0];
       const opComms = COMMODITIES.filter((cm) => (target.commodities[cm] || 0) > 0);
       const wantComm = opComms.includes(payload.wantCommodity) ? payload.wantCommodity : opComms[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       p.resources[giveRes] -= 1;
       target.resources[giveRes] += 1;
       target.commodities[wantComm] -= 1;
@@ -2498,16 +2519,16 @@ class CatanGame {
       });
       const bestTk = tracks.includes(payload.track) ? payload.track : tracks[0];
       if (!bestTk) throw new Error('クレーン（コスト-1枚）で開発できる分野がありません');
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       this.upgradeCityTrack(playerId, bestTk, 1);
       this.addLog(`🏗️ ${p.name} が【クレーン】でコスト1枚軽減して都市開発！`);
     } else if (card.type === 'engineer') {
       const wallSpots = this.getValidCityWalls(playerId, true);
       if (wallSpots.length === 0) throw new Error('無料で城壁を建てられる都市がありません（上限3・未建設の都市が必要）');
       const vid = wallSpots.includes(Number(payload.vertexId)) ? Number(payload.vertexId) : wallSpots[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       this.board.vertices[vid].cityWall = true;
       p.cityWalls += 1;
       this.addLog(`🧱 ${p.name} が【技術者】で都市に城壁を無料建設！（手札上限 ${7 + p.cityWalls * 2}枚）`);
@@ -2519,8 +2540,8 @@ class CatanGame {
         throw new Error('薬学での都市化には鉄鉱石2枚＋小麦1枚が必要です');
       }
       const vid = validCities.includes(Number(payload.vertexId)) ? Number(payload.vertexId) : validCities[0];
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       this.payToBank(p, { ore: 2, wheat: 1 });
       this.board.vertices[vid].building = 'city';
       p.citiesLeft -= 1;
@@ -2536,8 +2557,8 @@ class CatanGame {
         : [];
       const uniqueReq = [...new Set(requested)].slice(0, 2);
       const targets = uniqueReq.length > 0 ? uniqueReq : validIds.slice(0, 2);
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       let promoted = 0;
       const maxLv = (p.cityTracks?.politics || 0) >= 3 ? 3 : 2;
       for (const vid of targets) {
@@ -2556,8 +2577,8 @@ class CatanGame {
     } else if (card.type === 'road_network') {
       const avail = Math.min(2, p.roadsLeft);
       if (avail <= 0 || this.getValidRoads(playerId).length === 0) throw new Error('建設できる街道がありません');
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       this.freeRoadsToPlace = avail;
       this.postRobberPhase = 'main';
       this.phase = 'road_building';
@@ -2568,8 +2589,8 @@ class CatanGame {
       const h1 = swappable.find((h) => h.id === Number(payload.hex1)) || swappable[0];
       const h2 = swappable.find((h) => h.id === Number(payload.hex2) && h.id !== h1?.id) || swappable.find((h) => h.id !== h1?.id);
       if (!h1 || !h2) throw new Error('入れ替え可能な数字チップが2つありません');
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       const tmp = h1.number;
       h1.number = h2.number;
       h2.number = tmp;
@@ -2583,8 +2604,8 @@ class CatanGame {
         if (h.vertexIds.some((vid) => this.board.vertices[vid].owner === playerId)) hexCount += 1;
       }
       if (hexCount === 0) throw new Error(`${RESOURCE_META[targetTerrain].name}ヘクスに隣接する自分の建物がありません`);
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       const got = this.giveFromBank(p, targetTerrain, hexCount * 2);
       this.addLog(`${meta.icon} ${p.name} が【${meta.name}】を発動！${RESOURCE_META[targetTerrain].icon}×${got} を獲得！`);
       this._emitEvent('progress', meta.icon, `${meta.name} 発動！`, `${p.name} が ${RESOURCE_META[targetTerrain].icon}×${got} を獲得！`, 'emerald');
@@ -2601,8 +2622,8 @@ class CatanGame {
       const eid = openRoads.includes(Number(payload.edgeId)) ? Number(payload.edgeId) : openRoads[0];
       const edge = this.board.edges[eid];
       const roadOwner = this.getPlayer(edge.owner);
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       edge.owner = null;
       if (roadOwner) roadOwner.roadsLeft += 1;
       this.updateLongestRoad();
@@ -2623,8 +2644,8 @@ class CatanGame {
       const v = this.board.vertices[vid];
       const kn = v.knight;
       const op = this.getPlayer(kn.owner);
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       // 相手の街道ネットワーク上の空き頂点へ退避、なければ盤面から除去
       const escape = this._findKnightEscapeVertex(op.id, vid);
       v.knight = null;
@@ -2660,8 +2681,8 @@ class CatanGame {
       const myVP = this.calcVP(p.id, false);
       const targets = this.players.filter((op) => op.id !== p.id && this.calcVP(op.id, false) > myVP && this.getPlayerHandCount(op) > 0);
       if (targets.length === 0) throw new Error('自分より勝利点が高く手札を持つ相手がいません');
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       let totalGot = 0;
       for (const op of targets) {
         // 相手の手札から資源・交易品を最大2枚受け取る（相手が余剰カードから2枚渡す挙動）
@@ -2714,8 +2735,8 @@ class CatanGame {
       const op = this.getPlayer(targetV.knight.owner);
       const kLv = targetV.knight.level;
       const kAct = !!targetV.knight.active;
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       if (op) op.knightsLeft[kLv] = (op.knightsLeft[kLv] || 0) + 1;
       targetV.knight = null;
       this.addLog(`🏳️ ${p.name} が【投降兵】で ${op?.name || ''} の Lv${kLv} 騎士を投降させた！`);
@@ -2734,8 +2755,8 @@ class CatanGame {
     } else if (card.type === 'warlord') {
       const inactive = this.board.vertices.filter((v) => v.knight && v.knight.owner === p.id && !v.knight.active);
       if (inactive.length === 0) throw new Error('活性化できる非活性の騎士がいません');
+      this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       for (const v of inactive) v.knight.active = true;
       this.addLog(`⚔️ ${p.name} が【将軍】を発動！自分の騎士 ${inactive.length}体 すべてを無料活性化！`);
       this._emitEvent('progress', '⚔️', '将軍 発動！', `${p.name} の騎士 ${inactive.length}体 が一斉活性化！`, 'blue');
