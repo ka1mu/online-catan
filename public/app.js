@@ -963,19 +963,23 @@
       const need = g.pendingDiscards[state.me.id];
       return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
+    if (g.phase === 'ck_barbarian_city') {
+      const waitMe = (g.ck?.pendingBarbarianCity || []).includes(state.me.id);
+      return waitMe ? t('ckBarbCityStatus') : t('ckBarbCityWait');
+    }
     if (g.phase === 'ck_discard_progress') {
       const waitMe = (g.ck?.pendingProgressDiscard || []).includes(state.me.id);
-      return waitMe ? '🃏 進歩カード上限(4枚)超過：山札の底へ戻すカードを1枚選んでください' : '🃏 他のプレイヤーが不要な進歩カードを選択中…';
+      return waitMe ? t('ckProgDiscardStatus') : t('ckProgDiscardWait');
     }
     if (g.phase === 'ck_aqueduct') {
       const waitMe = (g.ck?.pendingAqueduct || []).includes(state.me.id);
-      return waitMe ? '💧 水道橋（科学Lv3）：好きな資源を1枚選んでください' : '💧 他のプレイヤーが水道橋で資源を選択中…';
+      return waitMe ? t('ckAqueductStatus') : t('ckAqueductWait');
     }
     if (isMyTurn) {
-      if (g.phase === 'robber_move') return g.ck?.bishopActive ? '⛪ 司教：盗賊を移動（隣接全員から1枚ずつ奪取）' : t('statusRobberMove');
+      if (g.phase === 'robber_move') return g.ck?.bishopActive ? t('ckBishopStatus') : t('statusRobberMove');
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
-      if (g.phase === 'ck_place_knight') return `🏳️ 投降兵：Lv${g.ck?.freeKnightLevel || 1}騎士を空き頂点に無料配置`;
+      if (g.phase === 'ck_place_knight') return t('ckPlaceKnightStatus', { lv: g.ck?.freeKnightLevel || 1 });
       if (g.phase === 'ck_place_metropolis') return '🏛️ メトロポリスにする都市を盤面上でタップしてください';
       return t('yourTurn');
     }
@@ -1414,13 +1418,14 @@
       $('act-ck-knight').disabled = !isMain;
     }
     if ($('act-ck-dev')) {
+      const hasMyCity = g.board.vertices.some((v) => v.owner === state.me.id && v.building === 'city');
       $('act-ck-dev').classList.toggle('hidden', !isCk);
-      $('act-ck-dev').disabled = !isMain;
+      $('act-ck-dev').disabled = !(isMain && hasMyCity);
     }
     $('act-buy-dev').disabled = !(isMain && !isCk && g.devDeckCount > 0 && hand.sheep >= 1 && hand.wheat >= 1 && hand.ore >= 1);
     $('act-buy-dev').innerHTML = g.devDeckCount > 0
-      ? `${t('actBuyDev')} <small>${t('costDev')}(残${g.devDeckCount})</small>`
-      : `${t('actBuyDev')} <small>売切(0)</small>`;
+      ? `${t('actBuyDev')} <small>${t('costDev')}(${g.devDeckCount})</small>`
+      : `${t('actBuyDev')} <small>(0)</small>`;
     $('act-bank-trade').disabled = !isMain;
     $('act-player-trade').disabled = !(g.phase === 'main' && !g.activeTrade);
     const undoBtn = $('act-undo');
@@ -1449,15 +1454,15 @@
   };
   window._openRematchChoice = () => {
     openModal('rematch_choice', `
-      <h3>🔄 再戦する — マップ設定</h3>
-      <p class="muted" style="font-size:0.84rem;margin-bottom:12px">次の試合のマップをどうしますか？</p>
+      <h3>${t('rematchTitle')}</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:12px">${t('rematchDesc')}</p>
       <div style="display:flex;flex-direction:column;gap:8px">
-        <button class="btn btn-emerald" onclick="window._returnToLobby()">🗺️ マップを作り直して再戦（ロビーへ）</button>
-        <button class="btn btn-primary" onclick="window._rematch(false)">🔀 新しいランダムマップですぐ再戦</button>
-        <button class="btn btn-outline" onclick="window._rematch(true)">♻️ このマップのままもう1戦</button>
+        <button class="btn btn-emerald" onclick="window._returnToLobby()">${t('rematchLobby')}</button>
+        <button class="btn btn-primary" onclick="window._rematch(false)">${t('rematchNewMap')}</button>
+        <button class="btn btn-outline" onclick="window._rematch(true)">${t('rematchSameMap')}</button>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._openVictoryModal()">← リザルトに戻る</button>
+        <button class="btn btn-outline" onclick="window._openVictoryModal()">${t('backToResult')}</button>
       </div>
     `);
   };
@@ -2194,6 +2199,15 @@
       closeModal();
     }
 
+    // 1.3. 騎士カタン：蛮族襲来で破壊する都市を自分で選択
+    if (g.phase === 'ck_barbarian_city' && (g.ck?.pendingBarbarianCity || []).includes(state.me.id)) {
+      if (state.diceRolling) return;
+      if (state.modalType !== 'barbarian_city') openBarbarianCityModal();
+      return;
+    } else if (state.modalType === 'barbarian_city') {
+      closeModal();
+    }
+
     // 1.4. 騎士カタン：進歩カード5枚以上所持時の破棄選択（公式ルール）
     if (g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id)) {
       if (state.diceRolling) return;
@@ -2291,6 +2305,36 @@
     render();
   }
 
+  function openBarbarianCityModal() {
+    const g = state.game;
+    const cities = (g?.board?.vertices || []).filter((v) => v.owner === state.me.id && v.building === 'city' && !v.metropolis);
+    const btns = cities.map((v, i) => {
+      const hexTxt = v.hexIds.map((hid) => {
+        const h = g.board.hexes[hid];
+        return h && h.number ? `${RES_META[h.terrain].icon}${h.number}` : '';
+      }).filter(Boolean).join(' ');
+      const wallTxt = v.cityWall ? ' 🧱' : '';
+      return `<button class="btn btn-sm btn-danger" style="text-align:left;padding:8px 10px" onclick="window._chooseBarbarianCity(${v.id})">
+        🔥 🏰 #${i + 1} (${hexTxt}${wallTxt})
+      </button>`;
+    }).join('');
+    openModal('barbarian_city', `
+      <h3>${t('ckBarbCityTitle')}</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${t('ckBarbCityDesc')}</p>
+      <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+      <div class="modal-actions">
+        <button class="btn btn-outline btn-sm" onclick="window._togglePeekBoard()">${t('seeBoardBtn')}</button>
+      </div>
+    `);
+  }
+  window._chooseBarbarianCity = (vertexId) => {
+    sendAction({ type: 'choose_barbarian_city', vertexId }, closeModal);
+  };
+  window._togglePeekBoard = () => {
+    const ov = $('modal-overlay');
+    if (ov) ov.classList.toggle('peek-board');
+  };
+
   function openProgressDiscardModal() {
     const meP = getMePlayer();
     const cards = meP?.progressCards || [];
@@ -2303,8 +2347,8 @@
       </button>`;
     }).join('');
     openModal('progress_discard', `
-      <h3>🃏 進歩カード上限（4枚）超過</h3>
-      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">現在 ${cards.length}枚 所持しています。山札の底へ戻すカードを <strong>${needDrop}枚</strong> 選んでください：</p>
+      <h3>${t('ckProgDiscardTitle')}</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${t('ckProgDiscardDesc', { have: cards.length, need: needDrop })}</p>
       <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
     `);
   }
@@ -2325,8 +2369,8 @@
       `<button class="btn btn-sm btn-emerald" onclick="window._chooseAqueduct('${r}')">${RES_META[r].icon} ${rName(r)}</button>`
     ).join('');
     openModal('aqueduct', `
-      <h3>💧 水道橋（科学Lv3）発動！</h3>
-      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">今回の出目で資源を獲得できなかったため、銀行から好きな資源を1枚獲得できます！</p>
+      <h3>${t('ckAqueductTitle')}</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${t('ckAqueductDesc')}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div>
     `);
   }
@@ -2455,14 +2499,14 @@
         ? ck.merchantFleetCards
         : (ck.merchantFleetCard ? [ck.merchantFleetCard] : []);
       if (state.game.currentPlayerId === state.me.id && fleetCards.length > 0) {
-        bonusTags.push(`⛵ 交易船団(2:1): ${fleetCards.map((c) => `${cardMeta(c).icon}${cardMeta(c).name}`).join('・')}`);
+        bonusTags.push(`⛵ ${ckCardInfo({ type: 'merchant_fleet' }).name} (2:1): ${fleetCards.map((c) => `${cardMeta(c).icon}${cardMeta(c).name}`).join(' / ')}`);
       }
       if (ck.merchantOwnerId === state.me.id && ck.merchantHexId !== null && ck.merchantHexId !== undefined) {
         const mh = state.game.board.hexes[ck.merchantHexId];
-        if (mh && mh.terrain) bonusTags.push(`🧳 商人(2:1): ${cardMeta(mh.terrain).icon}${cardMeta(mh.terrain).name}`);
+        if (mh && mh.terrain) bonusTags.push(`🧳 ${ckCardInfo({ type: 'merchant' }).name} (2:1): ${cardMeta(mh.terrain).icon}${cardMeta(mh.terrain).name}`);
       }
       if ((meP.cityTracks?.trade || 0) >= 3) {
-        bonusTags.push('💰 商業Lv3: 交易品 2:1');
+        bonusTags.push(`💰 ${ckTrackName('trade')} Lv3: 2:1`);
       }
     }
 
@@ -2470,11 +2514,11 @@
       const ratio = ratios[give] || 4;
       const ok = cardCount(meP, give) >= ratio && give !== want && (state.game.bank[want] || 0) > 0;
       openModal('bank_trade', `
-        <h3>⚓ 銀行 / 港 貿易</h3>
-        <p class="muted" style="margin-bottom:8px">所有している港のレート（3:1 / 2:1${state.game.mode === 'ck' ? '・交易船団/商人/商業Lv3' : ''}）が自動適用されます。</p>
+        <h3>${t('bankModalTitle')}</h3>
+        <p class="muted" style="margin-bottom:8px">${t('bankModalSub')}</p>
         ${bonusTags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${bonusTags.map((b) => `<span style="background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.5);color:#fde68a;border-radius:6px;padding:3px 8px;font-size:0.78rem;font-weight:800">${b}</span>`).join('')}</div>` : ''}
         <div style="margin-bottom:12px">
-          <div style="font-weight:700;margin-bottom:6px">① 渡すカード（現在レート ${ratio}:1）</div>
+          <div style="font-weight:700;margin-bottom:6px">${t('bankGiveLabel', { ratio })}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${keys.map((k) => `
               <button class="btn btn-sm ${give === k ? 'btn-primary' : 'btn-outline'}" onclick="window._setBankGive('${k}')">
@@ -2483,7 +2527,7 @@
           </div>
         </div>
         <div>
-          <div style="font-weight:700;margin-bottom:6px">② もらうカード（1枚）</div>
+          <div style="font-weight:700;margin-bottom:6px">${t('bankWantLabel')}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${keys.map((k) => `
               <button class="btn btn-sm ${want === k ? 'btn-emerald' : 'btn-outline'}" ${k === give ? 'disabled' : ''} onclick="window._setBankWant('${k}')">
@@ -2492,8 +2536,8 @@
           </div>
         </div>
         <div class="modal-actions">
-          <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
-          <button class="btn btn-primary" ${!ok ? 'disabled' : ''} onclick="window._doBankTrade()">交換する (${ratio}:1)</button>
+          <button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button>
+          <button class="btn btn-primary" ${!ok ? 'disabled' : ''} onclick="window._doBankTrade()">${t('bankDoTrade', { ratio })}</button>
         </div>
       `);
     };
@@ -3197,6 +3241,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
     openModal('ck_dev', `
       <h3>${t('ckDevModalTitle')}</h3>
+      ${!hasCity ? `<div class="luck-section" style="margin-bottom:8px;color:#fca5a5;font-weight:700">${t('ckNeedCityWarn')}</div>` : ''}
       ${rows}
       <div style="margin-top:10px">
         <button class="btn btn-primary" style="width:100%" ${nWall === 0 ? 'disabled' : ''} onclick="window._startCkMode('ck_wall')">
@@ -3214,14 +3259,14 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     closeModal();
     renderAll();
     const hints = {
-      ck_knight: '⚔️ 騎士を配置する頂点をタップしてください',
-      ck_activate: '⚡ 活性化する騎士をタップしてください',
-      ck_move_src: '🏃 移動させる自分の活性騎士をタップしてください',
-      ck_promote: '⬆️ 昇格させる騎士をタップしてください',
-      ck_chase: '🏴‍☠️ 盗賊を追放する活性騎士をタップしてください',
-      ck_wall: '🧱 城壁を建てる都市をタップしてください',
+      ck_knight: t('hintCkKnight'),
+      ck_activate: t('hintCkActivate'),
+      ck_move_src: t('hintCkMoveSrc'),
+      ck_promote: t('hintCkPromote'),
+      ck_chase: t('hintCkChase'),
+      ck_wall: t('hintCkWall'),
     };
-    showToast(hints[mode] || '盤面をタップしてください', true);
+    showToast(hints[mode] || '', true);
   };
 
   window._upgradeCkTrack = (track) => {
@@ -3286,8 +3331,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         return `<button class="btn btn-sm btn-primary" onclick="window._confirmProgressCard(${cardId}, {hexId:${hid}})">${m.icon}${rName(h.terrain)} (${h.number}) [${curR}:1→2:1]</button>`;
       }).join('');
       openModal('ck_prog', `
-        <h3>🧳 ${escapeHtml(ckCardInfo(card).name)}（＋1VP ＆ 2:1貿易）</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>商人駒を配置するタイルを選んでください：</p>
+        <h3>🧳 ${escapeHtml(ckCardInfo(card).name)} (+1 VP & 2:1)</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>${t('merchantPickPrompt')}</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
@@ -3310,8 +3355,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         });
       };
       openModal('ck_prog', `
-        <h3>⛵ ${escapeHtml(ckCardInfo(card).name)}（2:1貿易）</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>今ターン中 2:1 にするカードを選んでください（発動後、自動で銀行交換が開きます）：</p>
+        <h3>⛵ ${escapeHtml(ckCardInfo(card).name)} (2:1)</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>${t('merchantFleetPickPrompt')}</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${btns}</div>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
@@ -3386,17 +3431,22 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     if (card.type === 'crane') {
+      const hasCity = g.board.vertices.some((v) => v.owner === meP.id && v.building === 'city');
+      if (!hasCity) {
+        showToast(t('ckNeedCityWarn'));
+        return;
+      }
       const btns = CK_TRACK_UI.filter((tr) => (meP.cityTracks?.[tr.key] || 0) < 5).map((tr) => {
         const lv = meP.cityTracks?.[tr.key] || 0;
         const cost = Math.max(0, lv); // クレーンで1枚軽減 (lv+1 - 1 = lv)
         const have = meP.commodities?.[tr.comm] || 0;
-        return `<button class="btn btn-sm btn-emerald" ${have < cost ? 'disabled' : ''} onclick="window._confirmProgressCard(${cardId}, {track:'${tr.key}'})">${tr.icon}${tr.name} Lv${lv + 1} (${cost === 0 ? '無料' : `${COMM_META[tr.comm].icon}×${cost}`})</button>`;
+        return `<button class="btn btn-sm btn-emerald" ${have < cost ? 'disabled' : ''} onclick="window._confirmProgressCard(${cardId}, {track:'${tr.key}'})">${tr.icon}${ckTrackName(tr.key)} Lv${lv + 1} (${cost === 0 ? 'FREE' : `${COMM_META[tr.comm].icon}×${cost}`})</button>`;
       }).join('');
       openModal('ck_prog', `
-        <h3>🏗️ クレーン（コスト-1枚で都市開発）</h3>
-        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(card.meta.desc)}</p>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="muted">開発可能な分野がありません</span>'}</div>
-        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+        <h3>🏗️ ${escapeHtml(ckCardInfo(card).name)} (-1)</h3>
+        <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${btns || '<span class="muted">-</span>'}</div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button></div>
       `);
       return;
     }

@@ -103,7 +103,7 @@ const CK_BARBARIAN_MAX = 7; // 7歩目でカタン島に襲来
 
 const CK_PROGRESS_META = {
   // 商業（黄）全6種・18枚
-  merchant:          { track: 'trade',    name: '商人',       icon: '🧳', desc: '自分の建物に隣接する資源タイルに商人駒を置く。所有中は＋1VP＆その資源を2:1で銀行交換できる' },
+  merchant:          { track: 'trade',    name: '商人',       icon: '🧳', desc: '自分の建物に隣接する資源タイル1つに商人駒を置く。所有中は【＋1VP】＆【その資源を銀行と2:1交換】（他人が「商人」を使うと奪われて移動）' },
   merchant_fleet:    { track: 'trade',    name: '交易船団',   icon: '⛵', desc: '選んだ資源または交易品1種を、このターン中2:1で銀行と交換できる' },
   resource_monopoly: { track: 'trade',    name: '資源の独占', icon: '👑', desc: '選んだ資源1種を、他プレイヤー全員から最大2枚ずつ奪う' },
   trade_monopoly:    { track: 'trade',    name: '交易の独占', icon: '💰', desc: '選んだ交易品1種を、他プレイヤー全員から最大1枚ずつ奪う' },

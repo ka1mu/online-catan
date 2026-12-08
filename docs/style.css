@@ -2150,3 +2150,17 @@ body {
     transform: translateX(7px) rotate(1deg);
   }
 }
+
+/* 盤面確認用の折りたたみモーダル */
+.modal-overlay.peek-board {
+  background: transparent;
+  pointer-events: none;
+  align-items: flex-end;
+  padding-bottom: 14px;
+}
+.modal-overlay.peek-board .modal-card {
+  pointer-events: auto;
+  max-height: 150px;
+  overflow: auto;
+  opacity: 0.92;
+}

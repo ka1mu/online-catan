@@ -128,6 +128,8 @@ class CatanGame {
       pendingAqueduct: [],     // 科学Lv3（水道橋）で好きな資源を1枚選ぶ待ちプレイヤーID一覧
       pendingProgressDiscard: [], // 進歩カード5枚以上所持で選んで捨てる待ちプレイヤーID一覧
       postProgressDiscardPhase: null, // 進歩カード破棄完了後に復帰するフェーズ
+      pendingBarbarianCity: [], // 蛮族襲来で格下げする都市を自分で選ぶ待ちプレイヤーID一覧
+      postBarbarianCityPhase: null, // 蛮族都市選択完了後に復帰するフェーズ
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -1758,11 +1760,42 @@ class CatanGame {
   }
 
   _setPhaseOrProgressDiscard(nextPhase) {
-    if (this.mode === 'ck' && Array.isArray(this.ck.pendingProgressDiscard) && this.ck.pendingProgressDiscard.length > 0) {
+    if (this.mode === 'ck' && Array.isArray(this.ck.pendingBarbarianCity) && this.ck.pendingBarbarianCity.length > 0) {
+      this.ck.postBarbarianCityPhase = nextPhase;
+      this.phase = 'ck_barbarian_city';
+    } else if (this.mode === 'ck' && Array.isArray(this.ck.pendingProgressDiscard) && this.ck.pendingProgressDiscard.length > 0) {
       this.ck.postProgressDiscardPhase = nextPhase;
       this.phase = 'ck_discard_progress';
     } else {
       this.phase = nextPhase;
+    }
+  }
+
+  chooseBarbarianCity(playerId, vertexId) {
+    if (this.mode !== 'ck' || this.phase !== 'ck_barbarian_city') {
+      throw new Error('今は蛮族に破壊される都市を選ぶフェーズではありません');
+    }
+    if (!Array.isArray(this.ck.pendingBarbarianCity) || !this.ck.pendingBarbarianCity.includes(playerId)) {
+      throw new Error('あなたは都市を選ぶ必要がありません');
+    }
+    const p = this.getPlayer(playerId);
+    const v = this.board.vertices[Number(vertexId)];
+    if (!p || !v || v.owner !== playerId || v.building !== 'city' || v.metropolis) {
+      throw new Error('格下げできる自分の都市（メトロポリス以外）を選んでください');
+    }
+    v.building = 'settlement';
+    if (v.cityWall) {
+      v.cityWall = false;
+      p.cityWalls = Math.max(0, p.cityWalls - 1);
+    }
+    p.citiesLeft += 1;
+    p.settlementsLeft = Math.max(0, p.settlementsLeft - 1);
+    this.addLog(`🔥 ${p.name} の都市が開拓地へ格下げされました。`);
+    this.ck.pendingBarbarianCity = this.ck.pendingBarbarianCity.filter((id) => id !== playerId);
+    if (this.ck.pendingBarbarianCity.length === 0) {
+      const nextP = this.ck.postBarbarianCityPhase || 'main';
+      this.ck.postBarbarianCityPhase = null;
+      this._setPhaseOrProgressDiscard(nextP);
     }
   }
 
@@ -1844,10 +1877,22 @@ class CatanGame {
       if (vulnerable.length > 0) {
         const minStr = Math.min(...vulnerable.map((pl) => strByPid[pl.id]));
         const victims = vulnerable.filter((pl) => strByPid[pl.id] === minStr);
-        const vNames = [];
+        const autoNames = [];
+        const chooseNames = [];
         for (const vic of victims) {
-          const cityV = this.board.vertices.find((v) => v.owner === vic.id && v.building === 'city' && !v.metropolis);
-          if (cityV) {
+          const cities = this.board.vertices.filter((v) => v.owner === vic.id && v.building === 'city' && !v.metropolis);
+          if (cities.length === 0) continue;
+          if (!vic.isBot && cities.length >= 2) {
+            if (!Array.isArray(this.ck.pendingBarbarianCity)) this.ck.pendingBarbarianCity = [];
+            if (!this.ck.pendingBarbarianCity.includes(vic.id)) this.ck.pendingBarbarianCity.push(vic.id);
+            chooseNames.push(vic.name);
+          } else {
+            cities.sort((a, b) => {
+              const pa = a.hexIds.reduce((s, hid) => s + (DICE_PIPS[this.board.hexes[hid]?.number] || 0), 0);
+              const pb = b.hexIds.reduce((s, hid) => s + (DICE_PIPS[this.board.hexes[hid]?.number] || 0), 0);
+              return pa - pb;
+            });
+            const cityV = cities[0];
             cityV.building = 'settlement';
             if (cityV.cityWall) {
               cityV.cityWall = false;
@@ -1855,11 +1900,12 @@ class CatanGame {
             }
             vic.citiesLeft += 1;
             vic.settlementsLeft = Math.max(0, vic.settlementsLeft - 1);
-            vNames.push(vic.name);
+            autoNames.push(vic.name);
           }
         }
-        this.addLog(`🔥 蛮族襲来・防衛失敗！（騎士力 ${totalKnights} < 都市 ${totalCities}）${vNames.join('・')} の都市が破壊され開拓地に格下げ！`);
-        this._emitEvent('barbarian_lose', '🔥⛵', '蛮族襲来・都市破壊！', `騎士力 ${totalKnights} < 蛮族 ${totalCities}｜${vNames.join('・')} の都市が陥落…`, 'red');
+        const allNames = [...autoNames, ...chooseNames];
+        this.addLog(`🔥 蛮族襲来・防衛失敗！（騎士力 ${totalKnights} < 都市 ${totalCities}）${allNames.join('・')} の都市が破壊！${chooseNames.length > 0 ? `（${chooseNames.join('・')} は破壊する都市を選択してください）` : ''}`);
+        this._emitEvent('barbarian_lose', '🔥⛵', '蛮族襲来・都市破壊！', `騎士力 ${totalKnights} < 蛮族 ${totalCities}｜${allNames.join('・')} の都市が陥落…`, 'red');
       }
     }
 
@@ -2346,8 +2392,9 @@ class CatanGame {
       const validHexes = this.getValidMerchantHexes(p.id);
       if (validHexes.length === 0) throw new Error('商人を配置できる隣接資源タイルがありません');
       const hexId = validHexes.includes(Number(payload.hexId)) ? Number(payload.hexId) : validHexes[0];
+      // 商人は他者との取引・ランダム要素を伴わないため、取引前なら取り消し（Undo）可能！
+      this._pushUndo(p.id, '商人配置');
       this._consumeProgressCard(p, idx);
-      this._clearUndo();
       const prevOwnerId = this.ck.merchantOwnerId;
       this.ck.merchantHexId = hexId;
       this.ck.merchantOwnerId = p.id;
@@ -2777,6 +2824,7 @@ class CatanGame {
         freeKnightLevel: this.ck.freeKnightLevel,
         pendingAqueduct: this.ck.pendingAqueduct || [],
         pendingProgressDiscard: this.ck.pendingProgressDiscard || [],
+        pendingBarbarianCity: this.ck.pendingBarbarianCity || [],
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,

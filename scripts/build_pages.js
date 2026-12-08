@@ -218,6 +218,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         case 'move_knight': g.moveKnight(pid, payload.fromVertexId, payload.toVertexId); break;
         case 'choose_aqueduct': g.chooseAqueductResource(pid, payload.resource); break;
         case 'discard_progress_card': g.discardProgressCard(pid, payload.cardId); break;
+        case 'choose_barbarian_city': g.chooseBarbarianCity(pid, payload.vertexId); break;
         case 'choose_metropolis_city': g.chooseMetropolisCity(pid, payload.vertexId); break;
         default: throw new Error('不明なアクションです');
       }

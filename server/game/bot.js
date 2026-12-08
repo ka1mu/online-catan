@@ -398,7 +398,21 @@ function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = n
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
-  // 1. 騎士カタン：進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  // 1. 騎士カタン：蛮族都市選択・進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  if (game.phase === 'ck_barbarian_city') {
+    for (const pid of [...(game.ck?.pendingBarbarianCity || [])]) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const cities = game.board.vertices.filter((v) => v.owner === pid && v.building === 'city' && !v.metropolis);
+        if (cities.length > 0) {
+          game.chooseBarbarianCity(pid, cities[0].id);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_discard_progress') {
     for (const pid of [...(game.ck?.pendingProgressDiscard || [])]) {
       const p = game.getPlayer(pid);
