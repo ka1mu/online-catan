@@ -3865,24 +3865,68 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
   window._openWorldHistory = async () => {
     openModal('world_history', `
-      <h3>🌍 世界の対戦履歴 / World Match Log</h3>
+      <h3>📊 世界の戦績＆対戦履歴 / World Stats &amp; Log</h3>
       <p class="muted" style="font-size:0.84rem">読み込み中... / Loading...</p>
       <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
     `);
     const api = window.CatanMatchLog;
     if (!api || !api.fetchWorldMatches) {
       openModal('world_history', `
-        <h3>🌍 世界の対戦履歴</h3>
-        <p class="muted" style="font-size:0.84rem">クラウド履歴機能は GitHub Pages 版で有効です。</p>
+        <h3>📊 世界の戦績＆対戦履歴</h3>
+        <p class="muted" style="font-size:0.84rem">クラウド戦績機能は GitHub Pages 版で有効です。</p>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
       return;
     }
-    const res = await api.fetchWorldMatches(50);
-    const rows = res.rows || [];
-    const totalMatches = rows.length;
-    const finishedMatches = rows.filter((r) => r.status === 'finished').length;
-    const uniqueRegions = [...new Set(rows.map((r) => r.host_timezone).filter(Boolean))];
+    const [matchRes, statsRes] = await Promise.all([
+      api.fetchWorldMatches(200),
+      api.fetchPlayerStats ? api.fetchPlayerStats(100) : Promise.resolve({ source: 'local', rows: [] }),
+    ]);
+    const rows = matchRes.rows || [];
+
+    // クラウドビューが空・ローカル時は試合履歴からクライアント側でも戦績集計
+    const buildClientStats = (matchList) => {
+      const map = new Map();
+      for (const m of matchList) {
+        if (m.status !== 'finished' || !Array.isArray(m.players)) continue;
+        for (const p of m.players) {
+          if (!p || !p.name) continue;
+          const key = `${p.name}__${p.isBot ? '1' : '0'}`;
+          if (!map.has(key)) {
+            map.set(key, {
+              player_name: p.name, is_bot: !!p.isBot,
+              games: 0, wins: 0, vpSum: 0, max_vp: 0, luckSum: 0,
+              standard_games: 0, ck_games: 0,
+            });
+          }
+          const st = map.get(key);
+          st.games += 1;
+          if (p.isWinner) st.wins += 1;
+          const vp = Number(p.vp) || 0;
+          st.vpSum += vp;
+          if (vp > st.max_vp) st.max_vp = vp;
+          st.luckSum += Number(p.luck) || 0;
+          if (m.mode === 'ck') st.ck_games += 1;
+          else st.standard_games += 1;
+        }
+      }
+      return [...map.values()].map((st) => ({
+        ...st,
+        win_rate_pct: st.games > 0 ? Math.round((st.wins / st.games) * 1000) / 10 : 0,
+        avg_vp: st.games > 0 ? Math.round((st.vpSum / st.games) * 100) / 100 : 0,
+        avg_luck: st.games > 0 ? Math.round((st.luckSum / st.games) * 10) / 10 : 0,
+      })).sort((a, b) => (b.wins - a.wins) || (b.win_rate_pct - a.win_rate_pct) || (b.games - a.games));
+    };
+
+    const playerStats = (statsRes.source === 'cloud' && (statsRes.rows || []).length > 0)
+      ? statsRes.rows
+      : buildClientStats(rows);
+
+    let activeTab = 'stats'; // 'stats' | 'overview' | 'log'
+    let includeBots = false;
+    let modeFilter = 'all'; // 'all' | 'standard' | 'ck'
+    let searchQuery = '';
+
     const langFlag = (l) => (l === 'ja' ? '🇯🇵' : l === 'es' ? '🇲🇽' : l === 'en' ? '🇺🇸' : '🌐');
     const fmtDate = (iso) => {
       if (!iso) return '-';
@@ -3891,42 +3935,172 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       } catch { return iso; }
     };
-    const listHtml = rows.length === 0
-      ? '<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">まだ記録された試合がありません / No matches recorded yet</p>'
-      : rows.map((r) => {
-          const modeTag = r.mode === 'ck' ? '⚔️騎士' : '🏝️通常';
-          const statusTag = r.status === 'finished'
-            ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
-            : '<span style="color:#fbbf24">⏳ 対戦中 / 途中終了</span>';
-          const pls = Array.isArray(r.players)
-            ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join('・')
-            : '';
-          return `
-            <div style="border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(15,23,42,0.55);font-size:0.8rem">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-                <span><strong>${modeTag}</strong> ${langFlag(r.host_lang)} <span class="muted">${escapeHtml(r.host_timezone || 'Unknown')}</span></span>
-                <span class="muted">${fmtDate(r.started_at || r.created_at)}</span>
-              </div>
-              <div style="margin-bottom:3px">${statusTag}</div>
-              <div class="muted" style="font-size:0.76rem">👥 ${pls}</div>
+
+    const renderView = () => {
+      const totalMatches = rows.length;
+      const finished = rows.filter((r) => r.status === 'finished');
+      const uniqueRegions = [...new Set(rows.map((r) => r.host_timezone).filter(Boolean))];
+      const sourceBadge = matchRes.source === 'cloud'
+        ? '<span style="color:#34d399">☁️ Supabase 同期中</span>'
+        : `<span style="color:#fbbf24">💾 ローカル履歴</span>`;
+
+      let bodyHtml = '';
+
+      if (activeTab === 'stats') {
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = playerStats.filter((s) => {
+          if (!includeBots && s.is_bot) return false;
+          if (q && !String(s.player_name || '').toLowerCase().includes(q)) return false;
+          return true;
+        });
+        const tableRows = filtered.length === 0
+          ? '<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">完走した戦績データがまだありません / No finished stats yet</td></tr>'
+          : filtered.map((s, idx) => {
+              const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+              const lk = Number(s.avg_luck) || 0;
+              const lkStr = `${lk >= 0 ? '+' : ''}${lk}`;
+              return `
+                <tr style="border-bottom:1px solid rgba(148,163,184,0.16)">
+                  <td style="padding:6px 4px;white-space:nowrap">${medal} ${s.is_bot ? '🤖' : '👤'}<strong>${escapeHtml(s.player_name)}</strong></td>
+                  <td style="padding:6px 4px;text-align:right">${s.games}</td>
+                  <td style="padding:6px 4px;text-align:right;color:#34d399;font-weight:800">${s.wins}</td>
+                  <td style="padding:6px 4px;text-align:right;font-weight:800">${s.win_rate_pct}%</td>
+                  <td style="padding:6px 4px;text-align:right">${s.avg_vp}<small class="muted">(${s.max_vp})</small></td>
+                  <td style="padding:6px 4px;text-align:right;color:${lk >= 0 ? '#6ee7b7' : '#fca5a5'}">${lkStr}</td>
+                </tr>`;
+            }).join('');
+        bodyHtml = `
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+            <input type="text" placeholder="🔍 プレイヤー名で検索..." value="${escapeHtml(searchQuery)}" oninput="window._whSearch(this.value)" style="flex:1;min-width:140px;padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.7);color:#f8fafc;font-size:0.8rem" />
+            <button class="btn btn-sm ${includeBots ? 'btn-primary' : 'btn-outline'}" onclick="window._whToggleBots()">${includeBots ? '🤖 CPU含む: ON' : '👤 人間のみ'}</button>
+          </div>
+          <div style="max-height:46vh;overflow-y:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:0.78rem">
+              <thead>
+                <tr style="border-bottom:1px solid rgba(148,163,184,0.35);color:#94a3b8;text-align:right">
+                  <th style="text-align:left;padding:5px 4px">プレイヤー</th>
+                  <th style="padding:5px 4px">試合</th>
+                  <th style="padding:5px 4px">勝</th>
+                  <th style="padding:5px 4px">勝率</th>
+                  <th style="padding:5px 4px">平均VP(最高)</th>
+                  <th style="padding:5px 4px">平均運</th>
+                </tr>
+              </thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>`;
+      } else if (activeTab === 'overview') {
+        const stdCnt = rows.filter((r) => r.mode !== 'ck').length;
+        const ckCnt = rows.filter((r) => r.mode === 'ck').length;
+        const humanWins = finished.filter((r) => r.winner_is_bot === false).length;
+        const botWins = finished.filter((r) => r.winner_is_bot === true).length;
+        const avgTurns = finished.length > 0
+          ? (finished.reduce((s, r) => s + (Number(r.turn_number) || 0), 0) / finished.length).toFixed(1)
+          : '-';
+        const tzMap = new Map();
+        const langMap = new Map();
+        for (const r of rows) {
+          const tz = r.host_timezone || 'Unknown';
+          tzMap.set(tz, (tzMap.get(tz) || 0) + 1);
+          const lg = r.host_lang || 'other';
+          langMap.set(lg, (langMap.get(lg) || 0) + 1);
+        }
+        const tzList = [...tzMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+        const maxTz = tzList[0]?.[1] || 1;
+        const tzBars = tzList.length === 0
+          ? '<span class="muted">データなし</span>'
+          : tzList.map(([tz, cnt]) => `
+              <div style="margin-bottom:6px;font-size:0.78rem">
+                <div style="display:flex;justify-content:space-between"><span>🌍 ${escapeHtml(tz)}</span><strong>${cnt}試合</strong></div>
+                <div style="height:6px;border-radius:999px;background:rgba(148,163,184,0.2);overflow:hidden;margin-top:2px">
+                  <div style="height:100%;width:${Math.round((cnt / maxTz) * 100)}%;background:#38bdf8"></div>
+                </div>
+              </div>`).join('');
+        const langChips = [...langMap.entries()].sort((a, b) => b[1] - a[1])
+          .map(([lg, cnt]) => `<span style="padding:3px 8px;border-radius:999px;background:rgba(15,23,42,0.7);border:1px solid rgba(148,163,184,0.25);font-size:0.78rem">${langFlag(lg)} ${escapeHtml(lg.toUpperCase())}: <strong>${cnt}</strong></span>`)
+          .join(' ');
+        bodyHtml = `
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px;font-size:0.8rem">
+            <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
+              <div class="muted" style="font-size:0.72rem">総試合 / 完走</div>
+              <div style="font-size:1.05rem;font-weight:900">${totalMatches} <small class="muted">(完走 ${finished.length})</small></div>
             </div>
-          `;
-        }).join('');
-    const sourceBadge = res.source === 'cloud'
-      ? '<span style="color:#34d399">☁️ クラウド同期中 (Supabase)</span>'
-      : `<span style="color:#fbbf24">💾 ローカル履歴${res.error ? `（Supabaseテーブル未作成: ${escapeHtml(res.error)}）` : ''}</span>`;
-    openModal('world_history', `
-      <h3>🌍 世界の対戦履歴 / World Match Log</h3>
-      <div style="font-size:0.78rem;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
-        <span>${sourceBadge}</span>
-        <span class="muted">直近 ${totalMatches}試合（完走 ${finishedMatches}） / 地域 ${uniqueRegions.length}</span>
-      </div>
-      <div style="max-height:52vh;overflow-y:auto;padding-right:2px">${listHtml}</div>
-      <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._openWorldHistory()">🔄 更新</button>
-        <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
-      </div>
-    `);
+            <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
+              <div class="muted" style="font-size:0.72rem">平均決着ターン</div>
+              <div style="font-size:1.05rem;font-weight:900">${avgTurns} T</div>
+            </div>
+            <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
+              <div class="muted" style="font-size:0.72rem">モード比</div>
+              <div style="font-weight:800">🏝️通常 ${stdCnt} / ⚔️騎士 ${ckCnt}</div>
+            </div>
+            <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
+              <div class="muted" style="font-size:0.72rem">完走勝者</div>
+              <div style="font-weight:800">👤人間 ${humanWins} / 🤖CPU ${botWins}</div>
+            </div>
+          </div>
+          <div style="margin-bottom:10px">
+            <div class="muted" style="font-size:0.76rem;margin-bottom:4px">言語別</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">${langChips || '<span class="muted">-</span>'}</div>
+          </div>
+          <div style="max-height:28vh;overflow-y:auto">
+            <div class="muted" style="font-size:0.76rem;margin-bottom:6px">地域（タイムゾーン）別</div>
+            ${tzBars}
+          </div>`;
+      } else {
+        const filteredRows = rows.filter((r) => modeFilter === 'all' || (r.mode || 'standard') === modeFilter);
+        const listHtml = filteredRows.length === 0
+          ? '<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">まだ記録された試合がありません / No matches recorded yet</p>'
+          : filteredRows.slice(0, 60).map((r) => {
+              const modeTag = r.mode === 'ck' ? '⚔️騎士' : '🏝️通常';
+              const statusTag = r.status === 'finished'
+                ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
+                : '<span style="color:#fbbf24">⏳ 対戦中 / 途中終了</span>';
+              const pls = Array.isArray(r.players)
+                ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join('・')
+                : '';
+              return `
+                <div style="border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(15,23,42,0.55);font-size:0.8rem">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                    <span><strong>${modeTag}</strong> ${langFlag(r.host_lang)} <span class="muted">${escapeHtml(r.host_timezone || 'Unknown')}</span></span>
+                    <span class="muted">${fmtDate(r.started_at || r.created_at)}</span>
+                  </div>
+                  <div style="margin-bottom:3px">${statusTag}</div>
+                  <div class="muted" style="font-size:0.76rem">👥 ${pls}</div>
+                </div>`;
+            }).join('');
+        bodyHtml = `
+          <div style="display:flex;gap:6px;margin-bottom:8px">
+            <button class="btn btn-sm ${modeFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('all')">すべて</button>
+            <button class="btn btn-sm ${modeFilter === 'standard' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('standard')">🏝️ 通常</button>
+            <button class="btn btn-sm ${modeFilter === 'ck' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('ck')">⚔️ 騎士</button>
+          </div>
+          <div style="max-height:46vh;overflow-y:auto;padding-right:2px">${listHtml}</div>`;
+      }
+
+      openModal('world_history', `
+        <h3>📊 世界の戦績＆対戦履歴 / World Stats</h3>
+        <div style="font-size:0.76rem;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+          <span>${sourceBadge}</span>
+          <span class="muted">${totalMatches}試合（完走 ${finished.length}） / 地域 ${uniqueRegions.length}</span>
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+          <button class="btn btn-sm ${activeTab === 'stats' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('stats')">🏆 プレイヤー戦績</button>
+          <button class="btn btn-sm ${activeTab === 'overview' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('overview')">📈 全体・地域統計</button>
+          <button class="btn btn-sm ${activeTab === 'log' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('log')">🌍 対戦履歴</button>
+        </div>
+        ${bodyHtml}
+        <div class="modal-actions">
+          <button class="btn btn-outline" onclick="window._openWorldHistory()">🔄 更新</button>
+          <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
+        </div>
+      `);
+    };
+
+    window._whTab = (tb) => { activeTab = tb; renderView(); };
+    window._whToggleBots = () => { includeBots = !includeBots; renderView(); };
+    window._whMode = (m) => { modeFilter = m; renderView(); };
+    window._whSearch = (val) => { searchQuery = val; renderView(); };
+    renderView();
   };
 
   window._closeModal = closeModal;

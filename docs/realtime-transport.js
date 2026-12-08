@@ -139,7 +139,7 @@
   }
   global.CatanMatchLog = {
     getLocalMatches,
-    async fetchWorldMatches(limit = 50) {
+    async fetchWorldMatches(limit = 200) {
       try {
         const sb = getSupabase();
         if (!sb) return { source: 'local', rows: getLocalMatches() };
@@ -152,6 +152,20 @@
         return { source: 'cloud', rows: data || [] };
       } catch (e) {
         return { source: 'local', error: e?.message || String(e), rows: getLocalMatches() };
+      }
+    },
+    async fetchPlayerStats(limit = 100) {
+      try {
+        const sb = getSupabase();
+        if (!sb) return { source: 'local', rows: [] };
+        const { data, error } = await sb
+          .from('catan_player_stats')
+          .select('*')
+          .limit(limit);
+        if (error) return { source: 'local', error: error.message, rows: [] };
+        return { source: 'cloud', rows: data || [] };
+      } catch (e) {
+        return { source: 'local', error: e?.message || String(e), rows: [] };
       }
     },
   };
