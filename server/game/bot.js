@@ -294,43 +294,72 @@ function buildSmartProgressOptions(game, cur, pc) {
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
 function tryGoalBankTrade(game, cur, w) {
   const ratios = game.getTradeRatios(cur.id);
+  const isCk = game.mode === 'ck';
+  const handTotal = game.getPlayerHandCount(cur);
+  const handLimit = isCk ? 7 + (cur.cityWalls || 0) * 2 : 7;
+
+  // 騎士カタンで余剰な交易品（Lv4以上達成済み・商業Lv3の2:1・バースト超過中）を交換候補に含める
+  const commTrackMap = { cloth: 'trade', paper: 'science', coin: 'politics' };
+  const tradableGiveKeys = isCk ? [...RESOURCES, ...COMMODITIES] : [...RESOURCES];
+  const getSurplusForGoal = (k, cost) => {
+    const have = game._getCardCount(cur, k);
+    if (RESOURCES.includes(k)) return have - (cost[k] || 0);
+    // 交易品：Lv4以上（不要なLv5）or 商業Lv3(2:1) or バースト危機なら全額交換可能、それ以外は次Lvコスト分を残す
+    const tk = commTrackMap[k];
+    const lv = cur.cityTracks?.[tk] || 0;
+    const keep = (lv >= 4 || (cur.cityTracks?.trade || 0) >= 3 || handTotal > handLimit) ? 0 : (lv + 1);
+    return Math.max(0, have - keep);
+  };
+
   const targets = [];
   if (game.getValidCities(cur.id).length > 0) targets.push(BUILD_COSTS.city);
   if (game.getValidSettlements(cur.id).length > 0) targets.push(BUILD_COSTS.settlement);
-  if (game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
+  if (!isCk && game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
+  if (isCk && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit - 1) {
+    targets.push({ brick: 2 });
+  }
+  if (game.getValidRoads(cur.id).length > 0 && (game.getValidSettlements(cur.id).length === 0 || (cur.longestRoadLength || 0) >= 4)) {
+    targets.push(BUILD_COSTS.road);
+  }
 
   for (const cost of targets) {
     const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
     if (missing.length === 1) {
       const want = missing[0];
-      if (game.bank[want] <= 0) continue;
-      // 目標コストに余っている資源で交換できるものを探す
-      for (const give of RESOURCES) {
-        if (give === want) continue;
-        const surplus = cur.resources[give] - (cost[give] || 0);
-        if (surplus >= ratios[give]) {
-          game.bankTrade(cur.id, give, want);
-          return true;
-        }
+      if ((game.bank[want] || 0) <= 0) continue;
+      // 交換レートが安いもの（2:1交易品・専門港）から優先して交換
+      const candidates = tradableGiveKeys
+        .filter((g) => g !== want && getSurplusForGoal(g, cost) >= (ratios[g] || 4))
+        .sort((a, b) => (ratios[a] || 4) - (ratios[b] || 4));
+      if (candidates.length > 0) {
+        game.bankTrade(cur.id, candidates[0], want);
+        return true;
       }
     }
   }
 
-  // 7バースト回避のための余剰トレード
-  if (totalCards(cur.resources) >= w.bankTradeThreshold) {
-    for (const give of RESOURCES) {
-      if (cur.resources[give] >= ratios[give] + 1) {
-        const want = [...RESOURCES]
-          .filter((r) => r !== give && game.bank[r] > 0)
-          .sort((a, b) => {
-            const pa = (a === 'wheat' || a === 'ore') ? -1 : 0;
-            const pb = (b === 'wheat' || b === 'ore') ? -1 : 0;
-            return (cur.resources[a] + pa) - (cur.resources[b] + pb);
-          })[0];
-        if (want) {
-          game.bankTrade(cur.id, give, want);
-          return true;
-        }
+  // 7バースト回避のための余剰トレード（資源＋交易品の合計が上限超過／閾値以上なら圧縮！）
+  if (handTotal > handLimit || totalCards(cur.resources) >= w.bankTradeThreshold) {
+    const sortedGive = tradableGiveKeys
+      .filter((give) => {
+        const have = game._getCardCount(cur, give);
+        const r = ratios[give] || 4;
+        if (have < r) return false;
+        if (handTotal > handLimit) return true; // 上限超過なら即圧縮
+        return have >= r + 1;
+      })
+      .sort((a, b) => (ratios[a] || 4) - (ratios[b] || 4));
+    for (const give of sortedGive) {
+      const want = [...RESOURCES]
+        .filter((r) => r !== give && (game.bank[r] || 0) > 0)
+        .sort((a, b) => {
+          const pa = (a === 'wheat' || a === 'ore') ? -1 : 0;
+          const pb = (b === 'wheat' || b === 'ore') ? -1 : 0;
+          return (cur.resources[a] + pa) - (cur.resources[b] + pb);
+        })[0];
+      if (want) {
+        game.bankTrade(cur.id, give, want);
+        return true;
       }
     }
   }

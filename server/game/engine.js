@@ -2391,8 +2391,17 @@ class CatanGame {
     const p = this.getPlayer(playerId);
     if (!p) return [];
     const maxLv = (p.cityTracks?.politics || 0) >= 3 ? 3 : 2;
+    // Lv2→Lv3へ昇格できる騎士がいれば、昇格後にLv2コマが1個空くためLv1騎士も同時昇格の候補になる
+    const hasPromotableLv2 = maxLv >= 3
+      && (p.knightsLeft[3] || 0) > 0
+      && this.board.vertices.some((v) => v.knight && v.knight.owner === playerId && v.knight.level === 2);
     return this.board.vertices
-      .filter((v) => v.knight && v.knight.owner === playerId && v.knight.level < maxLv && (p.knightsLeft[v.knight.level + 1] || 0) > 0)
+      .filter((v) => {
+        if (!v.knight || v.knight.owner !== playerId || v.knight.level >= maxLv) return false;
+        if ((p.knightsLeft[v.knight.level + 1] || 0) > 0) return true;
+        if (v.knight.level === 1 && hasPromotableLv2) return true;
+        return false;
+      })
       .map((v) => v.id);
   }
 
@@ -2567,7 +2576,9 @@ class CatanGame {
         ? payload.vertexIds.map(Number).filter((v) => validIds.includes(v))
         : [];
       const uniqueReq = [...new Set(requested)].slice(0, 2);
-      const targets = uniqueReq.length > 0 ? uniqueReq : validIds.slice(0, 2);
+      const targets = (uniqueReq.length > 0 ? uniqueReq : validIds.slice(0, 2))
+        // 高レベル(Lv2→Lv3)から先に昇格させてLv2コマを解放し、続けてLv1→Lv2も確実に昇格できるようにする
+        .sort((a, b) => (this.board.vertices[b]?.knight?.level || 0) - (this.board.vertices[a]?.knight?.level || 0));
       this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
       let promoted = 0;

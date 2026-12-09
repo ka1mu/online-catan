@@ -1099,10 +1099,13 @@
     }
     for (const eid of edgeTargets) {
       const e = b.edges[eid];
-      const dipStyle = (g.phase === 'main' && state.buildMode === 'ck_diplomat')
-        ? (e.owner === state.me.id ? ' style="stroke:#34d399;stroke-width:12"' : ' style="stroke:#f87171;stroke-width:12"')
-        : '';
-      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target"${dipStyle} onclick="window._onEdgeClick(${eid})" />`;
+      let edgeStyle = '';
+      if (g.phase === 'main' && state.buildMode === 'ck_diplomat') {
+        edgeStyle = e.owner === state.me.id ? ' style="stroke:#34d399;stroke-width:13"' : ' style="stroke:#f87171;stroke-width:13"';
+      } else if (g.phase === 'road_building') {
+        edgeStyle = ' style="stroke:#fde047;stroke-width:14"';
+      }
+      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target"${edgeStyle} onclick="window._onEdgeClick(${eid})" />`;
     }
 
     // 5. 既存の開拓地・都市（騎士カタンの城壁・大都市対応）
@@ -3542,16 +3545,18 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     }
 
     if (card.type === 'diplomat') {
-      const openCount = (g.validActions?.openRoads || []).length;
-      if (openCount === 0) {
+      const openRoads = g.validActions?.openRoads || [];
+      if (openRoads.length === 0) {
         showProgInfo('除去できる端の街道がありません');
         return;
       }
+      const myOpenCount = openRoads.filter((eid) => g.board.edges[eid]?.owner === meP.id).length;
+      const oppOpenCount = openRoads.length - myOpenCount;
       openModal('ck_prog', `
         <h3>🤝 ${escapeHtml(ckCardInfo(card).name)}（端の街道を除去・付け替え）</h3>
         <div class="luck-section" style="margin-bottom:10px;font-size:0.86rem">
           ${escapeHtml(ckCardInfo(card).desc)}<br>
-          <small class="muted">🟢 自分の端の街道：回収して無料で別の場所に置き直し<br>🔴 相手の端の街道：除去のみ（計${openCount}本）</small>
+          <small class="muted">🟢 自分の端の街道（${myOpenCount}本）：回収して無料で別の場所に置き直し<br>🔴 相手の端の街道（${oppOpenCount}本）：除去のみ（自分の街道は置けません）</small>
         </div>
         <div class="modal-actions">
           <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
@@ -3561,9 +3566,11 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       window._startDiplomatMode = (cid) => {
         state.pendingProgressCardId = cid;
         state.buildMode = 'ck_diplomat';
-        closeModal();
+        closeModal('ck_prog');
         renderAll();
-        showToast('🤝 除去（または付け替え）する端の街道をタップしてください', true);
+        showToast(myOpenCount > 0
+          ? '🤝 🟢緑＝自分の街道(無料で置き直し) / 🔴赤＝相手の街道(除去のみ) をタップ！'
+          : '🤝 🔴赤＝相手の端の街道をタップして除去してください', true);
       };
       return;
     }
