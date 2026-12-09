@@ -7414,15 +7414,10 @@ class CatanGame {
     if (hexId < 0 || hexId >= this.board.hexes.length) throw new Error('無効なヘクスです');
     if (hexId === this.board.robberHexId) throw new Error('現在と同じ場所には置けません。別のヘクスを選んでください');
 
-    this.prevRobberHexId = this.board.robberHexId;
-    this.board.robberHexId = hexId;
+    // 奪える相手が0人なら運要素が起きないため、移動前の状態をUndo保存して置き直し可能にする
+    const preMoveRobberHex = this.board.robberHexId;
     const hex = this.board.hexes[hexId];
     const p = this.currentPlayer();
-    const label = hex.terrain === 'desert' ? '砂漠' : `${RESOURCE_META[hex.terrain].name}(${hex.number})`;
-    this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
-    this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
-
-    // 隣接する他プレイヤー（手札1枚以上）を抽出
     const adjOwners = new Set();
     for (const vid of hex.vertexIds) {
       const v = this.board.vertices[vid];
@@ -7433,8 +7428,16 @@ class CatanGame {
         }
       }
     }
-
     const targets = [...adjOwners];
+    if (targets.length === 0) {
+      this._pushUndo(p.id, '盗賊移動');
+    }
+
+    this.prevRobberHexId = preMoveRobberHex;
+    this.board.robberHexId = hexId;
+    const label = hex.terrain === 'desert' ? '砂漠' : `${RESOURCE_META[hex.terrain].name}(${hex.number})`;
+    this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
+    this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
     if (this.mode === 'ck' && this.ck.bishopActive) {
       // 司教（公式ルール）：隣接する他プレイヤー全員から1枚ずつ奪う！
       if (targets.length === 0) {
@@ -7489,6 +7492,9 @@ class CatanGame {
     if (this.phase !== 'robber_steal') throw new Error('今は強奪フェーズではありません');
     if (!this.stealTargets.includes(targetId)) throw new Error('その相手からは奪えません');
 
+    // カードをランダムに引いた瞬間に盗賊の置き直し・Undoを不可にする
+    this.prevRobberHexId = null;
+    this._clearUndo();
     const thief = this.currentPlayer();
     const victim = this.getPlayer(targetId);
     const stolenResource = this._executeSteal(thief, victim);
@@ -9313,6 +9319,7 @@ class CatanGame {
       pendingDiscards: this.pendingDiscards,
       discardReason: this.postDiscardPhase === 'main' ? 'saboteur' : 'seven',
       stealTargets: isViewerTurn ? this.stealTargets : [],
+      canCancelRobber: isViewerTurn && this.phase === 'robber_steal' && this.prevRobberHexId !== null,
       longestRoadHolder: this.longestRoadHolder,
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,

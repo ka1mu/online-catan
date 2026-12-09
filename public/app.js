@@ -2488,12 +2488,13 @@
         : '👆 裏向きのカードから1枚クリックして引き抜いてください';
 
       const isBishop = !!g.ck?.bishopActive;
+      const canCancel = pickedIdx < 0 && g.canCancelRobber !== false && (!isBishop || g.canCancelRobber === true);
       openModal('steal', `
         <h3>${isBishop ? `⛪ 司教：残り ${targetIds.length}人 から1枚ずつ奪う` : '🏴‍☠️ 盗賊でカードを1枚奪う'}</h3>
         ${tabsHtml}
         <div class="steal-fan">${fanCards.join('')}</div>
         <div class="steal-reveal-msg">${revealMsg}</div>
-        ${pickedIdx < 0 && !isBishop ? `<div class="modal-actions">
+        ${canCancel ? `<div class="modal-actions">
           <button class="btn btn-outline" onclick="window._cancelRobberMove()">↩️ 盗賊の場所を置き直す</button>
         </div>` : ''}
       `);
@@ -2501,7 +2502,7 @@
 
     window._cancelRobberMove = () => {
       if (pickedIdx >= 0) return;
-      sendAction({ type: 'cancel_robber_move' }, closeModal);
+      sendAction({ type: 'cancel_robber_move' }, () => closeModal('steal'));
     };
 
     window._selectStealTarget = (tid) => {
