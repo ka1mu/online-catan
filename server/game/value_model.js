@@ -62,6 +62,7 @@ const CK_EXTRA_FEATURES = [
   'ckUnlockedTracks',   // Lv1以上に解放済みの分野数（0〜3：0→1の解放価値）
   'ckPoliticsLv3',      // 政治Lv3到達フラグ（強騎士Lv3解放：0/1）
   'ckUsefulLv5',        // メトロポリス奪取/防衛に有効なLv5数（不要なLv5を評価しない）
+  'ckDeadCommHand',     // 開発Lv5達成済み・競合なしLv4の不要な交易品所持数（バースト要員）
 ];
 const CK_FEATURE_NAMES = [...FEATURE_NAMES, ...CK_EXTRA_FEATURES];
 
@@ -105,6 +106,7 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
   ckUnlockedTracks: 0.25,
   ckPoliticsLv3: 0.30,
   ckUsefulLv5: 0.20,
+  ckDeadCommHand: -0.06,
 };
 
 // 学習前の初期重み（学習後は bot_weights.json の valueWeights で上書きされる）
@@ -161,6 +163,33 @@ function extractPlayerFeatures(game, player, observerId = null) {
   let ckCommProd = 0;
   const harborSet = new Set();
 
+  const ckScienceLv = isCk ? (player.cityTracks?.science || 0) : 0;
+  const ckTradeLv = isCk ? (player.cityTracks?.trade || 0) : 0;
+  const ckPoliticsLv = isCk ? (player.cityTracks?.politics || 0) : 0;
+  const oppMaxByTrack = { science: 0, trade: 0, politics: 0 };
+  if (isCk) {
+    for (const op of game.players) {
+      if (op.id === player.id) continue;
+      for (const tk of ['science', 'trade', 'politics']) {
+        const olv = op.cityTracks?.[tk] || 0;
+        if (olv > oppMaxByTrack[tk]) oppMaxByTrack[tk] = olv;
+      }
+    }
+  }
+  // 開発Lvに応じた交易品の有効度（Lv0〜3=1.0、Lv4は競合あり0.4/なし0.1、Lv5=0.0。商業Lv3なら2:1素材として最低0.25）
+  const commUsefulness = (tk) => {
+    if (!isCk) return 0;
+    const lv = tk === 'science' ? ckScienceLv : (tk === 'trade' ? ckTradeLv : ckPoliticsLv);
+    let base = 1.0;
+    if (lv >= 5) base = 0.0;
+    else if (lv === 4) base = oppMaxByTrack[tk] >= 3 ? 0.4 : 0.1;
+    if (ckTradeLv >= 3) base = Math.max(base, 0.25);
+    return base;
+  };
+  const useSci = commUsefulness('science');
+  const useTrd = commUsefulness('trade');
+  const usePol = commUsefulness('politics');
+
   for (const v of game.board.vertices) {
     if (v.owner !== player.id) continue;
     const mult = v.building === 'city' ? 2 : 1;
@@ -175,20 +204,24 @@ function extractPlayerFeatures(game, player, observerId = null) {
         prodTotal += p;
         if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
         if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
-        if (isCk && v.building === 'city' && (h.terrain === 'wood' || h.terrain === 'sheep' || h.terrain === 'ore')) {
-          // 森(紙)は特に価値が高い
-          ckCommProd += (DICE_PIPS[h.number] || 0) * (h.terrain === 'wood' ? 1.25 : 1.0);
+        if (isCk && v.building === 'city') {
+          if (h.terrain === 'wood') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.25 * useSci;
+          else if (h.terrain === 'sheep') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.0 * useTrd;
+          else if (h.terrain === 'ore') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.0 * usePol;
         }
       }
     }
   }
 
   const resTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
-  const commTotal = isCk && player.commodities
-    ? Object.values(player.commodities).reduce((s, v) => s + (v || 0), 0)
-    : 0;
+  const paperCnt = isCk ? (player.commodities?.paper || 0) : 0;
+  const clothCnt = isCk ? (player.commodities?.cloth || 0) : 0;
+  const coinCnt = isCk ? (player.commodities?.coin || 0) : 0;
+  const commTotal = paperCnt + clothCnt + coinCnt;
+  const usefulCommTotal = paperCnt * useSci + clothCnt * useTrd + coinCnt * usePol;
+  const ckDeadCommHand = Math.round(Math.max(0, commTotal - usefulCommTotal) * 100) / 100;
   const handTotal = resTotal + commTotal;
-  const handWheatOre = (player.resources.wheat || 0) + (player.resources.ore || 0) + commTotal;
+  const handWheatOre = Math.round(((player.resources.wheat || 0) + (player.resources.ore || 0) + usefulCommTotal) * 100) / 100;
   const resDiversity = RESOURCES.filter((r) => (player.resources[r] || 0) > 0).length;
   const handLimit = isCk ? 7 + (player.cityWalls || 0) * 2 : 7;
   const burstRisk = handTotal > handLimit ? (handTotal - handLimit) : 0;
@@ -199,9 +232,6 @@ function extractPlayerFeatures(game, player, observerId = null) {
         ? player.devCards.filter((c) => !c.played && c.type !== 'vp').length
         : player.devCards.filter((c) => !c.played).length);
 
-  const ckScienceLv = isCk ? (player.cityTracks?.science || 0) : 0;
-  const ckTradeLv = isCk ? (player.cityTracks?.trade || 0) : 0;
-  const ckPoliticsLv = isCk ? (player.cityTracks?.politics || 0) : 0;
   const ckAqueduct = ckScienceLv >= 3 ? 1 : 0;
   let ckActiveKnightStr = 0;
   let ckTotalKnightStr = 0;
@@ -252,7 +282,7 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckMetroRaceLead = myMaxTrack - oppMaxTrack;
     ckDefenderRaceLead = ckActiveKnightStr - oppMaxKnight;
   }
-  const ckCommHandTotal = commTotal;
+  const ckCommHandTotal = Math.round(usefulCommTotal * 100) / 100;
 
   // 序盤係数（T1=1.0 -> T9以降=0.0）＆終盤リーチ係数
   const turn = Math.max(1, game.turnNumber || 1);
@@ -394,6 +424,7 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckUnlockedTracks,
     ckPoliticsLv3,
     ckUsefulLv5,
+    ckDeadCommHand,
   };
 }
 
@@ -422,7 +453,7 @@ const FEATURE_SCALES = {
   ckHasMerchant: 1, ckMerchantSynergy: 10, ckTrackMax: 5, ckTrackFocus: 30,
   ckMetroCount: 2, ckProgCardValue: 5, ckDefenderVP: 3, ckTradeLv3Synergy: 8,
   harborProdSynergy: 12, ckCityCommSynergy: 36, ckKnightDeficit: 3, vpLeadSquared: 12,
-  ckProgDrawProb: 2.5, ckUnlockedTracks: 3, ckPoliticsLv3: 1, ckUsefulLv5: 2,
+  ckProgDrawProb: 2.5, ckUnlockedTracks: 3, ckPoliticsLv3: 1, ckUsefulLv5: 2, ckDeadCommHand: 4,
 };
 
 function featuresToVec(features, featureList = FEATURE_NAMES) {
