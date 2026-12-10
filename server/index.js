@@ -252,7 +252,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
-    const valid = ['new_shores', 'four_islands', 'through_desert', 'fog_islands'];
+    const valid = ['new_shores', 'four_islands', 'through_desert', 'fog_islands', 'forgotten_tribe', 'cloth_for_catan', 'pirate_islands', 'new_world'];
     if (!valid.includes(data?.scenario)) return cb?.({ ok: false, error: '無効なマップです' });
     room.seafarersScenario = data.scenario;
     const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';

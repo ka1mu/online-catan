@@ -191,7 +191,7 @@ class CatanGame {
       shipsLeft: PIECE_LIMITS.ship,
       settlementsLeft: PIECE_LIMITS.settlement,
       citiesLeft: PIECE_LIMITS.city,
-      discoveredIslands: (this.isSeafarers && (this.seafarersScenario === 'four_islands' || this.seafarersScenario === 'fog_islands')) ? [] : [0], // 初期島は除外、新島初上陸で各+2VP
+      discoveredIslands: (this.isSeafarers && ['four_islands', 'fog_islands', 'cloth_for_catan', 'new_world'].includes(this.seafarersScenario)) ? [] : [0], // 初期島は除外、新島初上陸で各+2VP
       islandBonusVP: 0,
       longestRoadLength: 0,
       luck: createPlayerLuck(),
@@ -527,7 +527,7 @@ class CatanGame {
   }
 
   getValidSetupSettlements() {
-    const startMainOnly = this.isSeafarers && (this.seafarersScenario === 'new_shores' || this.seafarersScenario === 'through_desert');
+    const startMainOnly = this.isSeafarers && ['new_shores', 'through_desert', 'forgotten_tribe', 'pirate_islands'].includes(this.seafarersScenario);
     return this.board.vertices
       .filter((v) => {
         if (!v.isLand) return false;
@@ -907,6 +907,7 @@ class CatanGame {
           this.pendingDiscards[pl.id] = Math.floor(cnt / 2);
         }
       }
+      this.postDiscardPhase = null;
       this.postRobberPhase = 'main';
       if (Object.keys(this.pendingDiscards).length > 0) {
         const names = Object.keys(this.pendingDiscards)
@@ -3000,6 +3001,7 @@ class CatanGame {
       this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
       this.freeRoadsToPlace = avail;
+      this.postDiscardPhase = null;
       this.postRobberPhase = 'main';
       this.phase = 'road_building';
       this.addLog(`🛤️ ${p.name} が【街道建設】を発動！（無料街道 ${avail}本）`);
@@ -3033,6 +3035,7 @@ class CatanGame {
       this._consumeProgressCard(p, idx);
       this._clearUndo();
       this.ck.bishopActive = true;
+      this.postDiscardPhase = null;
       this.postRobberPhase = 'main';
       this.phase = 'robber_move';
       this.addLog(`⛪ ${p.name} が【司教】を発動！盗賊を移動すると隣接する他プレイヤー全員から1枚ずつ奪えます。`);
@@ -3056,7 +3059,8 @@ class CatanGame {
       const canReplace = this.getValidRoads(p.id).length > 0 || (this.isSeafarers && this.getValidShips(p.id).length > 0);
       if (roadOwner && roadOwner.id === p.id && canReplace) {
         this.freeRoadsToPlace = 1;
-        this.postRobberPhase = 'main';
+        this.postDiscardPhase = null;
+      this.postRobberPhase = 'main';
         this.phase = 'road_building';
         this.addLog(`🤝 ${p.name} が【外交官】で自分の${wasShip ? '船' : '街道'}を回収！好きな場所に無料で1本置き直せます。`);
         this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が自分の${wasShip ? '船' : '街道'}を付け替え！`, 'blue');

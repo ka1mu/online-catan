@@ -255,6 +255,10 @@ const SEAFARERS_SCENARIOS = [
   { id: 'four_islands', icon: '⛵', name: '四つの島' },
   { id: 'through_desert', icon: '🏜️', name: '砂漠を越えて' },
   { id: 'fog_islands', icon: '🌫️', name: '霧の島' },
+  { id: 'forgotten_tribe', icon: '🗿', name: '忘却の部族' },
+  { id: 'cloth_for_catan', icon: '🧵', name: 'カタンの布' },
+  { id: 'pirate_islands', icon: '☠️', name: '海賊の島' },
+  { id: 'new_world', icon: '🌍', name: '新世界（ランダム）' },
 ];
 
 function assignNumbersNo68Adj(hexes, coordToHex, tokens) {
@@ -283,11 +287,10 @@ function assignNumbersNo68Adj(hexes, coordToHex, tokens) {
   }
 }
 
-// 航海者版（Seafarers）公式シナリオ4マップ（半径3＝37ヘクス）
-// scenario: 'new_shores' | 'four_islands' | 'through_desert' | 'fog_islands'
+// 航海者版（Seafarers）公式シナリオ8マップ（半径3＝37ヘクス）
 function generateSeafarersBoard(options = {}) {
   const SF_HEX_SIZE = 44;
-  const validScenarios = ['new_shores', 'four_islands', 'through_desert', 'fog_islands'];
+  const validScenarios = ['new_shores', 'four_islands', 'through_desert', 'fog_islands', 'forgotten_tribe', 'cloth_for_catan', 'pirate_islands', 'new_world'];
   const scenario = validScenarios.includes(options?.seafarersScenario) ? options.seafarersScenario : 'new_shores';
 
   const coords = [];
@@ -391,6 +394,141 @@ function generateSeafarersBoard(options = {}) {
     });
     numberTokens = [3, 3, 4, 4, 5, 5, 6, 8, 9, 9, 10, 10, 11, 12];
     harborIslandFilter = (h) => h.islandId === 0 || h.islandId === 1;
+  } else if (scenario === 'forgotten_tribe') {
+    // ⑤ 忘却の部族（The Forgotten Tribe）：中央を横切る細長い本島(12)＋外周に4つの部族小島(各2＝計8、金鉱2)
+    const mainKeys = new Set([
+      '-3,1', '-2,1', '-1,1', '0,0', '1,0', '2,-1',
+      '-2,0', '-1,0', '0,-1', '1,-1', '-1,2', '0,1',
+    ]);
+    const t1 = new Set(['0,-3', '1,-3']);   // 北の部族島
+    const t2 = new Set(['3,-3', '3,-2']);   // 北東の部族島
+    const t3 = new Set(['2,1', '3,0']);     // 南東の部族島
+    const t4 = new Set(['-3,3', '-2,3']);   // 南西の部族島
+    const mainT = shuffle(['wood', 'wood', 'wood', 'brick', 'brick', 'sheep', 'sheep', 'sheep', 'wheat', 'wheat', 'ore', 'desert']);
+    const tr1 = shuffle(['gold', 'ore']);
+    const tr2 = shuffle(['wheat', 'sheep']);
+    const tr3 = shuffle(['gold', 'wood']);
+    const tr4 = shuffle(['ore', 'brick']);
+    let mi = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (mainKeys.has(k)) { islandId = 0; terrain = mainT[mi++]; }
+      else if (t1.has(k)) { islandId = 1; terrain = tr1[a1++]; }
+      else if (t2.has(k)) { islandId = 2; terrain = tr2[a2++]; }
+      else if (t3.has(k)) { islandId = 3; terrain = tr3[a3++]; }
+      else if (t4.has(k)) { islandId = 4; terrain = tr4[a4++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    harborIslandFilter = (h) => h.islandId === 0;
+  } else if (scenario === 'cloth_for_catan') {
+    // ⑥ カタンの布（Cloth for Catan）：東西の2大本島(各8＝16)＋中央海峡に浮かぶ交易小島2つ(各2＝4、金鉱2)
+    const westKeys = new Set(['-3,0', '-3,1', '-3,2', '-3,3', '-2,-1', '-2,0', '-2,1', '-2,2']);
+    const eastKeys = new Set(['3,-3', '3,-2', '3,-1', '3,0', '2,-2', '2,-1', '2,0', '2,1']);
+    const midNorth = new Set(['0,-3', '0,-2']);
+    const midSouth = new Set(['0,2', '0,3']);
+    const westT = shuffle(['wood', 'wood', 'brick', 'brick', 'sheep', 'wheat', 'wheat', 'ore']);
+    const eastT = shuffle(['wood', 'brick', 'sheep', 'sheep', 'wheat', 'ore', 'ore', 'desert']);
+    const mnT = shuffle(['gold', 'sheep']);
+    const msT = shuffle(['gold', 'wheat']);
+    let wi = 0, ei = 0, mni = 0, msi = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (westKeys.has(k)) { islandId = 0; terrain = westT[wi++]; }
+      else if (eastKeys.has(k)) { islandId = 1; terrain = eastT[ei++]; }
+      else if (midNorth.has(k)) { islandId = 2; terrain = mnT[mni++]; }
+      else if (midSouth.has(k)) { islandId = 3; terrain = msT[msi++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    harborIslandFilter = (h) => h.islandId === 0 || h.islandId === 1;
+  } else if (scenario === 'pirate_islands') {
+    // ⑦ 海賊の島（The Pirate Islands）：西の縦長本島(12)＋東の海賊諸島3島(計9、金鉱3・鉄多め)
+    const mainKeys = new Set([
+      '-3,0', '-3,1', '-3,2', '-3,3',
+      '-2,-1', '-2,0', '-2,1', '-2,2',
+      '-1,-2', '-1,-1', '-1,0', '-1,1',
+    ]);
+    const p1 = new Set(['1,-3', '2,-3', '2,-2']);   // 北東海賊島
+    const p2 = new Set(['2,0', '3,-1', '3,0']);     // 東海賊島
+    const p3 = new Set(['0,2', '1,2', '0,3']);      // 南海賊島
+    const mainT = shuffle(['wood', 'wood', 'wood', 'brick', 'brick', 'brick', 'sheep', 'sheep', 'wheat', 'wheat', 'ore', 'desert']);
+    const pt1 = shuffle(['gold', 'ore', 'wheat']);
+    const pt2 = shuffle(['gold', 'ore', 'sheep']);
+    const pt3 = shuffle(['gold', 'wood', 'ore']);
+    let mi = 0, b1 = 0, b2 = 0, b3 = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (mainKeys.has(k)) { islandId = 0; terrain = mainT[mi++]; }
+      else if (p1.has(k)) { islandId = 1; terrain = pt1[b1++]; }
+      else if (p2.has(k)) { islandId = 2; terrain = pt2[b2++]; }
+      else if (p3.has(k)) { islandId = 3; terrain = pt3[b3++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    harborIslandFilter = (h) => h.islandId === 0;
+  } else if (scenario === 'new_world') {
+    // ⑧ 新世界（New World）：毎回島の形がランダムに生成される可変諸島マップ（陸20＋霧4＋海13、BFSで島ID自動判定）
+    const pool = shuffle([
+      'wood', 'wood', 'wood', 'wood',
+      'brick', 'brick', 'brick',
+      'sheep', 'sheep', 'sheep', 'sheep',
+      'wheat', 'wheat', 'wheat', 'wheat',
+      'ore', 'ore', 'ore',
+      'gold', 'gold',
+      'fog', 'fog', 'fog', 'fog',
+      'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea', 'sea',
+    ]);
+    const fogHidden = shuffle(['gold', 'ore', 'wheat', 'sea']);
+    const fogNums = shuffle([4, 5, 9, 10]);
+    let fi = 0, fni = 0;
+    hexes = coords.map((c, idx) => {
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      const t = pool[idx];
+      let fog = false, hiddenTerrain = null, hiddenNumber = null;
+      if (t === 'fog') {
+        fog = true;
+        hiddenTerrain = fogHidden[fi++];
+        hiddenNumber = hiddenTerrain === 'sea' ? null : fogNums[fni++];
+      }
+      return {
+        id: idx, q: c.q, r: c.r,
+        x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+        terrain: t, islandId: -1, number: null,
+        fog, hiddenTerrain, hiddenNumber,
+        vertexIds: [], edgeIds: [],
+      };
+    });
+    // BFSで連結した公開陸地に自動で islandId (0, 1, 2, ...) を割り当て
+    const cmap = new Map(hexes.map((h) => [hexKey(h.q, h.r), h]));
+    let nextIsl = 0;
+    for (const h of hexes) {
+      if (h.terrain === 'sea' || h.terrain === 'fog' || h.islandId >= 0) continue;
+      const q = [h];
+      h.islandId = nextIsl;
+      while (q.length > 0) {
+        const cur = q.shift();
+        for (const [dq, dr] of AXIAL_DIRS) {
+          const nb = cmap.get(hexKey(cur.q + dq, cur.r + dr));
+          if (nb && nb.terrain !== 'sea' && nb.terrain !== 'fog' && nb.islandId < 0) {
+            nb.islandId = nextIsl;
+            q.push(nb);
+          }
+        }
+      }
+      nextIsl++;
+    }
+    for (const h of hexes) {
+      if (h.fog && h.hiddenTerrain !== 'sea') h.islandId = nextIsl;
+    }
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+    harborIslandFilter = (h) => h.islandId >= 0 && !h.fog;
   } else {
     // ① 新天地へ（Heading for New Shores）：本島14＋離れ小島3つ計8＋海15（黄金の川×2）
     const mainIslandKeys = new Set([

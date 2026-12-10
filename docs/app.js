@@ -520,10 +520,11 @@
   if ($('btn-mode-seafarers')) $('btn-mode-seafarers').addEventListener('click', () => selectGameMode('seafarers'));
   if ($('btn-mode-ck-seafarers')) $('btn-mode-ck-seafarers').addEventListener('click', () => selectGameMode('ck_seafarers'));
 
+  const SF_SCENARIO_IDS = ['new_shores', 'four_islands', 'through_desert', 'fog_islands', 'forgotten_tribe', 'cloth_for_catan', 'pirate_islands', 'new_world'];
   const SF_SCENARIO_LABELS = {
-    ja: { title: '🗺️ 航海者シナリオマップ', new_shores: '🏝️ 新天地へ', four_islands: '⛵ 四つの島', through_desert: '🏜️ 砂漠を越えて', fog_islands: '🌫️ 霧の島' },
-    en: { title: '🗺️ Seafarers Scenario Map', new_shores: '🏝️ New Shores', four_islands: '⛵ Four Islands', through_desert: '🏜️ Through Desert', fog_islands: '🌫️ Fog Islands' },
-    es: { title: '🗺️ Mapa de Navegantes', new_shores: '🏝️ Nuevas Costas', four_islands: '⛵ Cuatro Islas', through_desert: '🏜️ Por el Desierto', fog_islands: '🌫️ Islas de Niebla' },
+    ja: { title: '🗺️ 航海者シナリオマップ（全8種）', new_shores: '🏝️ 新天地へ', four_islands: '⛵ 四つの島', through_desert: '🏜️ 砂漠を越えて', fog_islands: '🌫️ 霧の島', forgotten_tribe: '🗿 忘却の部族', cloth_for_catan: '🧵 カタンの布', pirate_islands: '☠️ 海賊の島', new_world: '🌍 新世界' },
+    en: { title: '🗺️ Seafarers Scenario Map (8 Maps)', new_shores: '🏝️ New Shores', four_islands: '⛵ Four Islands', through_desert: '🏜️ Through Desert', fog_islands: '🌫️ Fog Islands', forgotten_tribe: '🗿 Forgotten Tribe', cloth_for_catan: '🧵 Cloth for Catan', pirate_islands: '☠️ Pirate Islands', new_world: '🌍 New World' },
+    es: { title: '🗺️ Mapa de Navegantes (8 Mapas)', new_shores: '🏝️ Nuevas Costas', four_islands: '⛵ Cuatro Islas', through_desert: '🏜️ Por el Desierto', fog_islands: '🌫️ Islas de Niebla', forgotten_tribe: '🗿 Tribu Olvidada', cloth_for_catan: '🧵 Telas para Catan', pirate_islands: '☠️ Islas Pirata', new_world: '🌍 Nuevo Mundo' },
   };
   function selectSfScenario(scenario) {
     socket.emit('set_sf_scenario', { scenario }, (res) => {
@@ -533,7 +534,7 @@
       showToast(`${lbl}`, true);
     });
   }
-  ['new_shores', 'four_islands', 'through_desert', 'fog_islands'].forEach((sc) => {
+  SF_SCENARIO_IDS.forEach((sc) => {
     const el = $(`btn-sf-${sc}`);
     if (el) el.addEventListener('click', () => selectSfScenario(sc));
   });
@@ -849,7 +850,7 @@
       const sl = SF_SCENARIO_LABELS[lang] || SF_SCENARIO_LABELS.ja;
       if ($('sf-scenario-title')) $('sf-scenario-title').textContent = sl.title;
       const curSc = lobby.seafarersScenario || 'new_shores';
-      ['new_shores', 'four_islands', 'through_desert', 'fog_islands'].forEach((sc) => {
+      SF_SCENARIO_IDS.forEach((sc) => {
         const b = $(`btn-sf-${sc}`);
         if (!b) return;
         b.textContent = sl[sc];
@@ -1213,11 +1214,17 @@
       if (e.type === 'ship') {
         const mx = (e.x1 + e.x2) / 2;
         const my = (e.y1 + e.y2) / 2;
-        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="8" stroke-dasharray="6 4" stroke-linecap="round" />`;
-        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="4.5" stroke-dasharray="6 4" stroke-linecap="round" />`;
-        html += `<g transform="translate(${mx},${my})" pointer-events="none">
-          <circle r="10.5" fill="${pl.color.hex}" stroke="#f8fafc" stroke-width="1.8" />
-          <text y="4" text-anchor="middle" font-size="12">⛵</text>
+        let deg = Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180 / Math.PI;
+        if (deg > 90) deg -= 180;
+        if (deg < -90) deg += 180;
+        // 航路ライン（控えめなガイド線）＋ 街道と同じボードゲーム風・プレイヤー色の船コマSVG
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="5.5" stroke-dasharray="4 5" stroke-linecap="round" opacity="0.6" />`;
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="2.6" stroke-dasharray="4 5" stroke-linecap="round" opacity="0.85" />`;
+        html += `<g transform="translate(${mx},${my}) rotate(${deg.toFixed(1)})" pointer-events="none">
+          <path d="M -14,1 L 14,1 L 10,7.5 L -10,7.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round" />
+          <path d="M -1,0.5 L -1,-10.5 L 10,0.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.9" stroke-linejoin="round" />
+          <path d="M -3,0.5 L -3,-7.5 L -10.5,0.5 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round" />
+          <line x1="-1.8" y1="-11" x2="-1.8" y2="1" stroke="#f8fafc" stroke-width="1.4" stroke-linecap="round" />
         </g>`;
       } else {
         html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;
@@ -2263,11 +2270,15 @@
             <div>・<strong>🏝️ New Island Bonus (+2 VP)</strong>: The first time you build a settlement on an island other than your starting island, you immediately gain <strong>+2 VP</strong> (once per island per player).</div>
           </div>
           <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
-            <h4 style="margin-bottom:4px">🗺️ 4 Official Seafarers Scenario Maps</h4>
-            <div>・<strong>🏝️ New Shores</strong>: Large main island + 3 distant gold islands (+2 VP per new island).</div>
-            <div>・<strong>⛵ Four Islands</strong>: 4 separate islands around a central sea; sail to other islands for +2 VP.</div>
-            <div>・<strong>🏜️ Through the Desert</strong>: A desert belt splits the main landmass; cross it or sail to the gold island for +2 VP.</div>
-            <div>・<strong>🌫️ Fog Islands</strong>: Central sea is hidden under fog! Reaching a fog hex with a ship/road reveals a random tile (resource, gold, or sea) and grants an instant discovery resource.</div>
+            <h4 style="margin-bottom:4px">🗺️ 8 Official Seafarers Scenario Maps</h4>
+            <div>・<strong>🏝️ New Shores</strong>: Main island + 3 distant gold islands (+2 VP per new island).</div>
+            <div>・<strong>⛵ Four Islands</strong>: 4 separate islands around a central sea (+2 VP per new island).</div>
+            <div>・<strong>🏜️ Through the Desert</strong>: Desert belt splits the landmass; cross it or sail to the gold island (+2 VP).</div>
+            <div>・<strong>🌫️ Fog Islands</strong>: Central sea hidden under fog; reaching a fog hex reveals a random tile + instant resource!</div>
+            <div>・<strong>🗿 Forgotten Tribe</strong>: Long central island + 4 outer tribal islands with gold (+2 VP each).</div>
+            <div>・<strong>🧵 Cloth for Catan</strong>: Twin east/west main islands + 2 rich central trade islands (+2 VP).</div>
+            <div>・<strong>☠️ Pirate Islands</strong>: Western mainland + 3 eastern pirate stronghold islands (3 gold fields!).</div>
+            <div>・<strong>🌍 New World</strong>: Fully randomized archipelago with fog hexes every game!</div>
           </div>`;
       } else if (lang === 'es') {
         bodyHtml = `
@@ -2285,11 +2296,15 @@
             <div>・<strong>🏝️ Bono de Isla Nueva (+2 PV)</strong>: La primera vez que fundas un poblado en una isla distinta a tu isla inicial ganas <strong>+2 PV</strong> por cada isla nueva.</div>
           </div>
           <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
-            <h4 style="margin-bottom:4px">🗺️ 4 Mapas Oficiales de Navegantes</h4>
-            <div>・<strong>🏝️ Nuevas Costas</strong>: Isla principal + 3 islas lejanas con oro (+2 PV por isla nueva).</div>
-            <div>・<strong>⛵ Cuatro Islas</strong>: 4 islas separadas por mar; navega a otras islas para ganar +2 PV.</div>
-            <div>・<strong>🏜️ Por el Desierto</strong>: Una franja de desierto divide la isla principal; crúzala o navega a la isla de oro para +2 PV.</div>
-            <div>・<strong>🌫️ Islas de Niebla</strong>: El mar central está cubierto de niebla. Al llegar con un barco/camino se revela un hexágono al azar y recibes 1 recurso de descubrimiento al instante.</div>
+            <h4 style="margin-bottom:4px">🗺️ 8 Mapas Oficiales de Navegantes</h4>
+            <div>・<strong>🏝️ Nuevas Costas</strong>: Isla principal + 3 islas con oro (+2 PV por isla nueva).</div>
+            <div>・<strong>⛵ Cuatro Islas</strong>: 4 islas separadas por mar (+2 PV por isla nueva).</div>
+            <div>・<strong>🏜️ Por el Desierto</strong>: Una franja de desierto divide la isla principal (+2 PV al cruzar o navegar).</div>
+            <div>・<strong>🌫️ Islas de Niebla</strong>: El mar central está cubierto de niebla; al llegar revelas un hexágono al azar + 1 recurso.</div>
+            <div>・<strong>🗿 Tribu Olvidada</strong>: Isla central alargada + 4 islas tribales exteriores con oro (+2 PV c/u).</div>
+            <div>・<strong>🧵 Telas para Catan</strong>: 2 grandes islas (este/oeste) + 2 islas comerciales centrales con oro (+2 PV).</div>
+            <div>・<strong>☠️ Islas Pirata</strong>: Continente oeste + 3 islas pirata al este (¡3 ríos de oro!).</div>
+            <div>・<strong>🌍 Nuevo Mundo</strong>: Archipiélago 100% aleatorio con niebla en cada partida.</div>
           </div>`;
       } else {
         bodyHtml = `
@@ -2307,11 +2322,15 @@
             <div>・<strong>🏝️ 新島開拓ボーナス（+2VP）</strong>：初期配置した島以外の新しい島に初めて開拓地を建てると、その島ごとに<strong>即時 +2VP</strong> を獲得します！</div>
           </div>
           <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
-            <h4 style="margin-bottom:4px">🗺️ 4つの公式シナリオマップ（ロビーで選択可能）</h4>
+            <h4 style="margin-bottom:4px">🗺️ 8つの公式シナリオマップ（ロビーで選択可能）</h4>
             <div>・<strong>🏝️ 新天地へ</strong>：本島＋海を隔てた3つの小島（黄金の川×2）。海を渡って新島を開拓しよう！</div>
             <div>・<strong>⛵ 四つの島</strong>：四隅に独立した4つの島。他の島へ渡って開拓するたびに+2VP！</div>
             <div>・<strong>🏜️ 砂漠を越えて</strong>：本島を分断する砂漠帯の向こう側や黄金小島を開拓すると+2VP！</div>
-            <div>・<strong>🌫️ 霧の島</strong>：中央の未開エリアが霧に包まれています。船や街道で到達すると霧が晴れてランダムな地形（資源・黄金の川・海）が公開され、陸地なら探検ボーナスで資源1枚を即獲得！</div>
+            <div>・<strong>🌫️ 霧の島</strong>：中央の未開エリアが霧に包まれています。船や街道で到達すると霧が晴れてランダム地形が公開され、陸地なら探検ボーナスで資源1枚を即獲得！</div>
+            <div>・<strong>🗿 忘却の部族</strong>：細長い中央本島＋外周の4つの部族小島（黄金の川×2・各+2VP）。</div>
+            <div>・<strong>🧵 カタンの布</strong>：東西2つの大きな本島＋中央海峡の交易小島2つ（黄金の川×2・各+2VP）。</div>
+            <div>・<strong>☠️ 海賊の島</strong>：西の本島＋東の海賊諸島3つ（黄金の川×3・鉄豊富！）。</div>
+            <div>・<strong>🌍 新世界（ランダム）</strong>：毎回島の形そのものがランダムに生成される霧あり諸島マップ！</div>
           </div>`;
       }
     } else if (helpTab === 'main' && !isCk) {
@@ -2538,14 +2557,21 @@
     const g = state.game;
     const isMyTurn = g.currentPlayerId === state.me.id;
 
+    // フェーズと矛盾して残っている必須モーダルを必ず先に掃除（フリーズ完全防止）
+    const discardNeed = g.pendingDiscards?.[state.me.id] || 0;
+    if (state.modalType === 'discard' && !(g.phase === 'discard' && discardNeed > 0)) closeModal('discard');
+    if (state.modalType === 'barbarian_city' && !(g.phase === 'ck_barbarian_city' && (g.ck?.pendingBarbarianCity || []).includes(state.me.id))) closeModal('barbarian_city');
+    if (state.modalType === 'spy_steal' && !(g.phase === 'ck_spy_steal' && isMyTurn)) closeModal('spy_steal');
+    if (state.modalType === 'progress_discard' && !(g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id))) closeModal('progress_discard');
+    if (state.modalType === 'sf_gold' && !(g.phase === 'sf_gold' && (g.sf?.pendingGold?.[state.me.id] || 0) > 0)) closeModal('sf_gold');
+    if (state.modalType === 'aqueduct' && !(g.phase === 'ck_aqueduct' && (g.ck?.pendingAqueduct || []).includes(state.me.id))) closeModal('aqueduct');
+    if (state.modalType === 'steal' && !state.stealAnimating && !(g.phase === 'robber_steal' && isMyTurn && g.stealTargets.length > 0)) closeModal('steal');
+
     // 1. 7バースト破棄（サイコロが7に止まって見えるまで待ってから開く）
-    const discardNeed = g.pendingDiscards[state.me.id];
     if (g.phase === 'discard' && discardNeed > 0) {
       if (state.diceRolling) return;
       if (state.modalType !== 'discard') openDiscardModal(discardNeed);
       return;
-    } else if (state.modalType === 'discard') {
-      closeModal();
     }
 
     // 1.3. 騎士カタン：蛮族襲来で破壊する都市を自分で選択
@@ -2663,15 +2689,44 @@
       `);
     };
 
-    window._toggleDiscardMin = () => { minimized = !minimized; render(); };
+    let submitting = false;
+    window._toggleDiscardMin = () => {
+      if (!state.game || state.game.phase !== 'discard' || !(state.game.pendingDiscards?.[state.me.id] > 0)) {
+        closeModal('discard');
+        return;
+      }
+      minimized = !minimized;
+      render();
+    };
     window._stepDiscard = (k, d) => {
+      if (!state.game || state.game.phase !== 'discard' || !(state.game.pendingDiscards?.[state.me.id] > 0)) {
+        closeModal('discard');
+        return;
+      }
       const next = counts[k] + d;
       if (next < 0 || next > cardCount(meP, k)) return;
       counts[k] = next;
       render();
     };
     window._submitDiscard = () => {
-      sendAction({ type: 'discard_resources', discards: counts }, () => closeModal('discard'));
+      if (submitting) return;
+      if (!state.game || state.game.phase !== 'discard' || !(state.game.pendingDiscards?.[state.me.id] > 0)) {
+        closeModal('discard');
+        checkAutoModals();
+        return;
+      }
+      submitting = true;
+      sendAction(
+        { type: 'discard_resources', discards: counts },
+        () => { submitting = false; closeModal('discard'); },
+        () => {
+          submitting = false;
+          if (!state.game || state.game.phase !== 'discard' || !(state.game.pendingDiscards?.[state.me.id] > 0)) {
+            closeModal('discard');
+            checkAutoModals();
+          }
+        }
+      );
     };
     render();
   }
