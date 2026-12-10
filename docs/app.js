@@ -316,6 +316,8 @@
     };
 
     state.diceRolling = true;
+    const rollBtn = $('act-roll');
+    if (rollBtn) rollBtn.disabled = true;
     renderStage(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6), true, false);
     diceAnimTimer = setInterval(() => {
       ticks += 1;
@@ -795,6 +797,12 @@
         triggerMyTurnFx(state.game);
       }
 
+      // ロール以外のフェーズに遷移したらアニメ中であっても即座にサイコロボタンを無効化
+      const rollBtnNow = $('act-roll');
+      if (rollBtnNow && state.game.phase !== 'pre_roll' && state.game.phase !== 'order_roll') {
+        rollBtnNow.disabled = true;
+      }
+
       // 新しいサイコロロール発生時：転がり終わるまで手札・資源・盤面の更新を保留（ネタバレ完全防止）
       if (state.game.lastDice && state.game.lastDice.seq > state.lastAnimatedRollSeq) {
         triggerDiceEffect(state.game.lastDice);
@@ -1225,12 +1233,12 @@
         let deg = Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180 / Math.PI;
         if (deg > 90) deg -= 180;
         if (deg < -90) deg += 180;
-        // 背景線なし・横長の船体＋細い帆・すべてプレイヤー色の船コマSVG
+        // 背景線なし・横長＆しっかり太めの船体＋シャープな帆・すべてプレイヤー色の船コマSVG
         html += `<g transform="translate(${mx},${my}) rotate(${deg.toFixed(1)})" pointer-events="none">
-          <path d="M -21,0.5 L 21,0.5 L 15,5.8 L -15,5.8 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.9" stroke-linejoin="round" />
-          <path d="M -0.5,0 L -0.5,-9.5 L 6.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.7" stroke-linejoin="round" />
-          <path d="M -2.5,0 L -2.5,-7.0 L -7.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.7" stroke-linejoin="round" />
-          <line x1="-1.5" y1="-10" x2="-1.5" y2="1" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" />
+          <path d="M -21,0.5 L 21,0.5 L 15,7.2 L -15,7.2 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.3" stroke-linejoin="round" />
+          <path d="M -0.5,0.5 L -0.5,-10.0 L 8.5,0.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.0" stroke-linejoin="round" />
+          <path d="M -2.8,0.5 L -2.8,-7.5 L -9.5,0.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.0" stroke-linejoin="round" />
+          <line x1="-1.6" y1="-10.5" x2="-1.6" y2="1" stroke="#0f172a" stroke-width="2.0" stroke-linecap="round" />
         </g>`;
       } else {
         html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;

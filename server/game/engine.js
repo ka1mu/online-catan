@@ -825,7 +825,13 @@ class CatanGame {
   // ---------------------------------------------------------------------------
   rollDice(playerId, forcedDice = null) {
     this.assertTurn(playerId);
-    if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
+    if (this.phase !== 'pre_roll') {
+      // 同ターン内の二重タップ／遅延送信ならエラーにせず直前の出目を返す
+      if (this.lastDice && this.lastDice.kind === 'turn' && this.lastDice.rollerName === this.currentPlayer().name) {
+        return this.lastDice;
+      }
+      throw new Error(`今はサイコロを振れません（現在: ${this.phase}）`);
+    }
     this._clearUndo();
 
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
@@ -1959,10 +1965,15 @@ class CatanGame {
       this.ck.bishopActive = false;
       this.ck.freeKnightLevel = 0;
       this.ck.freeKnightActive = false;
+      this.ck.pendingAqueduct = [];
     }
     if (this.isSeafarers && this.sf) {
       this.sf.shipMovedThisTurn = false;
+      this.sf.pendingGold = {};
+      this.sf.postGoldPhase = null;
     }
+    this.pendingDiscards = {};
+    this.postDiscardPhase = null;
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
     if (this.currentPlayerIndex === 0) this.turnNumber += 1;
     this.phase = 'pre_roll';

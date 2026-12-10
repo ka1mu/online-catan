@@ -7883,7 +7883,13 @@ class CatanGame {
   // ---------------------------------------------------------------------------
   rollDice(playerId, forcedDice = null) {
     this.assertTurn(playerId);
-    if (this.phase !== 'pre_roll') throw new Error('今はサイコロを振れません');
+    if (this.phase !== 'pre_roll') {
+      // 同ターン内の二重タップ／遅延送信ならエラーにせず直前の出目を返す
+      if (this.lastDice && this.lastDice.kind === 'turn' && this.lastDice.rollerName === this.currentPlayer().name) {
+        return this.lastDice;
+      }
+      throw new Error(`今はサイコロを振れません（現在: ${this.phase}）`);
+    }
     this._clearUndo();
 
     const beforeProbs = predictWinProbs(this, VALUE_WEIGHTS);
@@ -9017,10 +9023,15 @@ class CatanGame {
       this.ck.bishopActive = false;
       this.ck.freeKnightLevel = 0;
       this.ck.freeKnightActive = false;
+      this.ck.pendingAqueduct = [];
     }
     if (this.isSeafarers && this.sf) {
       this.sf.shipMovedThisTurn = false;
+      this.sf.pendingGold = {};
+      this.sf.postGoldPhase = null;
     }
+    this.pendingDiscards = {};
+    this.postDiscardPhase = null;
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
     if (this.currentPlayerIndex === 0) this.turnNumber += 1;
     this.phase = 'pre_roll';
@@ -11373,9 +11384,10 @@ function stepBot(game, weightsByPlayerId = null) {
         const handLimitNow = 7 + (cur.cityWalls || 0) * 2;
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
-          if (lv < 5 && (cur.commodities[cm] || 0) >= lv + 1) {
+          const reqCost = Math.max(0, lv + 1 - (cur.craneDiscount ? 1 : 0));
+          if (lv < 5 && (cur.commodities[cm] || 0) >= reqCost) {
             // Lv4→5はコスト5枚と重いため、メトロポリス奪取/防衛が必要か、バースト回避のときだけ実行
-            if (lv === 4) {
+            if (lv === 4 && reqCost >= 4) {
               const curM = game.ck.metropolis[tk];
               const stealsMetro = curM && curM.ownerId !== cur.id && curM.level < 5;
               const oppThreat = game.players.some((op) => op.id !== cur.id && (op.cityTracks?.[tk] || 0) >= 3);
@@ -11385,12 +11397,19 @@ function stepBot(game, weightsByPlayerId = null) {
             return true;
           }
         }
-        // あと1枚の交易品で Lv3（水道橋等）や Lv4（メトロポリス+2VP）に到達できるなら、余剰カードで銀行貿易して即開発！
+        // あと1枚の交易品で Lv1(0→1) / Lv3(水道橋等) / Lv4(メトロポリス+2VP) に到達できるなら、余剰カードで銀行貿易して即開発！
         const ratiosCk = game.getTradeRatios(cur.id);
         for (const [tk, cm] of trackPairs) {
           const lv = cur.cityTracks[tk] || 0;
-          if (lv >= 2 && lv < 4 && (cur.commodities[cm] || 0) === lv && (game.bank[cm] || 0) > 0) {
-            const donor = [...RESOURCES, ...COMMODITIES].find((k) => k !== cm && game._getCardCount(cur, k) >= (ratiosCk[k] || 4));
+          const reqCost = Math.max(0, lv + 1 - (cur.craneDiscount ? 1 : 0));
+          if ((lv === 0 || (lv >= 2 && lv < 4)) && (cur.commodities[cm] || 0) === reqCost - 1 && (game.bank[cm] || 0) > 0) {
+            const donor = [...RESOURCES, ...COMMODITIES].find((k) => {
+              if (k === cm) return false;
+              const r = ratiosCk[k] || 4;
+              // 他の有用な交易品を壊さないように、資源または不要交易品を優先
+              if (COMMODITIES.includes(k) && game._getCardCount(cur, k) < r) return false;
+              return game._getCardCount(cur, k) >= r;
+            });
             if (donor) {
               game.bankTrade(cur.id, donor, cm);
               return true;
