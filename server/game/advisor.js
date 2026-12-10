@@ -41,7 +41,9 @@ function vertexSummary(board, vid) {
   const parts = v.hexIds.map((hid) => {
     const h = board.hexes[hid];
     if (h.terrain === 'desert') return '🏜️砂';
-    return `${RESOURCE_META[h.terrain].icon}${h.number}`;
+    if (h.terrain === 'sea') return '🌊海';
+    if (h.terrain === 'gold') return `🪙金${h.number || ''}`;
+    return `${(RESOURCE_META[h.terrain] || { icon: '❓' }).icon}${h.number}`;
   });
   const port = v.harbor ? `(${v.harbor.type === 'any' ? '3:1港' : RESOURCE_META[v.harbor.type].icon + '2:1港'})` : '';
   return `[${parts.join('/')}]${port}`;

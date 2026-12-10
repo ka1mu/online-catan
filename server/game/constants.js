@@ -37,6 +37,7 @@ const HARBOR_TYPES = [
 
 const BUILD_COSTS = {
   road:       { wood: 1, brick: 1, sheep: 0, wheat: 0, ore: 0 },
+  ship:       { wood: 1, brick: 0, sheep: 1, wheat: 0, ore: 0 },
   settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1, ore: 0 },
   city:       { wood: 0, brick: 0, sheep: 0, wheat: 2, ore: 3 },
   devCard:    { wood: 0, brick: 0, sheep: 1, wheat: 1, ore: 1 },
@@ -44,6 +45,7 @@ const BUILD_COSTS = {
 
 const PIECE_LIMITS = {
   road: 15,
+  ship: 15,
   settlement: 5,
   city: 4,
 };
@@ -73,6 +75,9 @@ const PLAYER_COLORS = [
 
 const WINNING_VP = 10;
 const CK_WINNING_VP = 13;
+const SF_WINNING_VP = 13;       // 航海者版 目標勝利点
+const CK_SF_WINNING_VP = 15;    // 騎士×航海者版（公式：目標勝利点+2）
+const SF_NEW_ISLAND_VP = 2;     // 新島初開拓ボーナス（+2 VP）
 const BANK_INITIAL_COUNT = 19;
 
 // ========== 騎士カタン（都市と騎士 / Cities & Knights）定数 ==========
@@ -181,6 +186,9 @@ module.exports = {
   PLAYER_COLORS,
   WINNING_VP,
   CK_WINNING_VP,
+  SF_WINNING_VP,
+  CK_SF_WINNING_VP,
+  SF_NEW_ISLAND_VP,
   BANK_INITIAL_COUNT,
   COMMODITIES,
   ALL_CARDS_CK,

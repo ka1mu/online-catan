@@ -229,7 +229,8 @@ io.on('connection', (socket) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
-    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
+    const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
     cb?.({ ok: true });
     broadcastRoom(room);
   });
@@ -284,10 +285,16 @@ io.on('connection', (socket) => {
     const room = rooms.get(currentRoomCode);
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
-    if (data?.mode === 'standard' || data?.mode === 'ck') {
+    const valid = ['standard', 'ck', 'seafarers', 'ck_seafarers'];
+    const prevSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    if (valid.includes(data?.mode)) {
       room.gameMode = data.mode;
     } else {
       room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+    }
+    const nextSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    if (prevSf !== nextSf) {
+      room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf });
     }
     cb?.({ ok: true, gameMode: room.gameMode });
     broadcastRoom(room);
@@ -373,6 +380,15 @@ io.on('connection', (socket) => {
         }
         case 'build_road':
           g.buildRoad(pid, payload.edgeId, g.phase === 'road_building');
+          break;
+        case 'build_ship':
+          g.buildShip(pid, payload.edgeId, g.phase === 'road_building');
+          break;
+        case 'move_ship':
+          g.moveShip(pid, payload.fromEdgeId, payload.toEdgeId);
+          break;
+        case 'choose_gold':
+          g.chooseGoldResource(pid, payload.resource);
           break;
         case 'build_settlement':
           g.buildSettlement(pid, payload.vertexId);

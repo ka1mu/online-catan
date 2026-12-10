@@ -4555,6 +4555,7 @@ const HARBOR_TYPES = [
 
 const BUILD_COSTS = {
   road:       { wood: 1, brick: 1, sheep: 0, wheat: 0, ore: 0 },
+  ship:       { wood: 1, brick: 0, sheep: 1, wheat: 0, ore: 0 },
   settlement: { wood: 1, brick: 1, sheep: 1, wheat: 1, ore: 0 },
   city:       { wood: 0, brick: 0, sheep: 0, wheat: 2, ore: 3 },
   devCard:    { wood: 0, brick: 0, sheep: 1, wheat: 1, ore: 1 },
@@ -4562,6 +4563,7 @@ const BUILD_COSTS = {
 
 const PIECE_LIMITS = {
   road: 15,
+  ship: 15,
   settlement: 5,
   city: 4,
 };
@@ -4591,6 +4593,9 @@ const PLAYER_COLORS = [
 
 const WINNING_VP = 10;
 const CK_WINNING_VP = 13;
+const SF_WINNING_VP = 13;       // 航海者版 目標勝利点
+const CK_SF_WINNING_VP = 15;    // 騎士×航海者版（公式：目標勝利点+2）
+const SF_NEW_ISLAND_VP = 2;     // 新島初開拓ボーナス（+2 VP）
 const BANK_INITIAL_COUNT = 19;
 
 // ========== 騎士カタン（都市と騎士 / Cities & Knights）定数 ==========
@@ -4699,6 +4704,9 @@ module.exports = {
   PLAYER_COLORS,
   WINNING_VP,
   CK_WINNING_VP,
+  SF_WINNING_VP,
+  CK_SF_WINNING_VP,
+  SF_NEW_ISLAND_VP,
   BANK_INITIAL_COUNT,
   COMMODITIES,
   ALL_CARDS_CK,
@@ -4748,6 +4756,9 @@ const AXIAL_DIRS = [
 ];
 
 function generateBoard(options = {}) {
+  if (options?.seafarers) {
+    return generateSeafarersBoard(options);
+  }
   const centerDesert = !!options?.centerDesert;
   // 1. 19枚のヘクス座標（半径2の六角形）
   const coords = [];
@@ -4934,15 +4945,290 @@ function generateBoard(options = {}) {
     vertices[e.v2].harbor = { type, ratio };
   });
 
+  // 標準マップでも航海者版互換プロパティを付与
+  for (const h of hexes) h.islandId = 0;
+  for (const v of vertices) {
+    v.isLand = true;
+    v.islandIds = [0];
+  }
+  for (const e of edges) {
+    e.isLand = true;
+    e.isSea = false;
+    e.isCoast = false;
+    e.type = null; // 'road' | 'ship'
+    e.builtTurn = -1;
+  }
+
   const desertHex = hexes.find((h) => h.terrain === 'desert');
 
   return {
     hexSize: HEX_SIZE,
+    isSeafarers: false,
     hexes,
     vertices,
     edges,
     harbors,
     robberHexId: desertHex ? desertHex.id : 0,
+    pirateHexId: null,
+  };
+}
+
+// 航海者版（Seafarers）諸島マップ：半径3（37ヘクス＝本島14＋離れ小島3つ計8＋海15、黄金の川×2、9港）
+function generateSeafarersBoard(options = {}) {
+  const SF_HEX_SIZE = 44;
+  const coords = [];
+  for (let r = -3; r <= 3; r++) {
+    const q1 = Math.max(-3, -r - 3);
+    const q2 = Math.min(3, -r + 3);
+    for (let q = q1; q <= q2; q++) {
+      coords.push({ q, r });
+    }
+  }
+
+  // 本島(0: 14枚) と 3つの離れ小島(1: 右上3枚, 2: 右下3枚, 3: 南西2枚) — 間に必ず海ヘクスを挟む
+  const mainIslandKeys = new Set([
+    '-3,1', '-3,2',
+    '-2,-1', '-2,0', '-2,1', '-2,2',
+    '-1,-2', '-1,-1', '-1,0', '-1,1',
+    '0,-2', '0,-1', '0,0',
+    '1,-2',
+  ]);
+  const island1Keys = new Set(['3,-3', '3,-2', '2,-3']); // 右上の小島（黄金の川あり）
+  const island2Keys = new Set(['2,1', '3,0', '1,2']);    // 右下の小島（黄金の川あり）
+  const island3Keys = new Set(['-1,3', '0,3']);          // 南の小島
+
+  const mainTerrains = shuffle([
+    'wood', 'wood', 'wood',
+    'brick', 'brick', 'brick',
+    'sheep', 'sheep', 'sheep',
+    'wheat', 'wheat', 'wheat',
+    'ore', 'ore',
+  ]);
+  // 砂漠は中央付近に1枚入れたい場合は mainTerrains の1枚を差し替えるか、今回は本島14枚のうち1枚をdesert（または centerDesert 時 (0,0) を desert）
+  const mainWithDesert = options?.centerDesert
+    ? (() => {
+        const rest = shuffle([
+          'wood', 'wood', 'wood',
+          'brick', 'brick', 'brick',
+          'sheep', 'sheep', 'sheep',
+          'wheat', 'wheat',
+          'ore', 'ore',
+        ]);
+        return { fixedDesert: '0,0', rest };
+      })()
+    : { fixedDesert: null, rest: shuffle([
+        'wood', 'wood', 'wood',
+        'brick', 'brick', 'brick',
+        'sheep', 'sheep', 'sheep',
+        'wheat', 'wheat',
+        'ore', 'ore',
+        'desert',
+      ]) };
+
+  const isl1Terrains = shuffle(['gold', 'ore', 'wheat']);
+  const isl2Terrains = shuffle(['gold', 'wood', 'sheep']);
+  const isl3Terrains = shuffle(['wheat', 'ore']);
+
+  let mi = 0, i1 = 0, i2 = 0, i3 = 0;
+  const hexes = coords.map((c, idx) => {
+    const k = hexKey(c.q, c.r);
+    const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+    let terrain = 'sea';
+    let islandId = -1;
+    if (mainIslandKeys.has(k)) {
+      islandId = 0;
+      terrain = (mainWithDesert.fixedDesert === k) ? 'desert' : mainWithDesert.rest[mi++];
+    } else if (island1Keys.has(k)) {
+      islandId = 1;
+      terrain = isl1Terrains[i1++];
+    } else if (island2Keys.has(k)) {
+      islandId = 2;
+      terrain = isl2Terrains[i2++];
+    } else if (island3Keys.has(k)) {
+      islandId = 3;
+      terrain = isl3Terrains[i3++];
+    }
+    return {
+      id: idx,
+      q: c.q,
+      r: c.r,
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      terrain,
+      islandId,
+      number: null,
+      vertexIds: [],
+      edgeIds: [],
+    };
+  });
+
+  const coordToHex = new Map(hexes.map((h) => [hexKey(h.q, h.r), h]));
+
+  // 数字チップ（陸21枚：砂漠1枚を除く）6・8隣接禁止
+  const sfNumberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 11, 12];
+  const landProdHexes = hexes.filter((h) => h.terrain !== 'sea' && h.terrain !== 'desert');
+  let validNumbers = false;
+  for (let attempt = 0; attempt < 600; attempt++) {
+    const nums = shuffle(sfNumberTokens);
+    landProdHexes.forEach((h, i) => { h.number = nums[i]; });
+    let conflict = false;
+    for (const h of landProdHexes) {
+      if (h.number === 6 || h.number === 8) {
+        for (const [dq, dr] of AXIAL_DIRS) {
+          const nb = coordToHex.get(hexKey(h.q + dq, h.r + dr));
+          if (nb && (nb.number === 6 || nb.number === 8)) {
+            conflict = true;
+            break;
+          }
+        }
+      }
+      if (conflict) break;
+    }
+    if (!conflict) { validNumbers = true; break; }
+  }
+  if (!validNumbers) {
+    landProdHexes.forEach((h, i) => { h.number = sfNumberTokens[i]; });
+  }
+
+  // 頂点と辺の生成
+  const vertexMap = new Map();
+  const vertices = [];
+  const edgeMap = new Map();
+  const edges = [];
+
+  for (const hex of hexes) {
+    const corners = [];
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI / 180) * (60 * i - 30);
+      const vx = hex.x + SF_HEX_SIZE * Math.cos(angle);
+      const vy = hex.y + SF_HEX_SIZE * Math.sin(angle);
+      const key = pointKey(vx, vy);
+      let v = vertexMap.get(key);
+      if (!v) {
+        v = {
+          id: vertices.length,
+          x: Math.round(vx * 100) / 100,
+          y: Math.round(vy * 100) / 100,
+          hexIds: [],
+          edgeIds: [],
+          adjVertices: [],
+          harbor: null,
+          owner: null,
+          building: null,
+          isLand: false,
+          islandIds: [],
+        };
+        vertexMap.set(key, v);
+        vertices.push(v);
+      }
+      if (!v.hexIds.includes(hex.id)) v.hexIds.push(hex.id);
+      if (hex.terrain !== 'sea') {
+        v.isLand = true;
+        if (!v.islandIds.includes(hex.islandId)) v.islandIds.push(hex.islandId);
+      }
+      corners.push(v);
+    }
+    hex.vertexIds = corners.map((v) => v.id);
+
+    for (let i = 0; i < 6; i++) {
+      const v1 = corners[i];
+      const v2 = corners[(i + 1) % 6];
+      const a = Math.min(v1.id, v2.id);
+      const b = Math.max(v1.id, v2.id);
+      const eKey = `${a}-${b}`;
+      let e = edgeMap.get(eKey);
+      if (!e) {
+        e = {
+          id: edges.length,
+          v1: a,
+          v2: b,
+          x1: vertices[a].x,
+          y1: vertices[a].y,
+          x2: vertices[b].x,
+          y2: vertices[b].y,
+          hexIds: [],
+          owner: null,
+          type: null, // 'road' | 'ship'
+          builtTurn: -1,
+          isLand: false,
+          isSea: false,
+          isCoast: false,
+        };
+        edgeMap.set(eKey, e);
+        edges.push(e);
+        vertices[a].edgeIds.push(e.id);
+        vertices[b].edgeIds.push(e.id);
+        if (!vertices[a].adjVertices.includes(b)) vertices[a].adjVertices.push(b);
+        if (!vertices[b].adjVertices.includes(a)) vertices[b].adjVertices.push(a);
+      }
+      if (!e.hexIds.includes(hex.id)) e.hexIds.push(hex.id);
+      if (!hex.edgeIds.includes(e.id)) hex.edgeIds.push(e.id);
+    }
+  }
+
+  for (const e of edges) {
+    const adjTerrains = e.hexIds.map((hid) => hexes[hid].terrain);
+    const hasLand = adjTerrains.some((t) => t !== 'sea');
+    const hasSea = adjTerrains.some((t) => t === 'sea') || e.hexIds.length === 1;
+    e.isLand = hasLand;
+    e.isSea = hasSea;
+    e.isCoast = hasLand && hasSea;
+  }
+
+  // 港（本島の海岸辺から頂点が被らないように9個配置）
+  const mainCoastEdges = edges
+    .filter((e) => e.isCoast && e.hexIds.some((hid) => hexes[hid].islandId === 0))
+    .map((e) => {
+      const mx = (e.x1 + e.x2) / 2;
+      const my = (e.y1 + e.y2) / 2;
+      const landHex = hexes[e.hexIds.find((hid) => hexes[hid].islandId === 0)];
+      const dx = mx - landHex.x;
+      const dy = my - landHex.y;
+      const d = Math.hypot(dx, dy) || 1;
+      return { edge: e, angle: Math.atan2(my, mx), ox: mx + (dx / d) * 24, oy: my + (dy / d) * 24 };
+    })
+    .sort((a, b) => a.angle - b.angle);
+
+  const harborTypes = shuffle(HARBOR_TYPES);
+  const harbors = [];
+  const usedV = new Set();
+  const step = Math.max(1, Math.floor(mainCoastEdges.length / 9));
+  let hIdx = 0;
+  for (let i = 0; i < mainCoastEdges.length && hIdx < 9; i += step) {
+    const item = mainCoastEdges[i];
+    const e = item.edge;
+    if (usedV.has(e.v1) || usedV.has(e.v2)) continue;
+    usedV.add(e.v1);
+    usedV.add(e.v2);
+    const type = harborTypes[hIdx];
+    const ratio = type === 'any' ? 3 : 2;
+    harbors.push({
+      id: hIdx,
+      type,
+      ratio,
+      edgeId: e.id,
+      v1: e.v1,
+      v2: e.v2,
+      x: Math.round(item.ox * 100) / 100,
+      y: Math.round(item.oy * 100) / 100,
+    });
+    vertices[e.v1].harbor = { type, ratio };
+    vertices[e.v2].harbor = { type, ratio };
+    hIdx++;
+  }
+
+  const desertHex = hexes.find((h) => h.terrain === 'desert') || landProdHexes[0];
+  const centerSea = coordToHex.get('1,0') || hexes.find((h) => h.terrain === 'sea');
+
+  return {
+    hexSize: SF_HEX_SIZE,
+    isSeafarers: true,
+    hexes,
+    vertices,
+    edges,
+    harbors,
+    robberHexId: desertHex ? desertHex.id : 0,
+    pirateHexId: centerSea ? centerSea.id : null,
   };
 }
 
@@ -5091,7 +5377,7 @@ function extractPlayerFeatures(game, player, observerId = null) {
   // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
   const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const winTarget = game.winningVP || (isCk ? 13 : 10);
   const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
@@ -5444,7 +5730,7 @@ function setGlobalCkModel(weights, mlp) {
 // 初期配置フェーズ中、未配置の開拓地・都市を平均期待値で補完する
 // （先に置いた人だけ勝率が跳ね上がる先行配置バイアスを完全に解消）
 function applySetupCompensation(game, rawFeaturesByPid) {
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const compFeatures = {};
   const virtualVps = {};
 
@@ -5505,7 +5791,7 @@ function applySetupCompensation(game, rawFeaturesByPid) {
 // 潜在建設力（ダイスで都市・開拓地・メトロポリス資源が揃った瞬間に勝率へ前倒し反映）
 // ＋ 手番順（先手有利）補正 ＋ 盗賊ブロック影響 ＋ 発展/進歩カードの中身別評価
 function computeDynamicLogitBonus(game, p, f, observerId = null) {
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const n = game.players.length || 4;
   const turn = Math.max(1, game.turnNumber || 1);
   const canSeeSecret = !observerId || p.id === observerId || game.phase === 'finished';
@@ -5625,7 +5911,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     return out;
   }
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const winTarget = game.winningVP || (isCk ? 13 : 10);
   const useWeights = (isCk && GLOBAL_CK_WEIGHTS && (weights === DEFAULT_VALUE_WEIGHTS || mlpOverride === undefined))
     ? GLOBAL_CK_WEIGHTS
@@ -5720,7 +6006,9 @@ function vertexSummary(board, vid) {
   const parts = v.hexIds.map((hid) => {
     const h = board.hexes[hid];
     if (h.terrain === 'desert') return '🏜️砂';
-    return `${RESOURCE_META[h.terrain].icon}${h.number}`;
+    if (h.terrain === 'sea') return '🌊海';
+    if (h.terrain === 'gold') return `🪙金${h.number || ''}`;
+    return `${(RESOURCE_META[h.terrain] || { icon: '❓' }).icon}${h.number}`;
   });
   const port = v.harbor ? `(${v.harbor.type === 'any' ? '3:1港' : RESOURCE_META[v.harbor.type].icon + '2:1港'})` : '';
   return `[${parts.join('/')}]${port}`;
@@ -6509,6 +6797,9 @@ const {
   PLAYER_COLORS,
   WINNING_VP,
   CK_WINNING_VP,
+  SF_WINNING_VP,
+  CK_SF_WINNING_VP,
+  SF_NEW_ISLAND_VP,
   BANK_INITIAL_COUNT,
   COMMODITIES,
   COMMODITY_META,
@@ -6589,14 +6880,39 @@ function createPlayerLuck() {
 class CatanGame {
   constructor(playerDefs, customBoard = null, options = {}) {
     // playerDefs: [{ id, name, isBot }] (3〜4人)
-    this.mode = options.mode === 'ck' ? 'ck' : 'standard';
-    this.winningVP = this.mode === 'ck' ? CK_WINNING_VP : WINNING_VP;
-    this.board = customBoard ? JSON.parse(JSON.stringify(customBoard)) : generateBoard();
+    // mode: 'standard' | 'ck' | 'seafarers' | 'ck_seafarers'
+    const validModes = ['standard', 'ck', 'seafarers', 'ck_seafarers'];
+    this.mode = validModes.includes(options.mode) ? options.mode : 'standard';
+    this.isCk = this.mode === 'ck' || this.mode === 'ck_seafarers';
+    this.isSeafarers = this.mode === 'seafarers' || this.mode === 'ck_seafarers';
+    this.winningVP = this.mode === 'ck_seafarers'
+      ? CK_SF_WINNING_VP
+      : (this.isCk ? CK_WINNING_VP : (this.isSeafarers ? SF_WINNING_VP : WINNING_VP));
+    const useCustom = customBoard && (!!customBoard.isSeafarers === this.isSeafarers);
+    this.board = useCustom
+      ? JSON.parse(JSON.stringify(customBoard))
+      : generateBoard({ seafarers: this.isSeafarers, centerDesert: !!options.centerDesert });
     for (const v of this.board.vertices) {
       if (v.knight === undefined) v.knight = null;
       if (v.cityWall === undefined) v.cityWall = false;
       if (v.metropolis === undefined) v.metropolis = null;
+      if (v.isLand === undefined) v.isLand = true;
+      if (!Array.isArray(v.islandIds)) v.islandIds = [0];
     }
+    for (const e of this.board.edges) {
+      if (e.isLand === undefined) e.isLand = true;
+      if (e.isSea === undefined) e.isSea = false;
+      if (e.isCoast === undefined) e.isCoast = false;
+      if (e.type === undefined) e.type = null;
+      if (e.builtTurn === undefined) e.builtTurn = -1;
+    }
+    if (this.board.pirateHexId === undefined) this.board.pirateHexId = null;
+    this.sf = {
+      shipMovedThisTurn: false,
+      pendingGold: {},     // { playerId: remainingCount }
+      postGoldPhase: null, // 'main' | 'ck_aqueduct' etc.
+      prevPirateHexId: null,
+    };
     this.showWinProbInGame = !!options.showWinProbInGame;
     this.showLuckInGame = options.showLuckInGame !== false;
     this.allowAiAssist = !!options.allowAiAssist;
@@ -6610,7 +6926,7 @@ class CatanGame {
     COMMODITIES.forEach((c) => {
       this.bank[c] = 12;
     });
-    this.devDeck = this.mode === 'ck' ? [] : shuffle(DEV_CARD_DECK);
+    this.devDeck = this.isCk ? [] : shuffle(DEV_CARD_DECK);
 
     this.ck = {
       barbarianPos: 0,
@@ -6656,8 +6972,11 @@ class CatanGame {
       devCards: [],        // [{ id, type, boughtTurn, played }]
       knightsPlayed: 0,
       roadsLeft: PIECE_LIMITS.road,
+      shipsLeft: PIECE_LIMITS.ship,
       settlementsLeft: PIECE_LIMITS.settlement,
       citiesLeft: PIECE_LIMITS.city,
+      discoveredIslands: [0], // 本島(0)は初期済、新島(1,2,3)初上陸で各+2VP
+      islandBonusVP: 0,
       longestRoadLength: 0,
       luck: createPlayerLuck(),
       aiStats: { decisions: 0, bestMatches: 0, totalRegret: 0 },
@@ -6905,6 +7224,7 @@ class CatanGame {
       bank: { ...this.bank },
       players: JSON.parse(JSON.stringify(this.players)),
       ck: JSON.parse(JSON.stringify(this.ck)),
+      sf: JSON.parse(JSON.stringify(this.sf)),
       longestRoadHolder: this.longestRoadHolder,
       longestRoadBest: this.longestRoadBest,
       largestArmyHolder: this.largestArmyHolder,
@@ -6951,6 +7271,7 @@ class CatanGame {
     this.bank = top.bank;
     this.players = top.players;
     if (top.ck) this.ck = top.ck;
+    if (top.sf) this.sf = top.sf;
     this.longestRoadHolder = top.longestRoadHolder;
     this.longestRoadBest = top.longestRoadBest;
     if (top.largestArmyHolder !== undefined) this.largestArmyHolder = top.largestArmyHolder;
@@ -6991,14 +7312,22 @@ class CatanGame {
 
   getValidSetupSettlements() {
     return this.board.vertices
-      .filter((v) => this.isDistanceRuleOk(v.id))
+      .filter((v) => {
+        if (!v.isLand) return false;
+        if (this.isSeafarers && !(v.islandIds || []).includes(0)) return false; // 航海者版は本島からスタート
+        return this.isDistanceRuleOk(v.id);
+      })
       .map((v) => v.id);
   }
 
   getValidSetupRoads(vertexId) {
     const v = this.board.vertices[vertexId];
     if (!v) return [];
-    return v.edgeIds.filter((eid) => this.board.edges[eid].owner === null);
+    return v.edgeIds.filter((eid) => {
+      const e = this.board.edges[eid];
+      if (e.owner !== null) return false;
+      return this.isSeafarers ? (e.isLand || e.isSea) : true;
+    });
   }
 
   getValidSettlements(playerId) {
@@ -7006,8 +7335,9 @@ class CatanGame {
     if (!p || p.settlementsLeft <= 0) return [];
     return this.board.vertices
       .filter((v) => {
+        if (!v.isLand) return false;
         if (!this.isDistanceRuleOk(v.id)) return false;
-        // 自分の街道に隣接している必要がある
+        // 自分の街道または自分の船に隣接している必要がある
         return v.edgeIds.some((eid) => this.board.edges[eid].owner === playerId);
       })
       .map((v) => v.id);
@@ -7021,18 +7351,28 @@ class CatanGame {
       .map((v) => v.id);
   }
 
+  _isEdgeBlockedByPirate(edgeId) {
+    if (!this.isSeafarers || this.board.pirateHexId === null || this.board.pirateHexId === undefined) return false;
+    const e = this.board.edges[edgeId];
+    return e && e.hexIds.includes(this.board.pirateHexId);
+  }
+
   getValidRoads(playerId) {
     const p = this.getPlayer(playerId);
     if (!p || p.roadsLeft <= 0) return [];
     return this.board.edges
       .filter((e) => {
         if (e.owner !== null) return false;
+        if (!e.isLand) return false;
         for (const vid of [e.v1, e.v2]) {
           const v = this.board.vertices[vid];
           if (v.owner === playerId) return true;
-          // 相手の建物または相手の騎士がある頂点を通過して街道を伸ばすことはできない
+          // 公式ルール：街道は自分の街道とのみ直接接続（船とは開拓地/都市経由のみ）
           if (v.owner === null && (!v.knight || v.knight.owner === playerId)) {
-            if (v.edgeIds.some((oeid) => this.board.edges[oeid].owner === playerId)) {
+            if (v.edgeIds.some((oeid) => {
+              const oe = this.board.edges[oeid];
+              return oe.owner === playerId && oe.type !== 'ship';
+            })) {
               return true;
             }
           }
@@ -7040,6 +7380,74 @@ class CatanGame {
         return false;
       })
       .map((e) => e.id);
+  }
+
+  getValidShips(playerId, ignoreEdgeId = null) {
+    if (!this.isSeafarers) return [];
+    const p = this.getPlayer(playerId);
+    if (!p || (ignoreEdgeId === null && p.shipsLeft <= 0)) return [];
+    return this.board.edges
+      .filter((e) => {
+        if (e.id === ignoreEdgeId) return false;
+        if (e.owner !== null) return false;
+        if (!e.isSea) return false;
+        if (this._isEdgeBlockedByPirate(e.id)) return false;
+        for (const vid of [e.v1, e.v2]) {
+          const v = this.board.vertices[vid];
+          if (v.owner === playerId) return true;
+          // 公式ルール：船は自分の船とのみ直接接続（街道とは開拓地/都市経由のみ）
+          if (v.owner === null && (!v.knight || v.knight.owner === playerId)) {
+            if (v.edgeIds.some((oeid) => {
+              if (oeid === ignoreEdgeId) return false;
+              const oe = this.board.edges[oeid];
+              return oe.owner === playerId && oe.type === 'ship';
+            })) {
+              return true;
+            }
+          }
+        }
+        return false;
+      })
+      .map((e) => e.id);
+  }
+
+  // 公式ルール：開いた航路の先端にある船（同ターン建造でない・海賊非隣接・外しても他の船が孤立しない）のみ移動可
+  getValidMovableShips(playerId) {
+    if (!this.isSeafarers || this.sf.shipMovedThisTurn) return [];
+    const myShips = this.board.edges.filter((e) => e.owner === playerId && e.type === 'ship');
+    if (myShips.length === 0) return [];
+
+    // 自分の開拓地/都市または（騎士×航海者では）自分の騎士から船を辿って到達できる船集合を計算
+    const isFixedNode = (vid) => {
+      const v = this.board.vertices[vid];
+      if (v.owner === playerId) return true;
+      if (this.isCk && v.knight && v.knight.owner === playerId) return true;
+      return false;
+    };
+    const isClosedRouteShip = (shipEdge) => {
+      // 片端が開いていれば開いた航路の先端
+      const isEndOpen = (vid) => {
+        if (isFixedNode(vid)) return false;
+        return !this.board.vertices[vid].edgeIds.some((oeid) => {
+          if (oeid === shipEdge.id) return false;
+          const oe = this.board.edges[oeid];
+          return oe.owner === playerId && oe.type === 'ship';
+        });
+      };
+      if (!isEndOpen(shipEdge.v1) && !isEndOpen(shipEdge.v2)) return true;
+      return false;
+    };
+
+    const movable = [];
+    for (const s of myShips) {
+      if (s.builtTurn >= this.turnNumber) continue; // 建造した同ターンは移動不可
+      if (this._isEdgeBlockedByPirate(s.id)) continue; // 海賊隣接は移動不可
+      if (isClosedRouteShip(s)) continue; // 開いた先端のみ
+      if (this.getValidShips(playerId, s.id).length > 0) {
+        movable.push(s.id);
+      }
+    }
+    return movable;
   }
 
   // ---------------------------------------------------------------------------
@@ -7117,7 +7525,7 @@ class CatanGame {
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
     const isSecondRound = this.setupStep >= this.players.length;
-    if (this.mode === 'ck' && isSecondRound) {
+    if (this.isCk && isSecondRound) {
       // 騎士カタン：2つ目の初期配置は最初から都市（2点）！
       v.building = 'city';
       p.citiesLeft -= 1;
@@ -7138,7 +7546,7 @@ class CatanGame {
           }
         }
       }
-      this.addLog(`${this.mode === 'ck' ? '🏰' : '🏠'} ${p.name} が2つ目の${this.mode === 'ck' ? '初期都市' : '開拓地'}を配置（初期資源: ${gained.join('・') || 'なし'}）`);
+      this.addLog(`${this.isCk ? '🏰' : '🏠'} ${p.name} が2つ目の${this.isCk ? '初期都市' : '開拓地'}を配置（初期資源: ${gained.join('・') || 'なし'}）`);
     } else {
       this.addLog(`🏠 ${p.name} が1つ目の開拓地を配置`);
     }
@@ -7154,10 +7562,19 @@ class CatanGame {
 
     const p = this.currentPlayer();
     const prevIdx = this.currentPlayerIndex;
-    this._pushUndo(p.id, '初期街道');
-    this.board.edges[edgeId].owner = p.id;
-    p.roadsLeft -= 1;
-    this.addLog(`🛤️ ${p.name} が初期街道を配置`);
+    const edge = this.board.edges[edgeId];
+    const asShip = this.isSeafarers && !edge.isLand && edge.isSea;
+    this._pushUndo(p.id, asShip ? '初期船' : '初期街道');
+    edge.owner = p.id;
+    edge.type = asShip ? 'ship' : 'road';
+    edge.builtTurn = 0;
+    if (asShip) {
+      p.shipsLeft -= 1;
+      this.addLog(`⛵ ${p.name} が初期船を配置`);
+    } else {
+      p.roadsLeft -= 1;
+      this.addLog(`🛤️ ${p.name} が初期街道を配置`);
+    }
 
     this.setupStep += 1;
     if (this.setupStep < this.setupOrder.length) {
@@ -7197,10 +7614,10 @@ class CatanGame {
     const sum = d1 + d2;
     this.rollSeq += 1;
     const p = this.currentPlayer();
-    const eventFace = this.mode === 'ck'
+    const eventFace = this.isCk
       ? CK_EVENT_DIE_FACES[Math.floor(Math.random() * CK_EVENT_DIE_FACES.length)]
       : null;
-    if (this.mode === 'ck') this.ck.lastEventDie = eventFace;
+    if (this.isCk) this.ck.lastEventDie = eventFace;
     this.lastDice = { d1, d2, sum, seq: this.rollSeq, rollerName: p.name, kind: 'turn', eventFace };
     this.totalRolls += 1;
     this.diceCounts[sum] += 1;
@@ -7214,7 +7631,7 @@ class CatanGame {
     this.addLog(`🎲 ${p.name} がサイコロを振った：赤${d1} ＋ 黄${d2} ＝ 【${sum}】${evLabel}`);
 
     // 騎士カタン：資源生産の前にイベントダイスを解決！
-    if (this.mode === 'ck' && eventFace) {
+    if (this.isCk && eventFace) {
       if (eventFace === 'barbarian') {
         this.ck.barbarianPos += 1;
         this.addLog(`⛵ 蛮族船が前進！（${this.ck.barbarianPos} / ${this.ck.barbarianMax}）`);
@@ -7261,7 +7678,7 @@ class CatanGame {
       this.pendingDiscards = {};
       for (const pl of this.players) {
         const cnt = this.getPlayerHandCount(pl);
-        const limit = this.mode === 'ck' ? 7 + (pl.cityWalls || 0) * 2 : 7;
+        const limit = this.isCk ? 7 + (pl.cityWalls || 0) * 2 : 7;
         if (cnt > limit) {
           this.pendingDiscards[pl.id] = Math.floor(cnt / 2);
         }
@@ -7273,7 +7690,7 @@ class CatanGame {
           .join('、');
         this.addLog(`💥 7が出た！バースト発生：${names} は手札を半分捨ててください。`);
         this._setPhaseOrProgressDiscard('discard');
-      } else if (this.mode === 'ck' && !this.ck.barbarianFirstAttackDone) {
+      } else if (this.isCk && !this.ck.barbarianFirstAttackDone) {
         this.addLog(`⛵ 初回の蛮族襲来前のため、盗賊は移動しません。`);
         this._setPhaseOrProgressDiscard('main');
       } else {
@@ -7298,8 +7715,9 @@ class CatanGame {
       else entry.items.push({ key, amt });
     };
 
+    const goldDemands = {}; // { playerId: count }（航海者版：黄金の川）
     for (const hex of this.board.hexes) {
-      if (hex.number !== sum || hex.terrain === 'desert') continue;
+      if (hex.number !== sum || hex.terrain === 'desert' || hex.terrain === 'sea') continue;
       const isBlocked = hex.id === this.board.robberHexId;
       for (const vid of hex.vertexIds) {
         const v = this.board.vertices[vid];
@@ -7310,7 +7728,12 @@ class CatanGame {
           victim.luck.robberBlockedLoss += mult;
           continue;
         }
-        if (this.mode === 'ck' && v.building === 'city' && TERRAIN_TO_COMM[hex.terrain]) {
+        if (hex.terrain === 'gold') {
+          // 航海者版：黄金の川（騎士×航海者でも交易品は出ず、好きな資源のみ！）
+          goldDemands[v.owner] = (goldDemands[v.owner] || 0) + mult;
+          continue;
+        }
+        if (this.isCk && v.building === 'city' && TERRAIN_TO_COMM[hex.terrain]) {
           // 騎士カタン：木/羊/鉄の都市は資源1＋対応商品1を生産！
           demands[hex.terrain][v.owner] = (demands[hex.terrain][v.owner] || 0) + 1;
           const cm = TERRAIN_TO_COMM[hex.terrain];
@@ -7354,8 +7777,32 @@ class CatanGame {
       }
     }
 
+    // 航海者版：黄金の川（金鉱）配布（Botは即選択、人間は sf_gold で好きな資源を選択）
+    if (this.isSeafarers) {
+      this.sf.pendingGold = {};
+      for (const [pid, amt] of Object.entries(goldDemands)) {
+        const pl = this.getPlayer(pid);
+        if (!pl || amt <= 0) continue;
+        gainedByPlayer.add(pid);
+        if (pl.isBot) {
+          for (let k = 0; k < amt; k++) {
+            const pick = [...RESOURCES]
+              .filter((r) => (this.bank[r] || 0) > 0)
+              .sort((a, b) => ((a === 'wheat' || a === 'ore') ? -1 : 0) - ((b === 'wheat' || b === 'ore') ? -1 : 0) || (pl.resources[a] - pl.resources[b]))[0];
+            if (pick && this.giveFromBank(pl, pick, 1) > 0) {
+              pl.luck.actualGainedByDice += 1;
+              recordGain(pid, pick, 1);
+              gainSummary.push(`${pl.name}(黄金):${RESOURCE_META[pick].icon}×1`);
+            }
+          }
+        } else {
+          this.sf.pendingGold[pid] = amt;
+        }
+      }
+    }
+
     // 騎士カタン：商品配布＆科学Lv3(水道橋)効果
-    if (this.mode === 'ck') {
+    if (this.isCk) {
       for (const cm of COMMODITIES) {
         for (const [pid, amt] of Object.entries(commDemands[cm])) {
           const pl = this.getPlayer(pid);
@@ -7406,7 +7853,14 @@ class CatanGame {
       this.addLog(`💨 今回は誰も資源を獲得できませんでした。`);
     }
 
-    if (this.mode === 'ck' && this.ck.pendingAqueduct.length > 0) {
+    const hasPendingGold = this.isSeafarers && Object.keys(this.sf.pendingGold || {}).length > 0;
+    const afterGoldPhase = (this.isCk && this.ck.pendingAqueduct.length > 0) ? 'ck_aqueduct' : 'main';
+    if (hasPendingGold) {
+      const gNames = Object.keys(this.sf.pendingGold).map((id) => this.getPlayer(id)?.name || '').join('・');
+      this.sf.postGoldPhase = afterGoldPhase;
+      this.addLog(`🪙 黄金の川！${gNames} は好きな資源を選んでください。`);
+      this._setPhaseOrProgressDiscard('sf_gold');
+    } else if (this.isCk && this.ck.pendingAqueduct.length > 0) {
       const aqNames = this.ck.pendingAqueduct.map((id) => this.getPlayer(id)?.name || '').join('・');
       this.addLog(`💧 水道橋（科学Lv3）発動！${aqNames} は好きな資源を1枚選んでください。`);
       this._setPhaseOrProgressDiscard('ck_aqueduct');
@@ -7416,11 +7870,32 @@ class CatanGame {
     return this.lastDice;
   }
 
+  chooseGoldResource(playerId, resource) {
+    if (!this.isSeafarers || this.phase !== 'sf_gold') throw new Error('今は黄金の川の資源選択フェーズではありません');
+    const rem = this.sf.pendingGold?.[playerId] || 0;
+    if (rem <= 0) throw new Error('あなたは黄金の川の選択対象ではありません');
+    if (!RESOURCES.includes(resource)) throw new Error('無効な資源です');
+    const p = this.getPlayer(playerId);
+    const got = this.giveFromBank(p, resource, 1);
+    if (got > 0) p.luck.actualGainedByDice += got;
+    this.addLog(`🪙 ${p.name} が黄金の川で ${RESOURCE_META[resource].icon}${RESOURCE_META[resource].name} を獲得！`);
+    if (rem <= 1) {
+      delete this.sf.pendingGold[playerId];
+    } else {
+      this.sf.pendingGold[playerId] = rem - 1;
+    }
+    if (Object.keys(this.sf.pendingGold).length === 0) {
+      const nextP = this.sf.postGoldPhase || 'main';
+      this.sf.postGoldPhase = null;
+      this.phase = nextP;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 資源＋交易品の共通ヘルパー（騎士カタンでは交易品も手札・交渉・強奪対象）
   // ---------------------------------------------------------------------------
   _tradableKeys() {
-    return this.mode === 'ck' ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
+    return this.isCk ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
   }
 
   _cardMeta(key) {
@@ -7441,7 +7916,7 @@ class CatanGame {
   }
 
   getPlayerHandCount(p) {
-    return totalCards(p.resources) + (this.mode === 'ck' ? totalCards(p.commodities) : 0);
+    return totalCards(p.resources) + (this.isCk ? totalCards(p.commodities) : 0);
   }
 
   _hasAllCards(p, map) {
@@ -7495,7 +7970,7 @@ class CatanGame {
       if (this.postDiscardPhase) {
         this.phase = this.postDiscardPhase;
         this.postDiscardPhase = null;
-      } else if (this.mode === 'ck' && !this.ck.barbarianFirstAttackDone) {
+      } else if (this.isCk && !this.ck.barbarianFirstAttackDone) {
         this.phase = 'main';
       } else {
         this.phase = 'robber_move';
@@ -7506,35 +7981,60 @@ class CatanGame {
 
   moveRobber(playerId, hexId) {
     this.assertTurn(playerId);
-    if (this.phase !== 'robber_move') throw new Error('今は盗賊の移動フェーズではありません');
+    if (this.phase !== 'robber_move') throw new Error('今は盗賊・海賊の移動フェーズではありません');
     if (hexId < 0 || hexId >= this.board.hexes.length) throw new Error('無効なヘクスです');
-    if (hexId === this.board.robberHexId) throw new Error('現在と同じ場所には置けません。別のヘクスを選んでください');
+    const hex = this.board.hexes[hexId];
+    const isPirateMove = this.isSeafarers && hex.terrain === 'sea';
+    if (!isPirateMove && hex.terrain === 'sea') throw new Error('海ヘクスには盗賊を置けません');
+    if (isPirateMove) {
+      if (hexId === this.board.pirateHexId) throw new Error('現在と同じ海ヘクスには海賊を置けません');
+    } else {
+      if (hexId === this.board.robberHexId) throw new Error('現在と同じ場所には置けません。別のヘクスを選んでください');
+    }
 
     // 奪える相手が0人なら運要素が起きないため、移動前の状態をUndo保存して置き直し可能にする
     const preMoveRobberHex = this.board.robberHexId;
-    const hex = this.board.hexes[hexId];
+    const preMovePirateHex = this.board.pirateHexId;
     const p = this.currentPlayer();
     const adjOwners = new Set();
-    for (const vid of hex.vertexIds) {
-      const v = this.board.vertices[vid];
-      if (v.owner && v.owner !== p.id) {
-        const op = this.getPlayer(v.owner);
-        if (this.getPlayerHandCount(op) > 0) {
-          adjOwners.add(v.owner);
+    if (isPirateMove) {
+      // 海賊：隣接する辺に船を持つ他プレイヤーが強奪対象（公式ルール）
+      for (const eid of hex.edgeIds) {
+        const e = this.board.edges[eid];
+        if (e.owner && e.owner !== p.id && e.type === 'ship') {
+          const op = this.getPlayer(e.owner);
+          if (this.getPlayerHandCount(op) > 0) adjOwners.add(e.owner);
+        }
+      }
+    } else {
+      for (const vid of hex.vertexIds) {
+        const v = this.board.vertices[vid];
+        if (v.owner && v.owner !== p.id) {
+          const op = this.getPlayer(v.owner);
+          if (this.getPlayerHandCount(op) > 0) adjOwners.add(v.owner);
         }
       }
     }
     const targets = [...adjOwners];
     if (targets.length === 0) {
-      this._pushUndo(p.id, '盗賊移動');
+      this._pushUndo(p.id, isPirateMove ? '海賊移動' : '盗賊移動');
     }
 
-    this.prevRobberHexId = preMoveRobberHex;
-    this.board.robberHexId = hexId;
-    const label = hex.terrain === 'desert' ? '砂漠' : `${RESOURCE_META[hex.terrain].name}(${hex.number})`;
-    this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
-    this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
-    if (this.mode === 'ck' && this.ck.bishopActive) {
+    if (isPirateMove) {
+      this.prevRobberHexId = null;
+      this.sf.prevPirateHexId = preMovePirateHex;
+      this.board.pirateHexId = hexId;
+      this.addLog(`🏴‍☠️⛵ ${p.name} が海賊を海ヘクスへ移動！`);
+      this._recordProbHistory(p.name, `⛵ 海賊移動`, p.id);
+    } else {
+      this.sf.prevPirateHexId = null;
+      this.prevRobberHexId = preMoveRobberHex;
+      this.board.robberHexId = hexId;
+      const label = hex.terrain === 'desert' ? '砂漠' : (hex.terrain === 'gold' ? `黄金の川(${hex.number})` : `${RESOURCE_META[hex.terrain].name}(${hex.number})`);
+      this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
+      this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
+    }
+    if (this.isCk && this.ck.bishopActive) {
       // 司教（公式ルール）：隣接する他プレイヤー全員から1枚ずつ奪う！
       if (targets.length === 0) {
         this.ck.bishopActive = false;
@@ -7574,13 +8074,19 @@ class CatanGame {
 
   cancelRobberMove(playerId) {
     this.assertTurn(playerId);
-    if (this.phase !== 'robber_steal') throw new Error('今は盗賊の場所を置き直せません');
-    if (this.prevRobberHexId === null) throw new Error('戻せる場所がありません');
-    this.board.robberHexId = this.prevRobberHexId;
-    this.prevRobberHexId = null;
+    if (this.phase !== 'robber_steal') throw new Error('今は盗賊・海賊の場所を置き直せません');
+    if (this.prevRobberHexId !== null) {
+      this.board.robberHexId = this.prevRobberHexId;
+      this.prevRobberHexId = null;
+    } else if (this.sf && this.sf.prevPirateHexId !== null) {
+      this.board.pirateHexId = this.sf.prevPirateHexId;
+      this.sf.prevPirateHexId = null;
+    } else {
+      throw new Error('戻せる場所がありません');
+    }
     this.stealTargets = [];
     this.phase = 'robber_move';
-    this.addLog(`↩️ ${this.currentPlayer().name} が盗賊の配置をやり直します。`);
+    this.addLog(`↩️ ${this.currentPlayer().name} が盗賊・海賊の配置をやり直します。`);
   }
 
   stealFrom(playerId, targetId) {
@@ -7588,14 +8094,15 @@ class CatanGame {
     if (this.phase !== 'robber_steal') throw new Error('今は強奪フェーズではありません');
     if (!this.stealTargets.includes(targetId)) throw new Error('その相手からは奪えません');
 
-    // カードをランダムに引いた瞬間に盗賊の置き直し・Undoを不可にする
+    // カードをランダムに引いた瞬間に盗賊・海賊の置き直し・Undoを不可にする
     this.prevRobberHexId = null;
+    if (this.sf) this.sf.prevPirateHexId = null;
     this._clearUndo();
     const thief = this.currentPlayer();
     const victim = this.getPlayer(targetId);
     const stolenResource = this._executeSteal(thief, victim);
 
-    if (this.mode === 'ck' && this.ck.bishopActive) {
+    if (this.isCk && this.ck.bishopActive) {
       // 司教：まだ奪っていない隣接相手が残っていれば続けて強奪！
       this.stealTargets = this.stealTargets.filter((id) => id !== targetId);
       this.prevRobberHexId = null; // 1人奪った後は盗賊位置のやり直し不可
@@ -7667,7 +8174,10 @@ class CatanGame {
     } else {
       this._pushUndo(p.id, '無料街道建設');
     }
-    this.board.edges[edgeId].owner = p.id;
+    const edge = this.board.edges[edgeId];
+    edge.owner = p.id;
+    edge.type = 'road';
+    edge.builtTurn = this.turnNumber;
     p.roadsLeft -= 1;
     this.addLog(`🛤️ ${p.name} が街道を建設しました。`);
 
@@ -7676,11 +8186,78 @@ class CatanGame {
 
     if (isFree) {
       this.freeRoadsToPlace -= 1;
-      if (this.freeRoadsToPlace <= 0 || this.getValidRoads(p.id).length === 0) {
+      const canMore = this.getValidRoads(p.id).length > 0 || (this.isSeafarers && this.getValidShips(p.id).length > 0);
+      if (this.freeRoadsToPlace <= 0 || !canMore) {
         this.freeRoadsToPlace = 0;
         this.phase = this.postRobberPhase; // 街道建設前に戻る（通常は main or pre_roll）
       }
     }
+    this.checkVictory();
+  }
+
+  buildShip(playerId, edgeId, isFree = false) {
+    this.assertTurn(playerId);
+    if (!this.isSeafarers) throw new Error('航海者版専用です');
+    if (isFree) {
+      if (this.phase !== 'road_building') throw new Error('街道建設カードの効果中ではありません');
+    } else {
+      if (this.phase !== 'main') throw new Error('メインフェーズでのみ建造できます');
+    }
+    const p = this.currentPlayer();
+    if (p.shipsLeft <= 0) throw new Error('船コマが残っていません（上限15隻）');
+    const valid = this.getValidShips(p.id);
+    if (!valid.includes(edgeId)) throw new Error('そこには船を建造できません（海賊の近くや未接続の海は不可）');
+
+    if (!isFree) {
+      if (!hasResources(p.resources, BUILD_COSTS.ship)) throw new Error('資源が足りません（木1＋羊1）');
+      this._pushUndo(p.id, '船建造');
+      this.payToBank(p, BUILD_COSTS.ship);
+    } else {
+      this._pushUndo(p.id, '無料船建造');
+    }
+    const edge = this.board.edges[edgeId];
+    edge.owner = p.id;
+    edge.type = 'ship';
+    edge.builtTurn = this.turnNumber;
+    p.shipsLeft -= 1;
+    this.addLog(`⛵ ${p.name} が船を建造しました！`);
+    this.updateLongestRoad();
+    this._recordProbHistory(p.name, '⛵ 船建造', p.id);
+
+    if (isFree) {
+      this.freeRoadsToPlace -= 1;
+      const canMore = this.getValidRoads(p.id).length > 0 || this.getValidShips(p.id).length > 0;
+      if (this.freeRoadsToPlace <= 0 || !canMore) {
+        this.freeRoadsToPlace = 0;
+        this.phase = this.postRobberPhase;
+      }
+    }
+    this.checkVictory();
+  }
+
+  moveShip(playerId, fromEdgeId, toEdgeId) {
+    this.assertTurn(playerId);
+    if (!this.isSeafarers || this.phase !== 'main') throw new Error('今は船を移動できません');
+    if (this.sf.shipMovedThisTurn) throw new Error('船の移動は1ターンに1隻までです');
+    const movable = this.getValidMovableShips(playerId);
+    if (!movable.includes(fromEdgeId)) throw new Error('その船は移動できません（開いた先端・前ターン以前建造・海賊非隣接のみ）');
+    const validTargets = this.getValidShips(playerId, fromEdgeId);
+    if (!validTargets.includes(toEdgeId)) throw new Error('その場所には船を移動できません');
+
+    const p = this.currentPlayer();
+    this._pushUndo(p.id, '船移動');
+    const src = this.board.edges[fromEdgeId];
+    const dst = this.board.edges[toEdgeId];
+    src.owner = null;
+    src.type = null;
+    src.builtTurn = -1;
+    dst.owner = p.id;
+    dst.type = 'ship';
+    dst.builtTurn = this.turnNumber;
+    this.sf.shipMovedThisTurn = true;
+    this.updateLongestRoad();
+    this.addLog(`⛵ ${p.name} が船を移動しました！`);
+    this._recordProbHistory(p.name, '⛵ 船移動', p.id);
     this.checkVictory();
   }
 
@@ -7702,6 +8279,19 @@ class CatanGame {
     v.building = 'settlement';
     p.settlementsLeft -= 1;
     this.addLog(`🏠 ${p.name} が開拓地を建設しました！`);
+
+    // 航海者版：本島(0)以外の新しい島に初めて上陸したら +2 VP ボーナス！
+    if (this.isSeafarers && Array.isArray(v.islandIds)) {
+      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [0];
+      for (const islId of v.islandIds) {
+        if (islId > 0 && !p.discoveredIslands.includes(islId)) {
+          p.discoveredIslands.push(islId);
+          p.islandBonusVP = (p.islandBonusVP || 0) + SF_NEW_ISLAND_VP;
+          this.addLog(`🏝️✨ ${p.name} が新島(#${islId})を初開拓！ボーナス ＋${SF_NEW_ISLAND_VP} VP 獲得！`);
+          this._emitEvent('new_island', '🏝️✨', '新島開拓ボーナス！', `${p.name} が未知の島に上陸（＋${SF_NEW_ISLAND_VP} 勝利点）`, 'gold');
+        }
+      }
+    }
 
     // 相手の街道を分断した可能性があるため最長交易路を再計算
     this.updateLongestRoad();
@@ -7889,7 +8479,7 @@ class CatanGame {
       }
     }
     // 騎士カタン：商業Lv3（交易商ギルド）で交易品は2:1、商船団指定カード・商人配置タイル資源も2:1
-    if (this.mode === 'ck') {
+    if (this.isCk) {
       const p = this.getPlayer(playerId);
       if (p && (p.cityTracks?.trade || 0) >= 3) {
         for (const cm of COMMODITIES) ratios[cm] = Math.min(ratios[cm], 2);
@@ -8066,7 +8656,7 @@ class CatanGame {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('サイコロを振ってメインフェーズを完了してからターンを終了してください');
     // 公式ルール：自分のターン中に進歩カードを5枚以上持っている場合、ターン終了前に4枚以下へ選んで捨てる
-    if (this.mode === 'ck' && this.currentPlayer().progressCards.length > 4) {
+    if (this.isCk && this.currentPlayer().progressCards.length > 4) {
       this.ck.pendingProgressDiscard = [playerId];
       this.ck.postProgressDiscardPhase = 'end_turn';
       this.phase = 'ck_discard_progress';
@@ -8076,12 +8666,15 @@ class CatanGame {
     this._recordReviewMoment(this.currentPlayer(), 'main', 'end_turn', '⏭️ 温存してターン終了', null);
     this.activeTrade = null;
     this._clearUndo();
-    if (this.mode === 'ck') {
+    if (this.isCk) {
       this.ck.merchantFleetCard = null;
       this.ck.merchantFleetCards = [];
       this.ck.bishopActive = false;
       this.ck.freeKnightLevel = 0;
       this.ck.freeKnightActive = false;
+    }
+    if (this.isSeafarers && this.sf) {
+      this.sf.shipMovedThisTurn = false;
     }
     this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
     if (this.currentPlayerIndex === 0) this.turnNumber += 1;
@@ -8109,11 +8702,15 @@ class CatanGame {
     let best = 0;
     const used = new Set();
 
-    const dfs = (vid, length) => {
+    const dfs = (vid, length, prevEdgeType) => {
       if (length > best) best = length;
       const list = adj.get(vid) || [];
+      const curVObj = this.board.vertices[vid];
       for (const e of list) {
         if (used.has(e.id)) continue;
+        const curType = e.type === 'ship' ? 'ship' : 'road';
+        // 公式ルール：街道と船は自分の開拓地/都市を介したときのみ接続
+        if (prevEdgeType && prevEdgeType !== curType && curVObj.owner !== playerId) continue;
         const nextV = e.v1 === vid ? e.v2 : e.v1;
         used.add(e.id);
         const nextVObj = this.board.vertices[nextV];
@@ -8124,7 +8721,7 @@ class CatanGame {
           // 相手の開拓地・都市・騎士で街道が分断される（この辺まではカウント可、先へは進めない）
           if (length + 1 > best) best = length + 1;
         } else {
-          dfs(nextV, length + 1);
+          dfs(nextV, length + 1, curType);
         }
         used.delete(e.id);
       }
@@ -8132,7 +8729,7 @@ class CatanGame {
 
     for (const vid of adj.keys()) {
       // 相手の建物がある頂点からも「端点として」スタートできる
-      dfs(vid, 0);
+      dfs(vid, 0, null);
     }
     return best;
   }
@@ -8202,18 +8799,19 @@ class CatanGame {
       }
     }
     const longestRoad = this.longestRoadHolder === playerId ? 2 : 0;
-    const largestArmy = this.mode === 'ck' ? 0 : (this.largestArmyHolder === playerId ? 2 : 0);
+    const largestArmy = this.isCk ? 0 : (this.largestArmyHolder === playerId ? 2 : 0);
     const p = this.getPlayer(playerId);
     const vpCards = includeHiddenVP && p ? p.devCards.filter((c) => c.type === 'vp').length : 0;
     let metropolisVP = 0;
-    if (this.mode === 'ck') {
+    if (this.isCk) {
       for (const tk of ['trade', 'science', 'politics']) {
         if (this.ck.metropolis[tk]?.ownerId === playerId) metropolisVP += 2;
       }
     }
-    const defenderVP = this.mode === 'ck' && p ? (p.defenderVP || 0) : 0;
-    const progressVP = this.mode === 'ck' && p ? (p.progressVP || 0) : 0;
-    const merchantVP = this.mode === 'ck' && this.ck.merchantOwnerId === playerId ? 1 : 0;
+    const defenderVP = this.isCk && p ? (p.defenderVP || 0) : 0;
+    const progressVP = this.isCk && p ? (p.progressVP || 0) : 0;
+    const merchantVP = this.isCk && this.ck.merchantOwnerId === playerId ? 1 : 0;
+    const islandBonusVP = this.isSeafarers && p ? (p.islandBonusVP || 0) : 0;
     return {
       settlements,      // 個数（×1点）
       cities,           // 個数（×2点）
@@ -8224,7 +8822,8 @@ class CatanGame {
       defenderVP,       // 0+
       progressVP,       // 0+
       merchantVP,       // 0 or 1（商人駒所有）
-      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards + metropolisVP + defenderVP + progressVP + merchantVP,
+      islandBonusVP,    // 0, 2, 4, 6（新島初開拓ボーナス）
+      total: settlements + cities * 2 + longestRoad + largestArmy + vpCards + metropolisVP + defenderVP + progressVP + merchantVP + islandBonusVP,
     };
   }
 
@@ -8287,10 +8886,10 @@ class CatanGame {
   }
 
   _setPhaseOrProgressDiscard(nextPhase) {
-    if (this.mode === 'ck' && Array.isArray(this.ck.pendingBarbarianCity) && this.ck.pendingBarbarianCity.length > 0) {
+    if (this.isCk && Array.isArray(this.ck.pendingBarbarianCity) && this.ck.pendingBarbarianCity.length > 0) {
       this.ck.postBarbarianCityPhase = nextPhase;
       this.phase = 'ck_barbarian_city';
-    } else if (this.mode === 'ck' && Array.isArray(this.ck.pendingProgressDiscard) && this.ck.pendingProgressDiscard.length > 0) {
+    } else if (this.isCk && Array.isArray(this.ck.pendingProgressDiscard) && this.ck.pendingProgressDiscard.length > 0) {
       this.ck.postProgressDiscardPhase = nextPhase;
       this.phase = 'ck_discard_progress';
     } else {
@@ -8299,7 +8898,7 @@ class CatanGame {
   }
 
   chooseBarbarianCity(playerId, vertexId) {
-    if (this.mode !== 'ck' || this.phase !== 'ck_barbarian_city') {
+    if (!this.isCk || this.phase !== 'ck_barbarian_city') {
       throw new Error('今は蛮族に破壊される都市を選ぶフェーズではありません');
     }
     if (!Array.isArray(this.ck.pendingBarbarianCity) || !this.ck.pendingBarbarianCity.includes(playerId)) {
@@ -8327,7 +8926,7 @@ class CatanGame {
   }
 
   discardProgressCard(playerId, cardId) {
-    if (this.mode !== 'ck' || this.phase !== 'ck_discard_progress') {
+    if (!this.isCk || this.phase !== 'ck_discard_progress') {
       throw new Error('今は進歩カードの破棄フェーズではありません');
     }
     if (!Array.isArray(this.ck.pendingProgressDiscard) || !this.ck.pendingProgressDiscard.includes(playerId)) {
@@ -8444,7 +9043,7 @@ class CatanGame {
   }
 
   getValidKnightSpots(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const p = this.getPlayer(playerId);
     if (!p || (p.knightsLeft[1] || 0) <= 0 || !hasResources(p.resources, CK_COSTS.knight)) return [];
     const spots = [];
@@ -8457,7 +9056,7 @@ class CatanGame {
   }
 
   getValidActivateKnights(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const p = this.getPlayer(playerId);
     if (!p || !hasResources(p.resources, CK_COSTS.activate)) return [];
     return this.board.vertices
@@ -8466,7 +9065,7 @@ class CatanGame {
   }
 
   getValidPromoteKnights(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const p = this.getPlayer(playerId);
     if (!p || !hasResources(p.resources, CK_COSTS.promote)) return [];
     return this.board.vertices
@@ -8481,17 +9080,23 @@ class CatanGame {
   }
 
   getValidChaseRobberKnights(playerId) {
-    if (this.mode !== 'ck' || !this.ck.barbarianFirstAttackDone) return [];
+    if (!this.isCk || !this.ck.barbarianFirstAttackDone) return [];
+    const targetVids = new Set();
     const robberHex = this.board.hexes[this.board.robberHexId];
-    if (!robberHex) return [];
-    return robberHex.vertexIds.filter((vid) => {
+    if (robberHex) robberHex.vertexIds.forEach((vid) => targetVids.add(vid));
+    // 騎士×航海者公式ルール：海賊に隣接する活性騎士も海賊を追い払える！
+    if (this.isSeafarers && this.board.pirateHexId !== null && this.board.pirateHexId !== undefined) {
+      const pirateHex = this.board.hexes[this.board.pirateHexId];
+      if (pirateHex) pirateHex.vertexIds.forEach((vid) => targetVids.add(vid));
+    }
+    return [...targetVids].filter((vid) => {
       const k = this.board.vertices[vid].knight;
       return k && k.owner === playerId && k.active && k.placedTurn < this.turnNumber && (k.activatedTurn ?? -1) < this.turnNumber;
     });
   }
 
   getValidCityWalls(playerId, ignoreCost = false) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const p = this.getPlayer(playerId);
     if (!p || p.cityWalls >= 3 || (!ignoreCost && !hasResources(p.resources, CK_COSTS.cityWall))) return [];
     return this.board.vertices
@@ -8501,7 +9106,7 @@ class CatanGame {
 
   buildKnight(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ騎士を雇用できます');
+    if (!this.isCk || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ騎士を雇用できます');
     if (!this.getValidKnightSpots(playerId).includes(vertexId)) throw new Error('そこには騎士を配置できません');
     const p = this.currentPlayer();
     this._pushUndo(p.id, '騎士雇用(Lv1)');
@@ -8522,7 +9127,7 @@ class CatanGame {
 
   activateKnight(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は騎士を活性化できません');
+    if (!this.isCk || this.phase !== 'main') throw new Error('今は騎士を活性化できません');
     const v = this.board.vertices[vertexId];
     if (!v?.knight || v.knight.owner !== playerId || v.knight.active) throw new Error('活性化できる自分の騎士を選んでください');
     const p = this.currentPlayer();
@@ -8536,7 +9141,7 @@ class CatanGame {
 
   promoteKnight(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は騎士を昇格できません');
+    if (!this.isCk || this.phase !== 'main') throw new Error('今は騎士を昇格できません');
     if (!this.getValidPromoteKnights(playerId).includes(vertexId)) throw new Error('昇格条件を満たしていません（強騎士には政治Lv3が必要）');
     const p = this.currentPlayer();
     const k = this.board.vertices[vertexId].knight;
@@ -8552,7 +9157,7 @@ class CatanGame {
 
   // 活性騎士が自分の街道を辿って移動できる頂点一覧（空き頂点 or 相手のより弱い騎士）
   getValidKnightMoveTargets(playerId, fromVertexId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const srcV = this.board.vertices[fromVertexId];
     if (!srcV?.knight || srcV.knight.owner !== playerId || !srcV.knight.active) return [];
     // 公式ルール：配置したターン・活性化した同じターンには移動できない
@@ -8593,7 +9198,7 @@ class CatanGame {
   }
 
   getValidMoveKnights(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     return this.board.vertices
       .filter((v) => v.knight && v.knight.owner === playerId && v.knight.active && this.getValidKnightMoveTargets(playerId, v.id).length > 0)
       .map((v) => v.id);
@@ -8601,7 +9206,7 @@ class CatanGame {
 
   moveKnight(playerId, fromVertexId, toVertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は騎士を移動できません');
+    if (!this.isCk || this.phase !== 'main') throw new Error('今は騎士を移動できません');
     const targets = this.getValidKnightMoveTargets(playerId, fromVertexId);
     if (!targets.includes(toVertexId)) throw new Error('その場所には騎士を移動できません');
     const p = this.currentPlayer();
@@ -8654,7 +9259,7 @@ class CatanGame {
   }
 
   chooseAqueductResource(playerId, resource) {
-    if (this.mode !== 'ck' || this.phase !== 'ck_aqueduct') throw new Error('今は水道橋の選択フェーズではありません');
+    if (!this.isCk || this.phase !== 'ck_aqueduct') throw new Error('今は水道橋の選択フェーズではありません');
     if (!this.ck.pendingAqueduct.includes(playerId)) throw new Error('あなたは水道橋の対象ではありません');
     if (!RESOURCES.includes(resource)) throw new Error('無効な資源です');
     const p = this.getPlayer(playerId);
@@ -8668,7 +9273,7 @@ class CatanGame {
 
   knightChaseRobber(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は盗賊を追放できません');
+    if (!this.isCk || this.phase !== 'main') throw new Error('今は盗賊を追放できません');
     if (!this.getValidChaseRobberKnights(playerId).includes(vertexId)) throw new Error('盗賊に隣接する活性騎士を選んでください');
     const p = this.currentPlayer();
     this.board.vertices[vertexId].knight.active = false;
@@ -8680,7 +9285,7 @@ class CatanGame {
 
   buildCityWall(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('今は城壁を建設できません');
+    if (!this.isCk || this.phase !== 'main') throw new Error('今は城壁を建設できません');
     if (!this.getValidCityWalls(playerId).includes(vertexId)) throw new Error('城壁を建てられる都市を選んでください');
     const p = this.currentPlayer();
     this._pushUndo(p.id, '城壁建設');
@@ -8693,7 +9298,7 @@ class CatanGame {
 
   upgradeCityTrack(playerId, track, discount = 0) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ開発できます');
+    if (!this.isCk || this.phase !== 'main') throw new Error('騎士カタンのメインフェーズのみ開発できます');
     const meta = CK_TRACKS[track];
     if (!meta) throw new Error('無効な開発分野です');
     const p = this.currentPlayer();
@@ -8749,7 +9354,7 @@ class CatanGame {
 
   chooseMetropolisCity(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'ck_place_metropolis' || !this.ck.pendingMetropolis) {
+    if (!this.isCk || this.phase !== 'ck_place_metropolis' || !this.ck.pendingMetropolis) {
       throw new Error('今はメトロポリスの都市選択フェーズではありません');
     }
     const v = this.board.vertices[vertexId];
@@ -8776,7 +9381,7 @@ class CatanGame {
 
   // 外交官（Diplomat）で除去可能な「開いた端を持つ街道」一覧
   getOpenRoads() {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const openIds = [];
     for (const e of this.board.edges) {
       if (!e.owner) continue;
@@ -8797,7 +9402,7 @@ class CatanGame {
 
   // 投降兵で除去した後に自分の騎士を無料配置できる頂点一覧
   getValidFreeKnightSpots(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const spots = [];
     for (const v of this.board.vertices) {
       if (v.owner !== null || v.knight !== null) continue;
@@ -8810,7 +9415,7 @@ class CatanGame {
 
   placeFreeKnight(playerId, vertexId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'ck_place_knight') throw new Error('今は無料騎士の配置フェーズではありません');
+    if (!this.isCk || this.phase !== 'ck_place_knight') throw new Error('今は無料騎士の配置フェーズではありません');
     const spots = this.getValidFreeKnightSpots(playerId);
     if (!spots.includes(vertexId)) throw new Error('自分の街道に隣接する空き頂点を選んでください');
     const p = this.currentPlayer();
@@ -8839,13 +9444,14 @@ class CatanGame {
   }
 
   getValidMerchantHexes(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const hexIds = new Set();
     for (const v of this.board.vertices) {
       if (v.owner !== playerId || !v.building) continue;
       for (const hid of v.hexIds) {
         const h = this.board.hexes[hid];
-        if (h && h.terrain && h.terrain !== 'desert') hexIds.add(hid);
+        // 公式ルール：商人コマは海・砂漠・黄金の川には置けない（5資源タイルのみ）
+        if (h && h.terrain && RESOURCES.includes(h.terrain)) hexIds.add(hid);
       }
     }
     return [...hexIds];
@@ -8874,7 +9480,7 @@ class CatanGame {
   }
 
   getValidIntrigueTargets(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const res = [];
     for (const v of this.board.vertices) {
       if (!v.knight || v.knight.owner === playerId) continue;
@@ -8886,7 +9492,7 @@ class CatanGame {
   }
 
   getValidSmithKnights(playerId) {
-    if (this.mode !== 'ck') return [];
+    if (!this.isCk) return [];
     const p = this.getPlayer(playerId);
     if (!p) return [];
     const maxLv = (p.cityTracks?.politics || 0) >= 3 ? 3 : 2;
@@ -8906,7 +9512,7 @@ class CatanGame {
 
   playProgressCard(playerId, cardId, payload = {}) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck') throw new Error('騎士カタンモード専用です');
+    if (!this.isCk) throw new Error('騎士カタンモード専用です');
     const p = this.currentPlayer();
     const idx = p.progressCards.findIndex((c) => c.id === cardId);
     if (idx < 0) throw new Error('その進歩カードを持っていません');
@@ -9143,20 +9749,27 @@ class CatanGame {
       const eid = openRoads.includes(Number(payload.edgeId)) ? Number(payload.edgeId) : openRoads[0];
       const edge = this.board.edges[eid];
       const roadOwner = this.getPlayer(edge.owner);
+      const wasShip = edge.type === 'ship';
       this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
       edge.owner = null;
-      if (roadOwner) roadOwner.roadsLeft += 1;
+      edge.type = null;
+      edge.builtTurn = -1;
+      if (roadOwner) {
+        if (wasShip) roadOwner.shipsLeft += 1;
+        else roadOwner.roadsLeft += 1;
+      }
       this.updateLongestRoad();
-      if (roadOwner && roadOwner.id === p.id && this.getValidRoads(p.id).length > 0) {
+      const canReplace = this.getValidRoads(p.id).length > 0 || (this.isSeafarers && this.getValidShips(p.id).length > 0);
+      if (roadOwner && roadOwner.id === p.id && canReplace) {
         this.freeRoadsToPlace = 1;
         this.postRobberPhase = 'main';
         this.phase = 'road_building';
-        this.addLog(`🤝 ${p.name} が【外交官】で自分の街道を回収！好きな場所に無料で1本置き直せます。`);
-        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が自分の街道を付け替え！`, 'blue');
+        this.addLog(`🤝 ${p.name} が【外交官】で自分の${wasShip ? '船' : '街道'}を回収！好きな場所に無料で1本置き直せます。`);
+        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が自分の${wasShip ? '船' : '街道'}を付け替え！`, 'blue');
       } else {
-        this.addLog(`🤝 ${p.name} が【外交官】で ${roadOwner?.name || ''} の端の街道を1本除去しました！`);
-        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が ${roadOwner?.name || ''} の街道を除去！`, 'blue');
+        this.addLog(`🤝 ${p.name} が【外交官】で ${roadOwner?.name || ''} の端の${wasShip ? '船' : '街道'}を1本除去しました！`);
+        this._emitEvent('progress', '🤝', '外交官 発動！', `${p.name} が ${roadOwner?.name || ''} の${wasShip ? '船' : '街道'}を除去！`, 'blue');
       }
     } else if (card.type === 'intrigue') {
       const targets = this.getValidIntrigueTargets(playerId);
@@ -9290,7 +9903,7 @@ class CatanGame {
 
   stealSpyCard(playerId, targetCardId) {
     this.assertTurn(playerId);
-    if (this.mode !== 'ck' || this.phase !== 'ck_spy_steal') {
+    if (!this.isCk || this.phase !== 'ck_spy_steal') {
       throw new Error('今はスパイのカード選択フェーズではありません');
     }
     const p = this.currentPlayer();
@@ -9324,6 +9937,9 @@ class CatanGame {
       setupSettlements: [],
       setupRoads: [],
       roads: [],
+      ships: [],
+      movableShips: [],
+      shipMoveMap: {},
       settlements: [],
       cities: [],
       robberHexes: [],
@@ -9346,6 +9962,7 @@ class CatanGame {
         validActions.setupRoads = this.getValidSetupRoads(this.lastSetupSettlementId);
       } else if (this.phase === 'road_building') {
         validActions.roads = this.getValidRoads(viewerId);
+        if (this.isSeafarers) validActions.ships = this.getValidShips(viewerId);
       } else if (this.phase === 'ck_place_knight') {
         validActions.freeKnightSpots = this.getValidFreeKnightSpots(viewerId);
       } else if (this.phase === 'ck_place_metropolis') {
@@ -9354,11 +9971,23 @@ class CatanGame {
           .map((v) => v.id);
       } else if (this.phase === 'robber_move') {
         validActions.robberHexes = this.board.hexes
-          .filter((h) => h.id !== this.board.robberHexId)
+          .filter((h) => {
+            if (h.terrain === 'sea') return this.isSeafarers && h.id !== this.board.pirateHexId;
+            return h.id !== this.board.robberHexId;
+          })
           .map((h) => h.id);
       } else if (this.phase === 'main') {
         if (hasResources(cur.resources, BUILD_COSTS.road)) {
           validActions.roads = this.getValidRoads(viewerId);
+        }
+        if (this.isSeafarers) {
+          if (hasResources(cur.resources, BUILD_COSTS.ship)) {
+            validActions.ships = this.getValidShips(viewerId);
+          }
+          validActions.movableShips = this.getValidMovableShips(viewerId);
+          for (const msId of validActions.movableShips) {
+            validActions.shipMoveMap[msId] = this.getValidShips(viewerId, msId);
+          }
         }
         if (hasResources(cur.resources, BUILD_COSTS.settlement)) {
           validActions.settlements = this.getValidSettlements(viewerId);
@@ -9366,7 +9995,7 @@ class CatanGame {
         if (hasResources(cur.resources, BUILD_COSTS.city)) {
           validActions.cities = this.getValidCities(viewerId);
         }
-        if (this.mode === 'ck') {
+        if (this.isCk) {
           validActions.knights = this.getValidKnightSpots(viewerId);
           validActions.activateKnights = this.getValidActivateKnights(viewerId);
           validActions.promoteKnights = this.getValidPromoteKnights(viewerId);
@@ -9386,8 +10015,14 @@ class CatanGame {
 
     return {
       mode: this.mode,
+      isCk: this.isCk,
+      isSeafarers: this.isSeafarers,
       winningVP: this.winningVP,
-      ck: this.mode === 'ck' ? {
+      sf: this.isSeafarers ? {
+        shipMovedThisTurn: !!this.sf.shipMovedThisTurn,
+        pendingGold: this.sf.pendingGold || {},
+      } : null,
+      ck: this.isCk ? {
         barbarianPos: this.ck.barbarianPos,
         barbarianMax: this.ck.barbarianMax,
         barbarianFirstAttackDone: this.ck.barbarianFirstAttackDone,
@@ -9426,7 +10061,7 @@ class CatanGame {
       pendingDiscards: this.pendingDiscards,
       discardReason: this.postDiscardPhase === 'main' ? 'saboteur' : 'seven',
       stealTargets: isViewerTurn ? this.stealTargets : [],
-      canCancelRobber: isViewerTurn && this.phase === 'robber_steal' && this.prevRobberHexId !== null,
+      canCancelRobber: isViewerTurn && this.phase === 'robber_steal' && (this.prevRobberHexId !== null || (this.sf && this.sf.prevPirateHexId !== null)),
       longestRoadHolder: this.longestRoadHolder,
       largestArmyHolder: this.largestArmyHolder,
       activeTrade: this.activeTrade,
@@ -9474,21 +10109,21 @@ class CatanGame {
             seatIndex: p.seatIndex,
             color: p.color,
             resourceCount: this.getPlayerHandCount(p),
-            handLimit: this.mode === 'ck' ? 7 + (p.cityWalls || 0) * 2 : 7,
+            handLimit: this.isCk ? 7 + (p.cityWalls || 0) * 2 : 7,
             resources: p.resources, // 全員の所持資源を公開表示
-            commodities: this.mode === 'ck' ? p.commodities : null,
-            cityTracks: this.mode === 'ck' ? p.cityTracks : null,
-            cityWalls: this.mode === 'ck' ? p.cityWalls : 0,
-            defenderVP: this.mode === 'ck' ? p.defenderVP : 0,
-            progressVP: this.mode === 'ck' ? p.progressVP : 0,
-            activeKnightStrength: this.mode === 'ck' ? this._getActiveKnightStrength(p.id) : 0,
-            progressCardCount: this.mode === 'ck' ? p.progressCards.length : 0,
-            progressCardsByTrack: this.mode === 'ck' ? {
+            commodities: this.isCk ? p.commodities : null,
+            cityTracks: this.isCk ? p.cityTracks : null,
+            cityWalls: this.isCk ? p.cityWalls : 0,
+            defenderVP: this.isCk ? p.defenderVP : 0,
+            progressVP: this.isCk ? p.progressVP : 0,
+            activeKnightStrength: this.isCk ? this._getActiveKnightStrength(p.id) : 0,
+            progressCardCount: this.isCk ? p.progressCards.length : 0,
+            progressCardsByTrack: this.isCk ? {
               trade: p.progressCards.filter((c) => c.track === 'trade').length,
               science: p.progressCards.filter((c) => c.track === 'science').length,
               politics: p.progressCards.filter((c) => c.track === 'politics').length,
             } : null,
-            progressCards: this.mode === 'ck' && (
+            progressCards: this.isCk && (
               isSelf || isFinished || (isViewerTurn && this.phase === 'ck_spy_steal' && this.ck.spyTargetId === p.id)
             ) ? p.progressCards : null,
             devCardCount: p.devCards.filter((c) => !c.played).length,
@@ -9502,6 +10137,8 @@ class CatanGame {
             knightsPlayed: p.knightsPlayed,
             longestRoadLength: p.longestRoadLength,
             roadsLeft: p.roadsLeft,
+            shipsLeft: p.shipsLeft ?? PIECE_LIMITS.ship,
+            islandBonusVP: p.islandBonusVP || 0,
             settlementsLeft: p.settlementsLeft,
             citiesLeft: p.citiesLeft,
             publicVP,
@@ -9610,7 +10247,7 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
     }
   }
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const isCkSecondCity = isCk && game.phase === 'setup_settlement' && game.setupStep >= game.players.length;
   for (const hid of v.hexIds) {
     const h = game.board.hexes[hid];
@@ -9826,7 +10463,7 @@ function buildSmartProgressOptions(game, cur, pc) {
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
 function tryGoalBankTrade(game, cur, w) {
   const ratios = game.getTradeRatios(cur.id);
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const handTotal = game.getPlayerHandCount(cur);
   const handLimit = isCk ? 7 + (cur.cityWalls || 0) * 2 : 7;
 
@@ -9991,6 +10628,18 @@ function stepBot(game, weightsByPlayerId = null) {
     return false;
   }
 
+  if (game.phase === 'sf_gold') {
+    for (const pid of Object.keys(game.sf?.pendingGold || {})) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const leastRes = [...RESOURCES].sort((a, b) => p.resources[a] - p.resources[b])[0];
+        game.chooseGoldResource(pid, leastRes);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_aqueduct') {
     for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
       const p = game.getPlayer(pid);
@@ -10083,7 +10732,7 @@ function stepBot(game, weightsByPlayerId = null) {
 
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
-  const defaultW = game.mode === 'ck' ? LEARNED.ckWeights : LEARNED.weights;
+  const defaultW = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') ? LEARNED.ckWeights : LEARNED.weights;
   const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || defaultW;
 
   // 2.5 先手決めサイコロ
@@ -10119,7 +10768,7 @@ function stepBot(game, weightsByPlayerId = null) {
 
   // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い、騎士カタンの錬金術も発動可）
   if (game.phase === 'pre_roll') {
-    if (game.mode === 'ck' && cur.progressCards) {
+    if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && cur.progressCards) {
       const alch = cur.progressCards.find((c) => c.type === 'alchemist');
       if (alch) {
         const bestDice = chooseBestAlchemistDice(game, cur);
@@ -10145,6 +10794,7 @@ function stepBot(game, weightsByPlayerId = null) {
     const origRobber = game.board.robberHexId;
     const useMlp = w.useMlpSearch !== false;
     for (const h of game.board.hexes) {
+      if (h.terrain === 'sea') continue; // Botは基本陸の生産タイルを盗賊で止める
       if (h.id === origRobber) continue;
       let hurtsSelf = false;
       let stealBonus = 0;
@@ -10190,13 +10840,20 @@ function stepBot(game, weightsByPlayerId = null) {
     return true;
   }
 
-  // 7. 街道建設カード効果中
+  // 7. 街道建設カード効果中（航海者版では船も無料建造可能）
   if (game.phase === 'road_building') {
     const valid = game.getValidRoads(cur.id);
     if (valid.length > 0) {
       valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
       game.buildRoad(cur.id, valid[0], true);
       return true;
+    }
+    if (game.isSeafarers) {
+      const validShips = game.getValidShips(cur.id);
+      if (validShips.length > 0) {
+        game.buildShip(cur.id, validShips[0], true);
+        return true;
+      }
     }
     return false;
   }
@@ -10254,14 +10911,14 @@ function stepBot(game, weightsByPlayerId = null) {
         game.buildSettlement(cur.id, lethalSettles[0]);
         return true;
       }
-      if (game.mode === 'ck' && needVP <= 1 && (cur.resources.ore || 0) >= 2 && (cur.resources.wheat || 0) >= 1 && lethalCities.length > 0) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && needVP <= 1 && (cur.resources.ore || 0) >= 2 && (cur.resources.wheat || 0) >= 1 && lethalCities.length > 0) {
         const medCard = (cur.progressCards || []).find((c) => c.type === 'medicine');
         if (medCard) {
           game.playProgressCard(cur.id, medCard.id, { vertexId: lethalCities[0] });
           return true;
         }
       }
-      if (game.mode === 'ck' && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
         const mCard = (cur.progressCards || []).find((c) => c.type === 'merchant');
         const mHexes = mCard ? game.getValidMerchantHexes(cur.id) : [];
         if (mCard && mHexes.length > 0) {
@@ -10269,7 +10926,7 @@ function stepBot(game, weightsByPlayerId = null) {
           return true;
         }
       }
-      if (game.mode === 'ck' && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
         for (const [tk, cm] of [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']]) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv >= 5) continue;
@@ -10285,7 +10942,7 @@ function stepBot(game, weightsByPlayerId = null) {
     }
 
     // 騎士カタン（Cities & Knights）専用アクション
-    if (game.mode === 'ck') {
+    if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
       // 0. 緊急蛮族防衛：襲来が近く(barbarianPos >= 4)全体防衛不足で自分が都市陥落の危機なら最優先で騎士を活性化・雇用！
       const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
       const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
@@ -10475,7 +11132,7 @@ function stepBot(game, weightsByPlayerId = null) {
       }
 
       // 3. 騎士カタン：城壁候補（上位1都市）
-      if (game.mode === 'ck') {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
         const wallSpots = game.getValidCityWalls(cur.id);
         if (wallSpots.length > 0) {
           const wv = game.board.vertices[wallSpots[0]];
@@ -10489,7 +11146,7 @@ function stepBot(game, weightsByPlayerId = null) {
       }
 
       // 4. 発展カード購入（通常カタン）
-      if (game.mode !== 'ck' && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+      if (!(game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
         const dummy = { id: -999, type: 'knight', boughtTurn: game.turnNumber, played: false };
         evalInPlace(
           () => { cur.devCards.push(dummy); cur.resources.sheep -= 1; cur.resources.wheat -= 1; cur.resources.ore -= 1; },
@@ -10551,6 +11208,39 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
+
+    // 航海者版：新島への航路開拓（木1＋羊1で船を建造）
+    if (game.isSeafarers && hasResources(cur.resources, BUILD_COSTS.ship)) {
+      const validShips = game.getValidShips(cur.id);
+      if (validShips.length > 0) {
+        // 未発見の新島に近づく辺・海岸に着岸できる辺を優先
+        const discovered = new Set(cur.discoveredIslands || [0]);
+        const newIslandHexes = game.board.hexes.filter((h) => h.islandId > 0 && !discovered.has(h.islandId));
+        validShips.sort((a, b) => {
+          const scoreShip = (eid) => {
+            const e = game.board.edges[eid];
+            const mx = (e.x1 + e.x2) / 2;
+            const my = (e.y1 + e.y2) / 2;
+            let sc = 0;
+            // 新島の陸頂点に直接着岸する辺は超高評価！
+            for (const vid of [e.v1, e.v2]) {
+              const v = game.board.vertices[vid];
+              if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id > 0 && !discovered.has(id))) {
+                sc += 100;
+              }
+            }
+            if (newIslandHexes.length > 0) {
+              const minDist = Math.min(...newIslandHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
+              sc -= minDist * 0.05;
+            }
+            return sc;
+          };
+          return scoreShip(b) - scoreShip(a);
+        });
+        game.buildShip(cur.id, validShips[0]);
+        return true;
+      }
+    }
 
     // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/発展カードが建つ時）
     const tradeTurnKey = `${game.turnNumber}:${cur.id}`;

@@ -139,7 +139,7 @@ function extractPlayerFeatures(game, player, observerId = null) {
   // observerId が指定されている場合は不完全情報モード：他プレイヤーの秘密VP・発展カード中身は見ない
   const canSeeSecret = (pid) => !observerId || pid === observerId || game.phase === 'finished';
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const winTarget = game.winningVP || (isCk ? 13 : 10);
   const vb = game.getVPBreakdown(player.id, canSeeSecret(player.id));
   let maxOtherVP = 0;
@@ -492,7 +492,7 @@ function setGlobalCkModel(weights, mlp) {
 // 初期配置フェーズ中、未配置の開拓地・都市を平均期待値で補完する
 // （先に置いた人だけ勝率が跳ね上がる先行配置バイアスを完全に解消）
 function applySetupCompensation(game, rawFeaturesByPid) {
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const compFeatures = {};
   const virtualVps = {};
 
@@ -553,7 +553,7 @@ function applySetupCompensation(game, rawFeaturesByPid) {
 // 潜在建設力（ダイスで都市・開拓地・メトロポリス資源が揃った瞬間に勝率へ前倒し反映）
 // ＋ 手番順（先手有利）補正 ＋ 盗賊ブロック影響 ＋ 発展/進歩カードの中身別評価
 function computeDynamicLogitBonus(game, p, f, observerId = null) {
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const n = game.players.length || 4;
   const turn = Math.max(1, game.turnNumber || 1);
   const canSeeSecret = !observerId || p.id === observerId || game.phase === 'finished';
@@ -673,7 +673,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     return out;
   }
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const winTarget = game.winningVP || (isCk ? 13 : 10);
   const useWeights = (isCk && GLOBAL_CK_WEIGHTS && (weights === DEFAULT_VALUE_WEIGHTS || mlpOverride === undefined))
     ? GLOBAL_CK_WEIGHTS

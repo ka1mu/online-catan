@@ -264,6 +264,9 @@
         case 'cancel_robber_move': g.cancelRobberMove(pid); break;
         case 'steal_from': extra.stolenResource = g.stealFrom(pid, payload.targetId); break;
         case 'build_road': g.buildRoad(pid, payload.edgeId, g.phase === 'road_building'); break;
+        case 'build_ship': g.buildShip(pid, payload.edgeId, g.phase === 'road_building'); break;
+        case 'move_ship': g.moveShip(pid, payload.fromEdgeId, payload.toEdgeId); break;
+        case 'choose_gold': g.chooseGoldResource(pid, payload.resource); break;
         case 'build_settlement': g.buildSettlement(pid, payload.vertexId); break;
         case 'build_city': g.buildCity(pid, payload.vertexId); break;
         case 'buy_dev_card': g.buyDevCard(pid); break;
@@ -488,7 +491,8 @@
 
         if (ev === 'reroll_map') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
-          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
+          const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
           cb?.({ ok: true });
           hostBroadcastState();
           return;
@@ -551,10 +555,16 @@
 
         if (ev === 'toggle_game_mode') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
-          if (data?.mode === 'standard' || data?.mode === 'ck') {
+          const valid = ['standard', 'ck', 'seafarers', 'ck_seafarers'];
+          const prevSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          if (valid.includes(data?.mode)) {
             room.gameMode = data.mode;
           } else {
             room.gameMode = room.gameMode === 'ck' ? 'standard' : 'ck';
+          }
+          const nextSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          if (prevSf !== nextSf) {
+            room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf });
           }
           cb?.({ ok: true, gameMode: room.gameMode });
           hostBroadcastState();
@@ -567,9 +577,10 @@
             return cb?.({ ok: false, error: 'カタンは3〜4人で開始してください（CPUを追加できます）' });
           }
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
+          const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
           const boardToUse = (ev === 'start_game' || (ev === 'rematch' && data?.sameMap))
             ? room.previewBoard
-            : generateBoard({ centerDesert: !!room.centerDesert });
+            : generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
           room.previewBoard = boardToUse;
           room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
           recordMatchStart(room);

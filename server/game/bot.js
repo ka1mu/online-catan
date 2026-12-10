@@ -78,7 +78,7 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
     }
   }
 
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const isCkSecondCity = isCk && game.phase === 'setup_settlement' && game.setupStep >= game.players.length;
   for (const hid of v.hexIds) {
     const h = game.board.hexes[hid];
@@ -294,7 +294,7 @@ function buildSmartProgressOptions(game, cur, pc) {
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
 function tryGoalBankTrade(game, cur, w) {
   const ratios = game.getTradeRatios(cur.id);
-  const isCk = game.mode === 'ck';
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const handTotal = game.getPlayerHandCount(cur);
   const handLimit = isCk ? 7 + (cur.cityWalls || 0) * 2 : 7;
 
@@ -459,6 +459,18 @@ function stepBot(game, weightsByPlayerId = null) {
     return false;
   }
 
+  if (game.phase === 'sf_gold') {
+    for (const pid of Object.keys(game.sf?.pendingGold || {})) {
+      const p = game.getPlayer(pid);
+      if (p && p.isBot) {
+        const leastRes = [...RESOURCES].sort((a, b) => p.resources[a] - p.resources[b])[0];
+        game.chooseGoldResource(pid, leastRes);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_aqueduct') {
     for (const pid of [...(game.ck?.pendingAqueduct || [])]) {
       const p = game.getPlayer(pid);
@@ -551,7 +563,7 @@ function stepBot(game, weightsByPlayerId = null) {
 
   const cur = game.currentPlayer();
   if (!cur || !cur.isBot) return false;
-  const defaultW = game.mode === 'ck' ? LEARNED.ckWeights : LEARNED.weights;
+  const defaultW = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') ? LEARNED.ckWeights : LEARNED.weights;
   const w = (weightsByPlayerId && weightsByPlayerId[cur.id]) || defaultW;
 
   // 2.5 先手決めサイコロ
@@ -587,7 +599,7 @@ function stepBot(game, weightsByPlayerId = null) {
 
   // 4. サイコロ前（騎士でブロック解除または最大騎士力狙い、騎士カタンの錬金術も発動可）
   if (game.phase === 'pre_roll') {
-    if (game.mode === 'ck' && cur.progressCards) {
+    if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && cur.progressCards) {
       const alch = cur.progressCards.find((c) => c.type === 'alchemist');
       if (alch) {
         const bestDice = chooseBestAlchemistDice(game, cur);
@@ -613,6 +625,7 @@ function stepBot(game, weightsByPlayerId = null) {
     const origRobber = game.board.robberHexId;
     const useMlp = w.useMlpSearch !== false;
     for (const h of game.board.hexes) {
+      if (h.terrain === 'sea') continue; // Botは基本陸の生産タイルを盗賊で止める
       if (h.id === origRobber) continue;
       let hurtsSelf = false;
       let stealBonus = 0;
@@ -658,13 +671,20 @@ function stepBot(game, weightsByPlayerId = null) {
     return true;
   }
 
-  // 7. 街道建設カード効果中
+  // 7. 街道建設カード効果中（航海者版では船も無料建造可能）
   if (game.phase === 'road_building') {
     const valid = game.getValidRoads(cur.id);
     if (valid.length > 0) {
       valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
       game.buildRoad(cur.id, valid[0], true);
       return true;
+    }
+    if (game.isSeafarers) {
+      const validShips = game.getValidShips(cur.id);
+      if (validShips.length > 0) {
+        game.buildShip(cur.id, validShips[0], true);
+        return true;
+      }
     }
     return false;
   }
@@ -722,14 +742,14 @@ function stepBot(game, weightsByPlayerId = null) {
         game.buildSettlement(cur.id, lethalSettles[0]);
         return true;
       }
-      if (game.mode === 'ck' && needVP <= 1 && (cur.resources.ore || 0) >= 2 && (cur.resources.wheat || 0) >= 1 && lethalCities.length > 0) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && needVP <= 1 && (cur.resources.ore || 0) >= 2 && (cur.resources.wheat || 0) >= 1 && lethalCities.length > 0) {
         const medCard = (cur.progressCards || []).find((c) => c.type === 'medicine');
         if (medCard) {
           game.playProgressCard(cur.id, medCard.id, { vertexId: lethalCities[0] });
           return true;
         }
       }
-      if (game.mode === 'ck' && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && needVP <= 1 && game.ck.merchantOwnerId !== cur.id) {
         const mCard = (cur.progressCards || []).find((c) => c.type === 'merchant');
         const mHexes = mCard ? game.getValidMerchantHexes(cur.id) : [];
         if (mCard && mHexes.length > 0) {
@@ -737,7 +757,7 @@ function stepBot(game, weightsByPlayerId = null) {
           return true;
         }
       }
-      if (game.mode === 'ck' && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis)) {
         for (const [tk, cm] of [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']]) {
           const lv = cur.cityTracks[tk] || 0;
           if (lv >= 5) continue;
@@ -753,7 +773,7 @@ function stepBot(game, weightsByPlayerId = null) {
     }
 
     // 騎士カタン（Cities & Knights）専用アクション
-    if (game.mode === 'ck') {
+    if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
       // 0. 緊急蛮族防衛：襲来が近く(barbarianPos >= 4)全体防衛不足で自分が都市陥落の危機なら最優先で騎士を活性化・雇用！
       const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
       const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
@@ -943,7 +963,7 @@ function stepBot(game, weightsByPlayerId = null) {
       }
 
       // 3. 騎士カタン：城壁候補（上位1都市）
-      if (game.mode === 'ck') {
+      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
         const wallSpots = game.getValidCityWalls(cur.id);
         if (wallSpots.length > 0) {
           const wv = game.board.vertices[wallSpots[0]];
@@ -957,7 +977,7 @@ function stepBot(game, weightsByPlayerId = null) {
       }
 
       // 4. 発展カード購入（通常カタン）
-      if (game.mode !== 'ck' && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+      if (!(game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
         const dummy = { id: -999, type: 'knight', boughtTurn: game.turnNumber, played: false };
         evalInPlace(
           () => { cur.devCards.push(dummy); cur.resources.sheep -= 1; cur.resources.wheat -= 1; cur.resources.ore -= 1; },
@@ -1019,6 +1039,39 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
+
+    // 航海者版：新島への航路開拓（木1＋羊1で船を建造）
+    if (game.isSeafarers && hasResources(cur.resources, BUILD_COSTS.ship)) {
+      const validShips = game.getValidShips(cur.id);
+      if (validShips.length > 0) {
+        // 未発見の新島に近づく辺・海岸に着岸できる辺を優先
+        const discovered = new Set(cur.discoveredIslands || [0]);
+        const newIslandHexes = game.board.hexes.filter((h) => h.islandId > 0 && !discovered.has(h.islandId));
+        validShips.sort((a, b) => {
+          const scoreShip = (eid) => {
+            const e = game.board.edges[eid];
+            const mx = (e.x1 + e.x2) / 2;
+            const my = (e.y1 + e.y2) / 2;
+            let sc = 0;
+            // 新島の陸頂点に直接着岸する辺は超高評価！
+            for (const vid of [e.v1, e.v2]) {
+              const v = game.board.vertices[vid];
+              if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id > 0 && !discovered.has(id))) {
+                sc += 100;
+              }
+            }
+            if (newIslandHexes.length > 0) {
+              const minDist = Math.min(...newIslandHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
+              sc -= minDist * 0.05;
+            }
+            return sc;
+          };
+          return scoreShip(b) - scoreShip(a);
+        });
+        game.buildShip(cur.id, validShips[0]);
+        return true;
+      }
+    }
 
     // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/発展カードが建つ時）
     const tradeTurnKey = `${game.turnNumber}:${cur.id}`;

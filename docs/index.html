@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
-  <link rel="stylesheet" href="./style.css?v=mxgj6ttq" />
+  <link rel="stylesheet" href="./style.css?v=mxhv2z03" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -97,6 +97,14 @@
             <div class="mode-card-title">⚔️ 騎士カタン</div>
             <div class="mode-card-sub">13点先取・都市と騎士</div>
           </button>
+          <button id="btn-mode-seafarers" type="button" class="mode-card">
+            <div class="mode-card-title">⛵ 航海者版</div>
+            <div class="mode-card-sub">13点先取・船/海賊/黄金河</div>
+          </button>
+          <button id="btn-mode-ck-seafarers" type="button" class="mode-card">
+            <div class="mode-card-title">⚔️⛵ 騎士×航海者</div>
+            <div class="mode-card-sub">15点先取・両拡張フル搭載</div>
+          </button>
         </div>
       </div>
 
@@ -174,6 +182,8 @@
           <div class="action-bar" id="action-bar">
             <button id="act-roll" class="btn btn-primary">🎲 振る</button>
             <button id="act-road" class="btn btn-build" data-mode="road">🛤️ 街道 <small>木煉</small></button>
+            <button id="act-sf-ship" class="btn btn-build hidden" data-mode="sf_ship">⛵ 船 <small>木羊</small></button>
+            <button id="act-sf-move-ship" class="btn btn-build btn-outline hidden" data-mode="sf_move_ship_src">🧭 船移動</button>
             <button id="act-settlement" class="btn btn-build" data-mode="settlement">🏠 開拓 <small>木煉羊麦</small></button>
             <button id="act-city" class="btn btn-build" data-mode="city">🏰 都市 <small>麦2鉄3</small></button>
             <button id="act-buy-dev" class="btn btn-build btn-purple">🃏 発展 <small>羊麦鉄</small></button>
@@ -201,9 +211,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mxgj6ttq"></script>
-  <script src="./realtime-transport.js?v=mxgj6ttq"></script>
-  <script src="./i18n.js?v=mxgj6ttq"></script>
-  <script src="./app.js?v=mxgj6ttq"></script>
+  <script src="./catan-engine.js?v=mxhv2z03"></script>
+  <script src="./realtime-transport.js?v=mxhv2z03"></script>
+  <script src="./i18n.js?v=mxhv2z03"></script>
+  <script src="./app.js?v=mxhv2z03"></script>
 </body>
 </html>

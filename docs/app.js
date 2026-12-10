@@ -8,6 +8,8 @@
 
   const RESOURCES = ['wood', 'brick', 'sheep', 'wheat', 'ore'];
   const COMMODITIES = ['cloth', 'paper', 'coin'];
+  const isCkGame = (g) => !!(g && (g.isCk || g.mode === 'ck' || g.mode === 'ck_seafarers'));
+  const isSfGame = (g) => !!(g && (g.isSeafarers || g.mode === 'seafarers' || g.mode === 'ck_seafarers'));
   const RES_META = {
     wood:   { name: '木材', short: '木', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
     brick:  { name: 'レンガ', short: '煉', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
@@ -15,6 +17,8 @@
     wheat:  { name: '小麦', short: '麦', icon: '🌾', color: '#d4a017', hexFill: '#e9c46a' },
     ore:    { name: '鉄鉱石', short: '鉄', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
     desert: { name: '砂漠', short: '砂', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
+    sea:    { name: '海', short: '海', icon: '🌊', color: '#0369a1', hexFill: '#0c4a6e' },
+    gold:   { name: '黄金の川', short: '金', icon: '🪙', color: '#b45309', hexFill: '#d97706' },
   };
   const COMM_META = {
     cloth: { name: '布', short: '布', icon: '🧣', color: '#ca8a04' },
@@ -379,7 +383,7 @@
 
   modalBackdrop.addEventListener('click', (e) => {
     // 必須アクションモーダル（バースト破棄・強奪選択・水道橋・スパイ・進歩カード破棄・蛮族都市破壊）は外クリックで閉じない
-    const lockedModals = new Set(['discard', 'steal', 'aqueduct', 'spy_steal', 'progress_discard', 'barbarian_city']);
+    const lockedModals = new Set(['discard', 'steal', 'aqueduct', 'sf_gold', 'spy_steal', 'progress_discard', 'barbarian_city']);
     if (e.target === modalBackdrop && !lockedModals.has(state.modalType)) {
       closeModal();
     }
@@ -452,7 +456,13 @@
     $('btn-copy-invite').addEventListener('click', () => {
       if (!state.lobby) return;
       const code = state.lobby.code;
-      const modeName = state.lobby.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）' : '🏝️ 通常カタン（10点先取）';
+      const modeNames = {
+        standard: '🏝️ 通常カタン（10点先取）',
+        ck: '⚔️ 騎士カタン（13点先取）',
+        seafarers: '⛵ 航海者版（13点先取）',
+        ck_seafarers: '⚔️⛵ 騎士×航海者（15点先取）',
+      };
+      const modeName = modeNames[state.lobby.gameMode] || modeNames.standard;
       const baseUrl = `${window.location.origin}${window.location.pathname}`;
       const inviteUrl = `${baseUrl}?room=${code}`;
       const text = `🏝️ カタンをプレイしよう！\n部屋コード：${code}\nモード：${modeName}\n${inviteUrl}`;
@@ -482,13 +492,21 @@
   });
 
   const selectGameMode = (mode) => {
+    const labels = {
+      standard: '🏝️ 通常カタン（10点先取）を選択しました',
+      ck: '⚔️ 騎士カタン（13点先取）を選択しました！',
+      seafarers: '⛵ 航海者版（13点先取・船/海賊/黄金河）を選択しました！',
+      ck_seafarers: '⚔️⛵ 騎士×航海者（15点先取・両拡張フル搭載）を選択しました！',
+    };
     socket.emit('toggle_game_mode', { mode }, (res) => {
       if (!res?.ok) showToast(res?.error || 'モードを変更できません');
-      else showToast(res.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）を選択しました！' : '🏝️ 通常カタン（10点先取）を選択しました', true);
+      else showToast(labels[res.gameMode] || labels.standard, true);
     });
   };
   if ($('btn-mode-standard')) $('btn-mode-standard').addEventListener('click', () => selectGameMode('standard'));
   if ($('btn-mode-ck')) $('btn-mode-ck').addEventListener('click', () => selectGameMode('ck'));
+  if ($('btn-mode-seafarers')) $('btn-mode-seafarers').addEventListener('click', () => selectGameMode('seafarers'));
+  if ($('btn-mode-ck-seafarers')) $('btn-mode-ck-seafarers').addEventListener('click', () => selectGameMode('ck_seafarers'));
 
   $('btn-toggle-winprob').addEventListener('click', () => {
     socket.emit('toggle_win_prob', {}, (res) => {
@@ -745,17 +763,21 @@
       cdBtn.textContent = cdOn ? t('centerDesertOn') : t('centerDesertOff');
       cdBtn.className = 'btn btn-sm ' + (cdOn ? 'btn-emerald' : 'btn-outline') + (isHost ? '' : ' hidden');
     }
-    const isCkMode = lobby.gameMode === 'ck';
+    const curMode = lobby.gameMode || 'standard';
     if ($('mode-selector-title')) {
       $('mode-selector-title').textContent = isHost ? t('modeSelectTitle') : t('modeSelectGuest');
     }
-    if ($('btn-mode-standard')) {
-      $('btn-mode-standard').classList.toggle('active', !isCkMode);
-      $('btn-mode-standard').disabled = !isHost;
-    }
-    if ($('btn-mode-ck')) {
-      $('btn-mode-ck').classList.toggle('active', isCkMode);
-      $('btn-mode-ck').disabled = !isHost;
+    const modeBtns = [
+      ['btn-mode-standard', 'standard'],
+      ['btn-mode-ck', 'ck'],
+      ['btn-mode-seafarers', 'seafarers'],
+      ['btn-mode-ck-seafarers', 'ck_seafarers'],
+    ];
+    for (const [id, m] of modeBtns) {
+      if ($(id)) {
+        $(id).classList.toggle('active', curMode === m);
+        $(id).disabled = !isHost;
+      }
     }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
@@ -879,7 +901,7 @@
         $('die-2').textContent = g.lastDice.d2;
         $('die-sum').textContent = `= ${g.lastDice.sum}`;
         if (dieEventEl) {
-          if (g.mode === 'ck' && g.lastDice.eventFace && CK_EVENT_ICONS[g.lastDice.eventFace]) {
+          if (isCkGame(g) && g.lastDice.eventFace && CK_EVENT_ICONS[g.lastDice.eventFace]) {
             dieEventEl.classList.remove('hidden');
             dieEventEl.textContent = CK_EVENT_ICONS[g.lastDice.eventFace].icon;
             dieEventEl.title = ckEventLabel(g.lastDice.eventFace);
@@ -899,7 +921,7 @@
     // 騎士カタン：蛮族襲来トラックピル
     const barbPill = $('ck-barbarian-pill');
     if (barbPill) {
-      if (g.mode === 'ck' && g.ck) {
+      if (isCkGame(g) && g.ck) {
         barbPill.classList.remove('hidden');
         const danger = g.ck.barbarianPos >= 5 && g.ck.totalActiveKnights < g.ck.totalCities;
         barbPill.classList.toggle('danger', danger);
@@ -973,6 +995,10 @@
       const waitMe = (g.ck?.pendingProgressDiscard || []).includes(state.me.id);
       return waitMe ? t('ckProgDiscardStatus') : t('ckProgDiscardWait');
     }
+    if (g.phase === 'sf_gold') {
+      const waitMe = (g.sf?.pendingGold?.[state.me.id] || 0) > 0;
+      return waitMe ? `🪙 黄金の川！好きな資源を選んでください（残り ${g.sf.pendingGold[state.me.id]} 枚）` : '🪙 他プレイヤーが黄金の川の資源を選択中...';
+    }
     if (g.phase === 'ck_aqueduct') {
       const waitMe = (g.ck?.pendingAqueduct || []).includes(state.me.id);
       return waitMe ? t('ckAqueductStatus') : t('ckAqueductWait');
@@ -1040,30 +1066,45 @@
         ${clickable ? `onclick="window._onHexClick(${hex.id})"` : ''} />`;
 
       // 地形アイコン
-      html += `<text x="${hex.x}" y="${hex.y - 22}" text-anchor="middle" font-size="26" pointer-events="none">${meta.icon}</text>`;
+      const isSfHex = !!b.isSeafarers;
+      const icoSize = isSfHex ? (hex.terrain === 'sea' ? 16 : 20) : 26;
+      const icoY = hex.terrain === 'sea' ? hex.y + 6 : (hex.y - (isSfHex ? 16 : 22));
+      html += `<text x="${hex.x}" y="${icoY}" text-anchor="middle" font-size="${icoSize}" opacity="${hex.terrain === 'sea' ? '0.45' : '1'}" pointer-events="none">${meta.icon}</text>`;
 
       // 数字トークン
       if (hex.number) {
         const isRed = hex.number === 6 || hex.number === 8;
         const pips = '•'.repeat(DICE_PIPS[hex.number] || 0);
+        const cr = isSfHex ? 19 : 25;
+        const cy = hex.y + (isSfHex ? 10 : 13);
+        const nf = isSfHex ? 18 : 24;
+        const pf = isSfHex ? 9.5 : 12;
         html += `
-          <g transform="translate(${hex.x},${hex.y + 13})" pointer-events="none">
-            <circle r="25" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2.6" />
-            <text y="7" text-anchor="middle" font-size="24" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
-            <text y="19" text-anchor="middle" font-size="12" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
+          <g transform="translate(${hex.x},${cy})" pointer-events="none">
+            <circle r="${cr}" fill="#fef3c7" stroke="${isRed ? '#dc2626' : '#78350f'}" stroke-width="2.4" />
+            <text y="${isSfHex ? 5 : 7}" text-anchor="middle" font-size="${nf}" font-weight="900" fill="${isRed ? '#dc2626' : '#1e293b'}">${hex.number}</text>
+            <text y="${isSfHex ? 14 : 19}" text-anchor="middle" font-size="${pf}" font-weight="900" fill="${isRed ? '#dc2626' : '#475569'}">${pips}</text>
           </g>`;
       }
 
       // 盗賊コマ
       if (hex.id === b.robberHexId) {
         html += `
-          <g transform="translate(${hex.x + 22},${hex.y - 18})" pointer-events="none">
-            <circle r="22" fill="#0f172a" stroke="#ef4444" stroke-width="3" />
-            <text y="8" text-anchor="middle" font-size="25">🏴‍☠️</text>
+          <g transform="translate(${hex.x + (isSfHex ? 16 : 22)},${hex.y - (isSfHex ? 13 : 18)})" pointer-events="none">
+            <circle r="${isSfHex ? 16 : 22}" fill="#0f172a" stroke="#ef4444" stroke-width="3" />
+            <text y="${isSfHex ? 6 : 8}" text-anchor="middle" font-size="${isSfHex ? 18 : 25}">🏴‍☠️</text>
+          </g>`;
+      }
+      // 航海者版：海賊コマ
+      if (isSfGame(g) && hex.id === b.pirateHexId) {
+        html += `
+          <g transform="translate(${hex.x},${hex.y})" pointer-events="none">
+            <circle r="18" fill="#0f172a" stroke="#38bdf8" stroke-width="3" />
+            <text y="6" text-anchor="middle" font-size="18">☠️</text>
           </g>`;
       }
       // 騎士カタン：商人コマ（所有者の色で縁取り＋2:1バッジ）
-      if (g.mode === 'ck' && g.ck && hex.id === g.ck.merchantHexId) {
+      if (isCkGame(g) && g.ck && hex.id === g.ck.merchantHexId) {
         const mOwner = g.players.find((pl) => pl.id === g.ck.merchantOwnerId);
         const mColor = mOwner ? mOwner.color.hex : '#a855f7';
         html += `
@@ -1081,20 +1122,36 @@
       html += `<polygon points="${pts}" fill="none" class="hex-rolled-glow" pointer-events="none" />`;
     }
 
-    // 3. 既存の街道
+    // 3. 既存の街道・船
     for (const e of b.edges) {
       if (!e.owner) continue;
       const pl = playerById.get(e.owner);
-      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;
-      html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="6.5" stroke-linecap="round" />`;
+      if (e.type === 'ship') {
+        const mx = (e.x1 + e.x2) / 2;
+        const my = (e.y1 + e.y2) / 2;
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="8" stroke-dasharray="6 4" stroke-linecap="round" />`;
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="4.5" stroke-dasharray="6 4" stroke-linecap="round" />`;
+        html += `<g transform="translate(${mx},${my})" pointer-events="none">
+          <circle r="10.5" fill="${pl.color.hex}" stroke="#f8fafc" stroke-width="1.8" />
+          <text y="4" text-anchor="middle" font-size="12">⛵</text>
+        </g>`;
+      } else {
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;
+        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="6.5" stroke-linecap="round" />`;
+      }
     }
 
-    // 4. クリック可能な街道ターゲット
+    // 4. クリック可能な街道・船ターゲット
     let edgeTargets = [];
     if (isMyTurn) {
       if (g.phase === 'setup_road') edgeTargets = va.setupRoads;
-      else if (g.phase === 'road_building') edgeTargets = va.roads;
+      else if (g.phase === 'road_building') edgeTargets = [...new Set([...(va.roads || []), ...(va.ships || [])])];
       else if (g.phase === 'main' && state.buildMode === 'road') edgeTargets = va.roads;
+      else if (g.phase === 'main' && state.buildMode === 'sf_ship') edgeTargets = va.ships || [];
+      else if (g.phase === 'main' && state.buildMode === 'sf_move_ship_src') edgeTargets = va.movableShips || [];
+      else if (g.phase === 'main' && state.buildMode === 'sf_move_ship_dst' && state.moveShipFromId !== null) {
+        edgeTargets = (va.shipMoveMap && va.shipMoveMap[state.moveShipFromId]) || [];
+      }
       else if (g.phase === 'main' && state.buildMode === 'ck_diplomat') edgeTargets = va.openRoads || [];
     }
     for (const eid of edgeTargets) {
@@ -1102,7 +1159,9 @@
       let edgeStyle = '';
       if (g.phase === 'main' && state.buildMode === 'ck_diplomat') {
         edgeStyle = e.owner === state.me.id ? ' style="stroke:#34d399;stroke-width:13"' : ' style="stroke:#f87171;stroke-width:13"';
-      } else if (g.phase === 'road_building') {
+      } else if (g.phase === 'main' && state.buildMode === 'sf_move_ship_src') {
+        edgeStyle = ' style="stroke:#38bdf8;stroke-width:14"';
+      } else if (g.phase === 'road_building' || state.buildMode === 'sf_ship' || state.buildMode === 'sf_move_ship_dst') {
         edgeStyle = ' style="stroke:#fde047;stroke-width:14"';
       }
       html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" class="edge-target"${edgeStyle} onclick="window._onEdgeClick(${eid})" />`;
@@ -1142,7 +1201,7 @@
     }
 
     // 5.5. 騎士カタン：盤面上の騎士コマ
-    if (g.mode === 'ck') {
+    if (isCkGame(g)) {
       const actSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_activate' ? (va.activateKnights || []) : []);
       const proSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_promote' ? (va.promoteKnights || []) : []);
       const chaseSet = new Set(isMyTurn && g.phase === 'main' && state.buildMode === 'ck_chase' ? (va.chaseRobberKnights || []) : []);
@@ -1188,7 +1247,7 @@
           const v = b.vertices[state.pendingConfirm.vertexId];
           if (v) {
             const myOwnedCount = b.vertices.filter((vv) => vv.owner === state.me.id).length;
-            const isInitialCity = g.mode === 'ck' && myOwnedCount >= 1;
+            const isInitialCity = isCkGame(g) && myOwnedCount >= 1;
             const strokeCol = myPl.color.stroke || '#fff';
             html += `
               <g transform="translate(${v.x},${v.y})" pointer-events="none">
@@ -1297,10 +1356,25 @@
         state.pendingConfirm = { type: 'setup_road', edgeId: eid };
         renderAll();
       }
-    } else if (g.phase === 'road_building') sendAction({ type: 'build_road', edgeId: eid });
-    else if (g.phase === 'main' && state.buildMode === 'road') {
+    } else if (g.phase === 'road_building') {
+      const va = g.validActions || {};
+      const isShipOnly = isSfGame(g) && (va.ships || []).includes(eid) && !(va.roads || []).includes(eid);
+      sendAction({ type: isShipOnly ? 'build_ship' : 'build_road', edgeId: eid });
+    } else if (g.phase === 'main' && state.buildMode === 'road') {
       // 連続タップでポンポン街道を置けるように buildMode は維持（資源切れ時に自動解除）
       sendAction({ type: 'build_road', edgeId: eid });
+    } else if (g.phase === 'main' && state.buildMode === 'sf_ship') {
+      sendAction({ type: 'build_ship', edgeId: eid });
+    } else if (g.phase === 'main' && state.buildMode === 'sf_move_ship_src') {
+      state.moveShipFromId = eid;
+      state.buildMode = 'sf_move_ship_dst';
+      renderAll();
+      showToast('⛵ 移動先の海辺（黄色く光っている辺）をタップしてください', true);
+    } else if (g.phase === 'main' && state.buildMode === 'sf_move_ship_dst' && state.moveShipFromId !== null) {
+      const fromId = state.moveShipFromId;
+      state.buildMode = null;
+      state.moveShipFromId = null;
+      sendAction({ type: 'move_ship', fromEdgeId: fromId, toEdgeId: eid });
     } else if (g.phase === 'main' && state.buildMode === 'ck_diplomat' && state.pendingProgressCardId) {
       const cid = state.pendingProgressCardId;
       const wasOwn = g.board.edges[eid]?.owner === state.me.id;
@@ -1355,14 +1429,14 @@
       const validPc = pc && (
         (pc.type === 'setup_settlement' && g.phase === 'setup_settlement') ||
         (pc.type === 'setup_road' && g.phase === 'setup_road') ||
-        (pc.type === 'buy_dev' && g.phase === 'main' && g.mode !== 'ck' && g.devDeckCount > 0) ||
+        (pc.type === 'buy_dev' && g.phase === 'main' && !isCkGame(g) && g.devDeckCount > 0) ||
         (pc.type === 'end_turn' && g.phase === 'main')
       );
       if (!validPc) {
         confirmBar.classList.add('hidden');
       } else {
         const myOwnedCount = g.board.vertices.filter((vv) => vv.owner === state.me.id).length;
-        const pieceLabel = (g.mode === 'ck' && myOwnedCount >= 1) ? '初期都市' : '初期開拓地';
+        const pieceLabel = (isCkGame(g) && myOwnedCount >= 1) ? '初期都市' : '初期開拓地';
         const msg = pc.type === 'setup_settlement'
           ? `📍 ${pieceLabel}を仮置き中（別の場所をタップで変更可）`
           : pc.type === 'setup_road'
@@ -1432,7 +1506,20 @@
       $('act-settlement').innerHTML = `${t('actSettlement')} <small>${t('costSettlement')} (${sLeft})</small>`;
       $('act-city').innerHTML = `${t('actCity')} <small>${t('costCity')} (${cLeft})</small>`;
     }
-    const isCk = g.mode === 'ck';
+    const isCk = isCkGame(g);
+    const isSf = isSfGame(g);
+    if (state.buildMode === 'sf_ship' && !(isMain && (g.validActions.ships || []).length > 0)) {
+      state.buildMode = null;
+    }
+    if ($('act-sf-ship')) {
+      $('act-sf-ship').classList.toggle('hidden', !isSf);
+      $('act-sf-ship').disabled = !(isMain && (g.validActions.ships || []).length > 0);
+      if (meP) $('act-sf-ship').innerHTML = `⛵ 船 <small>🌲🐑 (${meP.shipsLeft ?? 15})</small>`;
+    }
+    if ($('act-sf-move-ship')) {
+      $('act-sf-move-ship').classList.toggle('hidden', !isSf);
+      $('act-sf-move-ship').disabled = !(isMain && (g.validActions.movableShips || []).length > 0);
+    }
     $('act-buy-dev').classList.toggle('hidden', isCk);
     if ($('act-ck-knight')) {
       $('act-ck-knight').classList.toggle('hidden', !isCk);
@@ -1566,7 +1653,7 @@
       const isVpOpen = state.openVpPlayerId === p.id;
       const vpBreakHtml = isVpOpen && vpParts.length > 0 ? `<div class="vp-breakdown">${vpParts.join('')}</div>` : '';
 
-      const burstLimit = p.handLimit || (7 + (g.mode === 'ck' ? (p.cityWalls || 0) * 2 : 0));
+      const burstLimit = p.handLimit || (7 + (isCkGame(g) ? (p.cityWalls || 0) * 2 : 0));
       const pBurstWarn = p.resourceCount > burstLimit;
       const totalChipHtml = `
         <span class="res-chip res-chip-sm res-chip-total ${pBurstWarn ? 'burst-warn' : ''}">
@@ -1578,7 +1665,7 @@
             return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${rName(r)}"><span>${RES_META[r].icon}${rShort(r)}</span><span class="cnt">${c}</span></span>`;
           }).join('')
         : '';
-      const commChipsHtml = g.mode === 'ck' && p.commodities
+      const commChipsHtml = isCkGame(g) && p.commodities
         ? COMMODITIES.map((cm) => {
             const c = p.commodities[cm] || 0;
             const m = cardMeta(cm);
@@ -1594,7 +1681,7 @@
             return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._openDevCardDetail(${c.id})">${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}</button>`;
           }).join('')}</div>`
         : '';
-      const myProgHtml = g.mode === 'ck' && isSelf && (p.progressCards || []).length > 0
+      const myProgHtml = isCkGame(g) && isSelf && (p.progressCards || []).length > 0
         ? `<div class="player-dev-row">${p.progressCards.map((c) => {
             const canUse = isMyTurnNow && (c.type === 'alchemist' ? g.phase === 'pre_roll' : g.phase === 'main');
             const trIcon = c.track === 'trade' ? '🟡' : (c.track === 'science' ? '🟢' : '🔵');
@@ -1607,8 +1694,8 @@
       const progColorSummary = `📜${t('ckProgLbl')} 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
       const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">${t('metaLuck')} ${lkSign}</span>` : '';
-      const pieceLeftSpan = `<span title="残りコマ数 / Pieces left">📦🛤️${p.roadsLeft ?? 0} 🏠${p.settlementsLeft ?? 0} 🏰${p.citiesLeft ?? 0}</span>`;
-      const metaHtml = g.mode === 'ck'
+      const pieceLeftSpan = `<span title="残りコマ数 / Pieces left">📦🛤️${p.roadsLeft ?? 0}${isSfGame(g) ? ` ⛵${p.shipsLeft ?? 0}` : ''} 🏠${p.settlementsLeft ?? 0} 🏰${p.citiesLeft ?? 0}</span>${isSfGame(g) && (p.islandBonusVP || 0) > 0 ? ` <span class="luck-tag luck-pos">🏝️+${p.islandBonusVP}</span>` : ''}`;
+      const metaHtml = isCkGame(g)
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️${t('ckStrength')} ${p.activeKnightStrength || 0}</span>
            <span>${progColorSummary}</span>
@@ -2249,6 +2336,15 @@
       closeModal();
     }
 
+    // 1.45. 航海者版：黄金の川（好きな資源を選択）
+    if (g.phase === 'sf_gold' && (g.sf?.pendingGold?.[state.me.id] || 0) > 0) {
+      if (state.diceRolling) return;
+      if (state.modalType !== 'sf_gold') openGoldModal(g.sf.pendingGold[state.me.id]);
+      return;
+    } else if (state.modalType === 'sf_gold') {
+      closeModal('sf_gold');
+    }
+
     // 1.5. 騎士カタン：科学Lv3（水道橋）好きな資源1枚選択
     if (g.phase === 'ck_aqueduct' && (g.ck?.pendingAqueduct || []).includes(state.me.id)) {
       if (state.diceRolling) return;
@@ -2278,7 +2374,7 @@
     const g = state.game;
     const keys = activeCardKeys();
     const totalNow = keys.reduce((s, k) => s + cardCount(meP, k), 0);
-    const limit = meP.handLimit || (7 + (g.mode === 'ck' ? (meP.cityWalls || 0) * 2 : 0));
+    const limit = meP.handLimit || (7 + (isCkGame(g) ? (meP.cityWalls || 0) * 2 : 0));
     const roller = g.lastDice?.rollerName || g.currentPlayerName;
     const counts = {};
     keys.forEach((k) => { counts[k] = 0; });
@@ -2418,6 +2514,29 @@
           openProgressDiscardModal();
         }
       }, 60);
+    });
+  };
+
+  function openGoldModal(remain) {
+    const g = state.game;
+    const btns = RESOURCES.map((r) => {
+      const stock = g.bank?.[r] ?? 19;
+      return `<button class="btn btn-sm btn-emerald" ${stock <= 0 ? 'disabled' : ''} onclick="window._chooseGold('${r}')">${RES_META[r].icon} ${rName(r)} (残${stock})</button>`;
+    }).join('');
+    openModal('sf_gold', `
+      <h3>🪙 黄金の川！好きな資源を選択（残り ${remain} 枚）</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">黄金の川から好きな資源を銀行から受け取れます（騎士×航海者でも交易品は不可・資源のみ）。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div>
+    `);
+  }
+  window._chooseGold = (resource) => {
+    sendAction({ type: 'choose_gold', resource }, () => {
+      closeModal('sf_gold');
+      setTimeout(() => {
+        const g = state.game;
+        const rem = g?.sf?.pendingGold?.[state.me.id] || 0;
+        if (g && g.phase === 'sf_gold' && rem > 0) openGoldModal(rem);
+      }, 30);
     });
   };
 
@@ -2999,7 +3118,7 @@ ${wEntries}
   function buildMatchSummaryPrompt(g) {
     const winner = g.players.find((p) => p.id === g.winnerId);
     const meP = getMePlayer();
-    const isCk = g.mode === 'ck';
+    const isCk = isCkGame(g);
     const playersSummary = [...g.players]
       .sort((a, b) => b.totalVP - a.totalVP)
       .map((p, i) => {
@@ -3229,7 +3348,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   // =========================================================================
   function openCkKnightModal() {
     const g = state.game;
-    if (!g || g.mode !== 'ck') return;
+    if (!g || !isCkGame(g)) return;
     const va = g.validActions || {};
     const nHire = (va.knights || []).length;
     const nAct = (va.activateKnights || []).length;
@@ -3268,7 +3387,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
   function openCkDevelopModal() {
     const g = state.game;
     const meP = getMePlayer();
-    if (!g || g.mode !== 'ck' || !meP) return;
+    if (!g || !isCkGame(g) || !meP) return;
     const va = g.validActions || {};
     const hasCity = g.board.vertices.some((v) => v.owner === meP.id && v.building === 'city');
     const nWall = (va.cityWalls || []).length;
