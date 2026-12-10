@@ -19,6 +19,7 @@
     desert: { name: '砂漠', short: '砂', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
     sea:    { name: '海', short: '海', icon: '🌊', color: '#0369a1', hexFill: '#0c4a6e' },
     gold:   { name: '黄金の川', short: '金', icon: '🪙', color: '#b45309', hexFill: '#d97706' },
+    fog:    { name: '霧の島', short: '霧', icon: '🌫️', color: '#475569', hexFill: '#64748b' },
   };
   const COMM_META = {
     cloth: { name: '布', short: '布', icon: '🧣', color: '#ca8a04' },
@@ -322,21 +323,32 @@
         renderStage(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6), true, false);
       } else {
         clearInterval(diceAnimTimer);
-        renderStage(dice.d1, dice.d2, false, true);
-        state.diceLandedSeq = dice.seq;
-        // サイコロ着地と同時に手札増加・資源獲得エフェクト・水色枠・ボタン等を一斉に反映！
-        if (dice.kind !== 'order' && dice.gainVertices?.length > 0) {
-          triggerResourceGainFx(dice);
-        }
-        if (state.game) {
-          renderAll();
+        diceAnimTimer = null;
+        try {
+          renderStage(dice.d1, dice.d2, false, true);
+          state.diceLandedSeq = dice.seq;
+          // サイコロ着地と同時に手札増加・資源獲得エフェクト・水色枠・ボタン等を一斉に反映！
+          if (dice.kind !== 'order' && dice.gainVertices?.length > 0) {
+            triggerResourceGainFx(dice);
+          }
+          if (state.game) {
+            renderAll();
+          }
+        } catch (err) {
+          console.error('[DiceEffect]', err);
+          state.diceLandedSeq = dice.seq;
         }
         // 7が出たのをしっかり見せてからバーストモーダル等を開く
         diceLandTimer = setTimeout(() => {
+          diceLandTimer = null;
           state.diceRolling = false;
-          if (state.game) checkAutoModals();
+          if (state.game) {
+            try { renderAll(); } catch (_) {}
+            checkAutoModals();
+          }
         }, 550);
         diceHideTimer = setTimeout(() => {
+          diceHideTimer = null;
           overlay.classList.add('hidden');
         }, 1300);
       }
@@ -507,6 +519,24 @@
   if ($('btn-mode-ck')) $('btn-mode-ck').addEventListener('click', () => selectGameMode('ck'));
   if ($('btn-mode-seafarers')) $('btn-mode-seafarers').addEventListener('click', () => selectGameMode('seafarers'));
   if ($('btn-mode-ck-seafarers')) $('btn-mode-ck-seafarers').addEventListener('click', () => selectGameMode('ck_seafarers'));
+
+  const SF_SCENARIO_LABELS = {
+    ja: { title: '🗺️ 航海者シナリオマップ', new_shores: '🏝️ 新天地へ', four_islands: '⛵ 四つの島', through_desert: '🏜️ 砂漠を越えて', fog_islands: '🌫️ 霧の島' },
+    en: { title: '🗺️ Seafarers Scenario Map', new_shores: '🏝️ New Shores', four_islands: '⛵ Four Islands', through_desert: '🏜️ Through Desert', fog_islands: '🌫️ Fog Islands' },
+    es: { title: '🗺️ Mapa de Navegantes', new_shores: '🏝️ Nuevas Costas', four_islands: '⛵ Cuatro Islas', through_desert: '🏜️ Por el Desierto', fog_islands: '🌫️ Islas de Niebla' },
+  };
+  function selectSfScenario(scenario) {
+    socket.emit('set_sf_scenario', { scenario }, (res) => {
+      if (!res?.ok) return showToast(res?.error || '変更できませんでした');
+      const lang = i18n ? i18n.getLang() : 'ja';
+      const lbl = (SF_SCENARIO_LABELS[lang] || SF_SCENARIO_LABELS.ja)[scenario] || scenario;
+      showToast(`${lbl}`, true);
+    });
+  }
+  ['new_shores', 'four_islands', 'through_desert', 'fog_islands'].forEach((sc) => {
+    const el = $(`btn-sf-${sc}`);
+    if (el) el.addEventListener('click', () => selectSfScenario(sc));
+  });
 
   $('btn-toggle-winprob').addEventListener('click', () => {
     socket.emit('toggle_win_prob', {}, (res) => {
@@ -682,7 +712,13 @@
     updateActionEvalButtons();
 
     if (!state.game) {
+      clearInterval(diceAnimTimer); diceAnimTimer = null;
+      clearTimeout(diceLandTimer); diceLandTimer = null;
+      clearTimeout(diceHideTimer); diceHideTimer = null;
+      const overlay = $('dice-overlay');
+      if (overlay) overlay.classList.add('hidden');
       state.finishedShown = false;
+      state.diceRolling = false;
       state.lastAnimatedRollSeq = 0;
       state.diceLandedSeq = 0;
       state.lastAnimatedEventSeq = 0;
@@ -692,6 +728,26 @@
       showScreen('lobby');
       renderLobby();
     } else {
+      // 再戦・新規ゲーム開始時（rollSeqリセットまたはfinishedからorder_rollへ復帰）はアニメ状態を完全初期化！
+      const isNewMatch =
+        (prevPhase === 'finished' && state.game.phase !== 'finished') ||
+        (prevGame && (state.game.lastDice?.seq || 0) < (prevGame.lastDice?.seq || 0)) ||
+        (prevGame && state.game.phase === 'order_roll' && prevPhase !== 'order_roll');
+      if (isNewMatch) {
+        clearInterval(diceAnimTimer); diceAnimTimer = null;
+        clearTimeout(diceLandTimer); diceLandTimer = null;
+        clearTimeout(diceHideTimer); diceHideTimer = null;
+        const overlay = $('dice-overlay');
+        if (overlay) overlay.classList.add('hidden');
+        state.finishedShown = false;
+        state.diceRolling = false;
+        state.lastAnimatedRollSeq = 0;
+        state.diceLandedSeq = 0;
+        state.lastAnimatedEventSeq = 0;
+        state.lastSeenChatLogId = 0;
+        state.lastSeenTradeId = 0;
+        state.lastMyTurnKey = '';
+      }
       showScreen('game');
       if (state.game.phase !== 'main') state.buildMode = null;
       if (prevPhase !== state.game.phase || prevGame?.currentPlayerId !== state.game.currentPlayerId) {
@@ -742,7 +798,13 @@
         return;
       }
       if (state.game.lastDice && state.game.lastDice.seq > state.diceLandedSeq) {
-        return;
+        // 万が一タイマーが途切れていたら自己修復してサイコロ操作不能を防止
+        if (!diceAnimTimer) {
+          state.diceLandedSeq = state.game.lastDice.seq;
+          state.diceRolling = false;
+        } else {
+          return;
+        }
       }
 
       renderAll();
@@ -778,6 +840,22 @@
         $(id).classList.toggle('active', curMode === m);
         $(id).disabled = !isHost;
       }
+    }
+    const isSfLobby = curMode === 'seafarers' || curMode === 'ck_seafarers';
+    const sfBox = $('sf-scenario-box');
+    if (sfBox) {
+      sfBox.classList.toggle('hidden', !isSfLobby);
+      const lang = i18n ? i18n.getLang() : 'ja';
+      const sl = SF_SCENARIO_LABELS[lang] || SF_SCENARIO_LABELS.ja;
+      if ($('sf-scenario-title')) $('sf-scenario-title').textContent = sl.title;
+      const curSc = lobby.seafarersScenario || 'new_shores';
+      ['new_shores', 'four_islands', 'through_desert', 'fog_islands'].forEach((sc) => {
+        const b = $(`btn-sf-${sc}`);
+        if (!b) return;
+        b.textContent = sl[sc];
+        b.className = 'btn btn-sm sf-sc-btn ' + (curSc === sc ? 'btn-primary' : 'btn-outline');
+        b.disabled = !isHost;
+      });
     }
     $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
@@ -842,9 +920,12 @@
     }
     for (const hex of b.hexes) {
       const pts = hex.vertexIds.map((vid) => `${b.vertices[vid].x},${b.vertices[vid].y}`).join(' ');
-      const meta = RES_META[hex.terrain];
+      const meta = RES_META[hex.terrain] || RES_META.sea;
       html += `<polygon points="${pts}" fill="${meta.hexFill}" class="hex-poly" />`;
-      html += `<text x="${hex.x}" y="${hex.y - 16}" text-anchor="middle" font-size="20">${meta.icon}</text>`;
+      html += `<text x="${hex.x}" y="${hex.y - (hex.terrain === 'fog' ? 4 : 16)}" text-anchor="middle" font-size="20">${meta.icon}</text>`;
+      if (hex.terrain === 'fog') {
+        html += `<text x="${hex.x}" y="${hex.y + 18}" text-anchor="middle" font-size="16" font-weight="900" fill="#e2e8f0">?</text>`;
+      }
       if (hex.number) {
         const isRed = hex.number === 6 || hex.number === 8;
         const pips = '•'.repeat(DICE_PIPS[hex.number] || 0);
@@ -1068,8 +1149,11 @@
       // 地形アイコン
       const isSfHex = !!b.isSeafarers;
       const icoSize = isSfHex ? (hex.terrain === 'sea' ? 16 : 20) : 26;
-      const icoY = hex.terrain === 'sea' ? hex.y + 6 : (hex.y - (isSfHex ? 16 : 22));
+      const icoY = hex.terrain === 'sea' ? hex.y + 6 : (hex.terrain === 'fog' ? hex.y - 2 : (hex.y - (isSfHex ? 16 : 22)));
       html += `<text x="${hex.x}" y="${icoY}" text-anchor="middle" font-size="${icoSize}" opacity="${hex.terrain === 'sea' ? '0.45' : '1'}" pointer-events="none">${meta.icon}</text>`;
+      if (hex.terrain === 'fog') {
+        html += `<text x="${hex.x}" y="${hex.y + 18}" text-anchor="middle" font-size="16" font-weight="900" fill="#e2e8f0" pointer-events="none">?</text>`;
+      }
 
       // 数字トークン
       if (hex.number) {
@@ -2138,38 +2222,153 @@
 
   let helpTab = 'main';
   function openRulesModal(tab) {
-    const isCk = state.game?.mode === 'ck';
-    const validTabs = isCk
-      ? [
-          { id: 'main',  label: '⚔️ 騎士カタンルール' },
-          { id: 'cards', label: '📜 進歩カード全17種' },
-          { id: 'tips',  label: '⚙️ 操作・AI機能' },
-        ]
-      : [
-          { id: 'main',  label: '🏝️ ルール・コスト' },
-          { id: 'cards', label: '🃏 発展カード全25枚' },
-          { id: 'tips',  label: '⚙️ 操作・AI機能' },
-        ];
+    const isCk = isCkGame(state.game) || state.lobby?.gameMode === 'ck' || state.lobby?.gameMode === 'ck_seafarers';
+    const isSf = isSfGame(state.game) || state.lobby?.gameMode === 'seafarers' || state.lobby?.gameMode === 'ck_seafarers';
+    const lang = i18n ? i18n.getLang() : 'ja';
+    const TL = {
+      ja: { mainStd: '🏝️ ルール・コスト', mainCk: '⚔️ 騎士カタン', sf: '⛵ 航海者ルール', cardsStd: '🃏 発展カード(25)', cardsCk: '📜 進歩カード(17種)', tips: '⚙️ 操作・AI' },
+      en: { mainStd: '🏝️ Rules & Costs', mainCk: '⚔️ Cities & Knights', sf: '⛵ Seafarers', cardsStd: '🃏 Dev Cards (25)', cardsCk: '📜 Progress Cards', tips: '⚙️ Controls & AI' },
+      es: { mainStd: '🏝️ Reglas y Costos', mainCk: '⚔️ Ciudades y Caballeros', sf: '⛵ Navegantes', cardsStd: '🃏 Desarrollo (25)', cardsCk: '📜 Cartas Progreso', tips: '⚙️ Controles e IA' },
+    }[lang] || { mainStd: '🏝️ ルール・コスト', mainCk: '⚔️ 騎士カタン', sf: '⛵ 航海者ルール', cardsStd: '🃏 発展カード(25)', cardsCk: '📜 進歩カード(17種)', tips: '⚙️ 操作・AI' };
+
+    const validTabs = [
+      { id: 'main', label: isCk ? TL.mainCk : TL.mainStd },
+      ...(isSf ? [{ id: 'seafarers', label: TL.sf }] : []),
+      { id: 'cards', label: isCk ? TL.cardsCk : TL.cardsStd },
+      ...(!isSf ? [{ id: 'seafarers', label: TL.sf }] : []),
+      { id: 'tips', label: TL.tips },
+    ];
     if (tab && validTabs.some((tb) => tb.id === tab)) helpTab = tab;
     else if (!validTabs.some((tb) => tb.id === helpTab)) helpTab = 'main';
 
-    const lang = i18n ? i18n.getLang() : 'ja';
     const tabBar = `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
       ${validTabs.map((tb) => `<button type="button" class="btn btn-sm ${helpTab === tb.id ? 'btn-primary' : 'btn-outline'}" onclick="window._openRulesTab('${tb.id}')">${tb.label}</button>`).join('')}
     </div>`;
 
     let bodyHtml = '';
-    if (helpTab === 'main' && !isCk) {
-      bodyHtml = `
+    if (helpTab === 'seafarers') {
+      if (lang === 'en') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⛵ Seafarers Core Rules & Victory Points</h4>
+            <div>・<strong>Victory Goal</strong>: <strong>13 VP</strong> in Seafarers / <strong>15 VP</strong> in Cities & Knights + Seafarers.</div>
+            <div>・<strong>⛵ Build Ship (max 15)</strong>: <strong>🌲 1 Wood + 🐑 1 Sheep</strong>. Placed on sea or coastal edges connected to your coastal settlement/city or another ship.</div>
+            <div>・<strong>Road ↔ Ship Connection</strong>: Roads and ships cannot connect directly—you need a <strong>coastal settlement/city</strong> between them. Both count together toward <strong>Longest Trade Route (+2 VP)</strong>.</div>
+            <div>・<strong>🧭 Move Ship (1 per turn)</strong>: Once per turn, you may move 1 open-end ship built on a <strong>previous turn</strong> (not adjacent to the Pirate) to another valid sea edge.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">☠️ The Pirate, 🪙 Gold Field & 🏝️ New Island Bonus</h4>
+            <div>・<strong>☠️ Pirate</strong>: On a <strong>7</strong> (or Knight / Bishop), you may move either the Robber (land) or the <strong>Pirate (sea hex)</strong>. Moving the Pirate steals 1 random card from a player with an adjacent ship, and blocks building/moving ships along that sea hex.</div>
+            <div>・<strong>🪙 Gold Field</strong>: When its number is rolled, adjacent settlements gain <strong>1 resource of your choice</strong> (cities gain 2!).</div>
+            <div>・<strong>🏝️ New Island Bonus (+2 VP)</strong>: The first time you build a settlement on an island other than your starting island, you immediately gain <strong>+2 VP</strong> (once per island per player).</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🗺️ 4 Official Seafarers Scenario Maps</h4>
+            <div>・<strong>🏝️ New Shores</strong>: Large main island + 3 distant gold islands (+2 VP per new island).</div>
+            <div>・<strong>⛵ Four Islands</strong>: 4 separate islands around a central sea; sail to other islands for +2 VP.</div>
+            <div>・<strong>🏜️ Through the Desert</strong>: A desert belt splits the main landmass; cross it or sail to the gold island for +2 VP.</div>
+            <div>・<strong>🌫️ Fog Islands</strong>: Central sea is hidden under fog! Reaching a fog hex with a ship/road reveals a random tile (resource, gold, or sea) and grants an instant discovery resource.</div>
+          </div>`;
+      } else if (lang === 'es') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⛵ Reglas de Navegantes y Puntos de Victoria</h4>
+            <div>・<strong>Meta de victoria</strong>: <strong>13 PV</strong> en Navegantes / <strong>15 PV</strong> en Caballeros × Navegantes.</div>
+            <div>・<strong>⛵ Construir Barco (máx. 15)</strong>: <strong>🌲 1 Madera + 🐑 1 Oveja</strong>. Se coloca en aristas de mar o costa conectadas a tu poblado/ciudad costera u otro barco.</div>
+            <div>・<strong>Camino ↔ Barco</strong>: No se conectan directamente; necesitas un <strong>poblado o ciudad en la costa</strong> entre ambos. Juntos cuentan para la <strong>Ruta Comercial más Larga (+2 PV)</strong>.</div>
+            <div>・<strong>🧭 Mover Barco (1 por turno)</strong>: Una vez por turno puedes mover 1 barco en extremo libre construido en un <strong>turno anterior</strong> (sin adyacencia al Pirata) a otra arista marítima válida.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">☠️ El Pirata, 🪙 Río de Oro e 🏝️ Islas Nuevas</h4>
+            <div>・<strong>☠️ Pirata</strong>: Al salir <strong>7</strong> (o jugar Caballero / Obispo), puedes mover al Ladrón (tierra) o al <strong>Pirata (hexágono de mar)</strong>. Robas 1 carta al azar a un jugador con barco adyacente y bloqueas construir/mover barcos en ese mar.</div>
+            <div>・<strong>🪙 Río de Oro</strong>: Cuando sale su número, cada poblado adyacente elige <strong>1 recurso cualquiera</strong> (ciudad: 2).</div>
+            <div>・<strong>🏝️ Bono de Isla Nueva (+2 PV)</strong>: La primera vez que fundas un poblado en una isla distinta a tu isla inicial ganas <strong>+2 PV</strong> por cada isla nueva.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🗺️ 4 Mapas Oficiales de Navegantes</h4>
+            <div>・<strong>🏝️ Nuevas Costas</strong>: Isla principal + 3 islas lejanas con oro (+2 PV por isla nueva).</div>
+            <div>・<strong>⛵ Cuatro Islas</strong>: 4 islas separadas por mar; navega a otras islas para ganar +2 PV.</div>
+            <div>・<strong>🏜️ Por el Desierto</strong>: Una franja de desierto divide la isla principal; crúzala o navega a la isla de oro para +2 PV.</div>
+            <div>・<strong>🌫️ Islas de Niebla</strong>: El mar central está cubierto de niebla. Al llegar con un barco/camino se revela un hexágono al azar y recibes 1 recurso de descubrimiento al instante.</div>
+          </div>`;
+      } else {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⛵ 航海者版（Seafarers）基本ルール・コスト</h4>
+            <div>・<strong>勝利条件</strong>：航海者版は <strong>13点先取</strong> ／ 騎士×航海者モードは <strong>15点先取</strong>。</div>
+            <div>・<strong>⛵ 船の建造（上限15隻）</strong>：<strong>🌲木1 ＋ 🐑羊1</strong>。沿岸の開拓地・都市または自分の船に隣接する海・海岸辺に配置できます（街道建設カードでも無料建造可）。</div>
+            <div>・<strong>街道と船の接続</strong>：街道と船は直接つなげられず、間に<strong>沿岸の開拓地・都市</strong>が必要です。つながった街道＋船の連続本数が<strong>最長交易路（+2VP）</strong>になります。</div>
+            <div>・<strong>🧭 船の移動（1ターン1隻）</strong>：前のターン以前に建造した「開いた先端」の船（海賊に隣接していないもの）を1隻だけ別の海辺へ移動できます。</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">☠️ 海賊・🪙 黄金の川・🏝️ 新島ボーナス</h4>
+            <div>・<strong>☠️ 海賊（Pirate）</strong>：7が出た時（または騎士・司教使用時）、陸の盗賊だけでなく<strong>海ヘクスへ海賊を移動</strong>できます。隣接する船の持ち主1人からランダムに1枚奪い、海賊のいる海辺では船の建造・移動がブロックされます。</div>
+            <div>・<strong>🪙 黄金の川（金鉱）</strong>：出目が当たると、隣接する開拓地なら<strong>好きな資源を1枚</strong>（都市なら2枚）銀行から選んで獲得できます！</div>
+            <div>・<strong>🏝️ 新島開拓ボーナス（+2VP）</strong>：初期配置した島以外の新しい島に初めて開拓地を建てると、その島ごとに<strong>即時 +2VP</strong> を獲得します！</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🗺️ 4つの公式シナリオマップ（ロビーで選択可能）</h4>
+            <div>・<strong>🏝️ 新天地へ</strong>：本島＋海を隔てた3つの小島（黄金の川×2）。海を渡って新島を開拓しよう！</div>
+            <div>・<strong>⛵ 四つの島</strong>：四隅に独立した4つの島。他の島へ渡って開拓するたびに+2VP！</div>
+            <div>・<strong>🏜️ 砂漠を越えて</strong>：本島を分断する砂漠帯の向こう側や黄金小島を開拓すると+2VP！</div>
+            <div>・<strong>🌫️ 霧の島</strong>：中央の未開エリアが霧に包まれています。船や街道で到達すると霧が晴れてランダムな地形（資源・黄金の川・海）が公開され、陸地なら探検ボーナスで資源1枚を即獲得！</div>
+          </div>`;
+      }
+    } else if (helpTab === 'main' && !isCk) {
+      if (lang === 'en') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🏆 Victory & Turn Flow</h4>
+            <div>・<strong>Victory</strong>: <strong>${isSf ? '13 VP (Seafarers)' : '10 VP'}</strong> on your turn (hidden VP cards count automatically).</div>
+            <div>・<strong>Turn</strong>: ① Roll Dice (Dev cards can be played before rolling) → ② Production (7 = discard & Robber/Pirate) → ③ Build / Trade → ④ End Turn.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🔨 Building Costs</h4>
+            <div>🛤️ <strong>Road</strong> (15): 🌲1 + 🧱1 (5+ = Longest Road +2VP)</div>
+            ${isSf ? '<div>⛵ <strong>Ship</strong> (15): 🌲1 + 🐑1 (1 ship move/turn)</div>' : ''}
+            <div>🏠 <strong>Settlement</strong> (5): 🌲1 + 🧱1 + 🐑1 + 🌾1 (+1VP)</div>
+            <div>🏰 <strong>City</strong> (4): 🌾2 + ⛰️3 (+2VP, 2× production)</div>
+            <div>🃏 <strong>Dev Card</strong> (25): 🐑1 + 🌾1 + ⛰️1</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🏴‍☠️ Robber, Ports & Undo</h4>
+            <div>・<strong>On 7</strong>: Players with <strong>8+ cards</strong> discard half (rounded down). Active player moves the Robber${isSf ? ' or Pirate' : ''} and steals 1 random card.</div>
+            <div>・<strong>Ports</strong>: Coastal ports grant <strong>3:1</strong> or specific <strong>2:1</strong> bank trades immediately.</div>
+            <div>・<strong>↩️ Undo</strong>: Reversible before any random event (dice, card draw, steal, trade).</div>
+          </div>`;
+      } else if (lang === 'es') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🏆 Victoria y Flujo del Turno</h4>
+            <div>・<strong>Victoria</strong>: <strong>${isSf ? '13 PV (Navegantes)' : '10 PV'}</strong> en tu turno.</div>
+            <div>・<strong>Turno</strong>: ① Tirar dados → ② Producción (7 = descarte y Ladrón/Pirata) → ③ Construir / Comerciar → ④ Terminar turno.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🔨 Costos de Construcción</h4>
+            <div>🛤️ <strong>Camino</strong> (15): 🌲1 + 🧱1 (5+ = Ruta más Larga +2PV)</div>
+            ${isSf ? '<div>⛵ <strong>Barco</strong> (15): 🌲1 + 🐑1 (1 movimiento/turno)</div>' : ''}
+            <div>🏠 <strong>Poblado</strong> (5): 🌲1 + 🧱1 + 🐑1 + 🌾1 (+1PV)</div>
+            <div>🏰 <strong>Ciudad</strong> (4): 🌾2 + ⛰️3 (+2PV, doble producción)</div>
+            <div>🃏 <strong>Carta de Desarrollo</strong> (25): 🐑1 + 🌾1 + ⛰️1</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🏴‍☠️ Ladrón, Puertos y Deshacer</h4>
+            <div>・<strong>Al salir 7</strong>: Quien tenga <strong>8+ cartas</strong> descarta la mitad. El jugador activo mueve al Ladrón${isSf ? ' o al Pirata' : ''} y roba 1 carta al azar.</div>
+            <div>・<strong>Puertos</strong>: Ofrecen intercambio <strong>3:1</strong> o <strong>2:1</strong> con la banca desde el mismo turno.</div>
+            <div>・<strong>↩️ Deshacer</strong>: Disponible antes de eventos aleatorios o intercambios.</div>
+          </div>`;
+      } else {
+        bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
-          <h4 style="margin-bottom:4px">🏆 勝利条件とターンの流れ（通常カタン）</h4>
-          <div>・<strong>勝利条件：10点先取</strong>（自分のターンに10点到達で即勝利。秘密の勝利点カードも自動加算）</div>
-          <div>・ターンの流れ：①サイコロを振る（振る前に発展カード使用可） → ②資源生産（7ならバースト＆盗賊） → ③建設・貿易・交渉 → ④ターン終了</div>
+          <h4 style="margin-bottom:4px">🏆 勝利条件とターンの流れ（${isSf ? '航海者版' : '通常カタン'}）</h4>
+          <div>・<strong>勝利条件：${isSf ? '13点先取' : '10点先取'}</strong>（自分のターンに到達で即勝利。秘密の勝利点カードも自動加算）</div>
+          <div>・ターンの流れ：①サイコロを振る（振る前に発展カード使用可） → ②資源生産（7ならバースト＆盗賊${isSf ? '・海賊' : ''}） → ③建設・貿易・交渉 → ④ターン終了</div>
           <div>・<strong>相手ターン中の交渉</strong>：相手のメインフェーズ中でも「🤝 交渉」から手番プレイヤーへ交換を提案できます。</div>
         </div>
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
           <h4 style="margin-bottom:4px">🔨 建設コスト ＆ 細かい配置ルール</h4>
           <div>🛤️ <strong>街道</strong>（上限15本）：🌲木1 ＋ 🧱煉1（5本以上で最長交易路 +2VP／上回られると移動）</div>
+          ${isSf ? '<div>⛵ <strong>船</strong>（上限15隻）：🌲木1 ＋ 🐑羊1（海・海岸辺に配置、1ターン1隻移動可）</div>' : ''}
           <div>🏠 <strong>開拓地</strong>（上限5個）：🌲木1 ＋ 🧱煉1 ＋ 🐑羊1 ＋ 🌾麦1（+1VP）</div>
           <div>🏰 <strong>都市</strong>（上限4個）：🌾麦2 ＋ ⛰️鉄3（開拓地を昇格 +2VP・生産2倍）</div>
           <div>🃏 <strong>発展カード</strong>（山札25枚）：🐑羊1 ＋ 🌾麦1 ＋ ⛰️鉄1</div>
@@ -2178,11 +2377,12 @@
         </div>
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
           <h4 style="margin-bottom:4px">🏴‍☠️ 7バースト・銀行枯渇・港・取り消し</h4>
-          <div>・<strong>7が出た時</strong>：手札が<strong>8枚以上</strong>の全員が半分（切り捨て）を破棄。その後、手番プレイヤーが盗賊を別のマスへ移動し、隣接する他プレイヤー1人からランダムに1枚奪います（盗賊のマスは生産ストップ）。</div>
+          <div>・<strong>7が出た時</strong>：手札が<strong>8枚以上</strong>の全員が半分（切り捨て）を破棄。その後、手番プレイヤーが盗賊${isSf ? 'または海賊' : ''}を別のマスへ移動し、隣接する他プレイヤー1人からランダムに1枚奪います。</div>
           <div>・<strong>港貿易</strong>：沿岸の港に開拓地・都市を建てると <strong>3:1</strong> や特定資源 <strong>2:1</strong> で銀行と交換可能（建てたターンから即有効）。</div>
           <div>・<strong>銀行の資源枯渇</strong>：配布時に銀行の残りが複数人の合計必要数に足りない場合、その資源は誰ももらえません（対象が1人だけなら残り全て獲得）。</div>
-          <div>・<strong>↩️ 取り消し（Undo）</strong>：建設・銀行貿易など個人完結の操作は取り消せます（交渉や発展カード購入・使用後は取り消し不可）。</div>
+          <div>・<strong>↩️ 取り消し（Undo）</strong>：運要素が起きる前の建設・銀行貿易などは取り消せます。</div>
         </div>`;
+      }
     } else if (helpTab === 'cards' && !isCk) {
       bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
@@ -2201,10 +2401,47 @@
           <div>👑 <strong>独占（2枚）</strong>：資源を1種類指定し、他の全プレイヤーの手札からその資源を<strong>すべて</strong>奪い取る。</div>
         </div>`;
     } else if (helpTab === 'main' && isCk) {
-      bodyHtml = `
+      if (lang === 'en') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚔️ Cities & Knights Core Rules</h4>
+            <div>・<strong>Victory</strong>: <strong>${isSf ? '15 VP (C&K + Seafarers)' : '13 VP'}</strong>. Your 2nd initial settlement starts as a <strong>City (2 VP)</strong>.</div>
+            <div>・<strong>3 Commodities</strong>: Cities produce 🌲→Wood+<strong>📜Paper</strong>, 🐑→Sheep+<strong>🧣Cloth</strong>, ⛰️→Ore+<strong>🪙Coin</strong>. Commodities count in hand limit, 7-burst, stealing, and trades.</div>
+            ${isSf ? '<div>・<strong>⛵ Seafarers Combined</strong>: Build Ships (🌲1+🐑1), move 1 ship/turn, move Pirate on sea hexes, Gold Fields, and +2 VP per new island!</div>' : ''}
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⛵ Event Die, Barbarians & Knights</h4>
+            <div>・<strong>Barbarians</strong>: Advance on ⛵; attack on step 7. Robber/Pirate cannot move on a 7 until after the 1st Barbarian attack.</div>
+            <div>・<strong>Knights</strong>: Hire (🐑1+⛰️1), Activate (🌾1), Promote (🐑1+⛰️1, Lv3 needs Politics Lv3), Move, or Chase Robber.</div>
+            <div>・<strong>🧱 City Wall</strong>: 🧱2 on a city (max 3), +2 hand limit each (7→9→11→13).</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🏛️ City Improvements (Lv1–5) & Metropolis</h4>
+            <div>・Pay 1→2→3→4→5 commodities (requires at least 1 city). Lv3 perks: Trade 2:1 commodities / Science Aqueduct / Politics Lv3 Knights. First to Lv4 wins <strong>Metropolis (+2 VP, immune to Barbarians)</strong>.</div>
+          </div>`;
+      } else if (lang === 'es') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚔️ Reglas de Ciudades y Caballeros</h4>
+            <div>・<strong>Victoria</strong>: <strong>${isSf ? '15 PV (Caballeros × Navegantes)' : '13 PV'}</strong>. Tu 2.º poblado inicial comienza como <strong>Ciudad (2 PV)</strong>.</div>
+            <div>・<strong>3 Mercancías</strong>: Ciudades producen 🌲→Madera+<strong>📜Papel</strong>, 🐑→Oveja+<strong>🧣Tela</strong>, ⛰️→Mineral+<strong>🪙Moneda</strong>. Cuentan en el límite de mano, robos e intercambios.</div>
+            ${isSf ? '<div>・<strong>⛵ Con Navegantes</strong>: Construye Barcos (🌲1+🐑1), mueve 1 barco/turno, mueve al Pirata en el mar, Río de Oro y +2 PV por isla nueva.</div>' : ''}
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⛵ Dado de Eventos, Bárbaros y Caballeros</h4>
+            <div>・<strong>Bárbaros</strong>: Avanzan con ⛵ y atacan en el paso 7. Antes del 1.er ataque, el 7 no mueve al Ladrón ni al Pirata.</div>
+            <div>・<strong>Caballeros</strong>: Reclutar (🐑1+⛰️1), Activar (🌾1), Ascender (🐑1+⛰️1; Nv3 requiere Política Nv3), Mover o Espantar al Ladrón.</div>
+            <div>・<strong>🧱 Muralla</strong>: 🧱2 en una ciudad (máx. 3), +2 límite de mano cada una (7→9→11→13).</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🏛️ Mejoras de Ciudad (Nv1–5) y Metrópoli</h4>
+            <div>・Paga 1→2→3→4→5 mercancías (requiere al menos 1 ciudad). Nv3: Comercio 2:1 / Acueducto / Caballeros Nv3. Quien llega primero a Nv4 gana la <strong>Metrópoli (+2 PV, inmune a Bárbaros)</strong>.</div>
+          </div>`;
+      } else {
+        bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
           <h4 style="margin-bottom:4px">⚔️ 騎士カタン（都市と騎士）基本ルール</h4>
-          <div>・<strong>勝利条件：13点先取</strong>。初期配置の<strong>2つ目が最初から都市（2点）</strong>になります（初期資源は隣接ヘクスから各1枚）。</div>
+          <div>・<strong>勝利条件：${isSf ? '15点先取（騎士×航海者）' : '13点先取'}</strong>。初期配置の<strong>2つ目が最初から都市（2点）</strong>になります（初期資源は隣接ヘクスから各1枚）。</div>
           <div>・<strong>3種の交易品</strong>：都市が生産する際、🌲森→木1＋<strong>📜紙1</strong>、🐑羊→羊1＋<strong>🧣布1</strong>、⛰️山→鉄1＋<strong>🪙貨幣1</strong> を獲得！</div>
           <div>・交易品も<strong>手札合計・7バースト・盗賊強奪・銀行貿易・プレイヤー交渉</strong>すべてに含まれます。</div>
           <div>・通常カタンの発展カード（25枚）や最大騎士力はありません。</div>
@@ -2229,6 +2466,7 @@
           <div>・<strong>Lv3特殊能力</strong>：🟡商業＝交易品2:1交換 ／ 🟢科学＝<strong>水道橋</strong>（7以外の出目で生産0なら好きな資源1枚獲得）／ 🔵政治＝強騎士(Lv3)解放</div>
           <div>・<strong>メトロポリス（+2VP）</strong>：各分野で最初にLv4到達で獲得（Lv5で奪取可能）。都市の上に同色の塔が立ち、蛮族に破壊されません！</div>
         </div>`;
+      }
     } else if (helpTab === 'cards' && isCk) {
       bodyHtml = `
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">

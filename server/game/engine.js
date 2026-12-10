@@ -101,10 +101,13 @@ class CatanGame {
     this.winningVP = this.mode === 'ck_seafarers'
       ? CK_SF_WINNING_VP
       : (this.isCk ? CK_WINNING_VP : (this.isSeafarers ? SF_WINNING_VP : WINNING_VP));
-    const useCustom = customBoard && (!!customBoard.isSeafarers === this.isSeafarers);
+    const reqScenario = options.seafarersScenario || (customBoard && customBoard.seafarersScenario) || 'new_shores';
+    const useCustom = customBoard && (!!customBoard.isSeafarers === this.isSeafarers)
+      && (!this.isSeafarers || (customBoard.seafarersScenario || 'new_shores') === reqScenario);
     this.board = useCustom
       ? JSON.parse(JSON.stringify(customBoard))
-      : generateBoard({ seafarers: this.isSeafarers, centerDesert: !!options.centerDesert });
+      : generateBoard({ seafarers: this.isSeafarers, seafarersScenario: reqScenario, centerDesert: !!options.centerDesert });
+    this.seafarersScenario = this.isSeafarers ? (this.board.seafarersScenario || 'new_shores') : null;
     for (const v of this.board.vertices) {
       if (v.knight === undefined) v.knight = null;
       if (v.cityWall === undefined) v.cityWall = false;
@@ -188,7 +191,7 @@ class CatanGame {
       shipsLeft: PIECE_LIMITS.ship,
       settlementsLeft: PIECE_LIMITS.settlement,
       citiesLeft: PIECE_LIMITS.city,
-      discoveredIslands: [0], // 本島(0)は初期済、新島(1,2,3)初上陸で各+2VP
+      discoveredIslands: (this.isSeafarers && (this.seafarersScenario === 'four_islands' || this.seafarersScenario === 'fog_islands')) ? [] : [0], // 初期島は除外、新島初上陸で各+2VP
       islandBonusVP: 0,
       longestRoadLength: 0,
       luck: createPlayerLuck(),
@@ -524,10 +527,11 @@ class CatanGame {
   }
 
   getValidSetupSettlements() {
+    const startMainOnly = this.isSeafarers && (this.seafarersScenario === 'new_shores' || this.seafarersScenario === 'through_desert');
     return this.board.vertices
       .filter((v) => {
         if (!v.isLand) return false;
-        if (this.isSeafarers && !(v.islandIds || []).includes(0)) return false; // 航海者版は本島からスタート
+        if (startMainOnly && !(v.islandIds || []).includes(0)) return false;
         return this.isDistanceRuleOk(v.id);
       })
       .map((v) => v.id);
@@ -737,6 +741,13 @@ class CatanGame {
     this._pushUndo(p.id, '初期開拓地');
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
+    // 初期配置した島は発見済みとして登録（別島への初入植で+2VPボーナス対象）
+    if (this.isSeafarers && Array.isArray(v.islandIds)) {
+      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [];
+      for (const islId of v.islandIds) {
+        if (islId >= 0 && !p.discoveredIslands.includes(islId)) p.discoveredIslands.push(islId);
+      }
+    }
     const isSecondRound = this.setupStep >= this.players.length;
     if (this.isCk && isSecondRound) {
       // 騎士カタン：2つ目の初期配置は最初から都市（2点）！
@@ -753,7 +764,7 @@ class CatanGame {
       const gained = [];
       for (const hid of v.hexIds) {
         const hex = this.board.hexes[hid];
-        if (hex.terrain !== 'desert') {
+        if (RESOURCES.includes(hex.terrain)) {
           if (this.giveFromBank(p, hex.terrain, 1) > 0) {
             gained.push(RESOURCE_META[hex.terrain].icon + RESOURCE_META[hex.terrain].name);
           }
@@ -872,7 +883,7 @@ class CatanGame {
         const mult = v.building === 'city' ? 2 : 1;
         for (const hid of v.hexIds) {
           const hex = this.board.hexes[hid];
-          if (hex.terrain === 'desert' || !hex.number) continue;
+          if ((!RESOURCES.includes(hex.terrain) && hex.terrain !== 'gold') || !hex.number) continue;
           if (hid === this.board.robberHexId) continue;
           exp += mult * (DICE_PIPS[hex.number] / 36);
         }
@@ -1396,6 +1407,7 @@ class CatanGame {
 
     this.updateLongestRoad();
     this._recordProbHistory(p.name, '🛤️ 街道建設', p.id);
+    if (this.isSeafarers) this._revealAdjacentFog(edge, p);
 
     if (isFree) {
       this.freeRoadsToPlace -= 1;
@@ -1436,6 +1448,7 @@ class CatanGame {
     this.addLog(`⛵ ${p.name} が船を建造しました！`);
     this.updateLongestRoad();
     this._recordProbHistory(p.name, '⛵ 船建造', p.id);
+    this._revealAdjacentFog(edge, p);
 
     if (isFree) {
       this.freeRoadsToPlace -= 1;
@@ -1471,7 +1484,67 @@ class CatanGame {
     this.updateLongestRoad();
     this.addLog(`⛵ ${p.name} が船を移動しました！`);
     this._recordProbHistory(p.name, '⛵ 船移動', p.id);
+    this._revealAdjacentFog(dst, p);
     this.checkVictory();
+  }
+
+  _revealAdjacentFog(edge, player) {
+    if (!this.isSeafarers || !edge) return;
+    const adjHexIds = new Set();
+    for (const vid of [edge.v1, edge.v2]) {
+      const v = this.board.vertices[vid];
+      if (!v) continue;
+      for (const hid of v.hexIds) adjHexIds.add(hid);
+    }
+    let goldCount = 0;
+    for (const hid of adjHexIds) {
+      const h = this.board.hexes[hid];
+      if (!h || !h.fog || h.terrain !== 'fog') continue;
+      this._clearUndo();
+      h.terrain = h.hiddenTerrain || 'sea';
+      h.number = h.hiddenNumber || null;
+      h.fog = false;
+      h.hiddenTerrain = null;
+      h.hiddenNumber = null;
+      // 隣接頂点・辺の陸海フラグを更新
+      for (const vid of h.vertexIds) {
+        const vv = this.board.vertices[vid];
+        const ts = vv.hexIds.map((id) => this.board.hexes[id]);
+        vv.isLand = ts.some((hx) => hx.terrain !== 'sea' && hx.terrain !== 'fog');
+        vv.islandIds = [...new Set(ts.filter((hx) => hx.terrain !== 'sea' && hx.terrain !== 'fog' && hx.islandId >= 0).map((hx) => hx.islandId))];
+      }
+      for (const eid of h.edgeIds) {
+        const ee = this.board.edges[eid];
+        const ts = ee.hexIds.map((id) => this.board.hexes[id].terrain);
+        ee.isLand = ts.some((t) => t !== 'sea' && t !== 'fog');
+        ee.isSea = ts.some((t) => t === 'sea' || t === 'fog') || ee.hexIds.length === 1;
+        ee.isCoast = ee.isLand && ee.isSea;
+      }
+      if (h.terrain === 'sea') {
+        this.addLog(`🌫️ ${player.name} が霧を晴らした → 🌊 海でした！`);
+      } else if (h.terrain === 'gold') {
+        this.addLog(`🌫️✨ ${player.name} が霧の中から【🪙 黄金の川(${h.number})】を発見！`);
+        this._emitEvent('fog_reveal', '🌫️🪙', '黄金の川を発見！', `${player.name} が霧を晴らし黄金の川(${h.number})を発見！`, 'gold');
+        goldCount += 1;
+      } else if (RESOURCES.includes(h.terrain)) {
+        const meta = RESOURCE_META[h.terrain];
+        const got = this.giveFromBank(player, h.terrain, 1);
+        this.addLog(`🌫️✨ ${player.name} が霧の中から【${meta.icon}${meta.name}(${h.number})】を発見！${got > 0 ? `（探検ボーナス ${meta.icon}+1）` : ''}`);
+        this._emitEvent('fog_reveal', `🌫️${meta.icon}`, '霧の島を発見！', `${player.name} が ${meta.name}(${h.number}) を発見！`, 'emerald');
+      }
+    }
+    if (goldCount > 0) {
+      if (player.isBot) {
+        for (let k = 0; k < goldCount; k++) {
+          const pick = [...RESOURCES].filter((r) => (this.bank[r] || 0) > 0).sort((a, b) => player.resources[a] - player.resources[b])[0];
+          if (pick) this.giveFromBank(player, pick, 1);
+        }
+      } else {
+        this.sf.pendingGold[player.id] = (this.sf.pendingGold[player.id] || 0) + goldCount;
+        this.sf.postGoldPhase = this.phase === 'sf_gold' ? (this.sf.postGoldPhase || 'main') : this.phase;
+        this.phase = 'sf_gold';
+      }
+    }
   }
 
   buildSettlement(playerId, vertexId) {
@@ -1489,15 +1562,22 @@ class CatanGame {
     this.payToBank(p, BUILD_COSTS.settlement);
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
+    // 初期配置した島は発見済みとして登録（別島への初入植で+2VPボーナス対象）
+    if (this.isSeafarers && Array.isArray(v.islandIds)) {
+      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [];
+      for (const islId of v.islandIds) {
+        if (islId >= 0 && !p.discoveredIslands.includes(islId)) p.discoveredIslands.push(islId);
+      }
+    }
     v.building = 'settlement';
     p.settlementsLeft -= 1;
     this.addLog(`🏠 ${p.name} が開拓地を建設しました！`);
 
-    // 航海者版：本島(0)以外の新しい島に初めて上陸したら +2 VP ボーナス！
+    // 航海者版：初期配置した島以外の新しい島に初めて上陸したら +2 VP ボーナス！
     if (this.isSeafarers && Array.isArray(v.islandIds)) {
-      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [0];
+      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [];
       for (const islId of v.islandIds) {
-        if (islId > 0 && !p.discoveredIslands.includes(islId)) {
+        if (islId >= 0 && !p.discoveredIslands.includes(islId)) {
           p.discoveredIslands.push(islId);
           p.islandBonusVP = (p.islandBonusVP || 0) + SF_NEW_ISLAND_VP;
           this.addLog(`🏝️✨ ${p.name} が新島(#${islId})を初開拓！ボーナス ＋${SF_NEW_ISLAND_VP} VP 獲得！`);
@@ -3257,7 +3337,11 @@ class CatanGame {
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,
       } : null,
-      board: this.board,
+      board: {
+        ...this.board,
+        hexes: this.board.hexes.map((h) => (h.fog ? { ...h, hiddenTerrain: undefined, hiddenNumber: undefined } : h)),
+      },
+      seafarersScenario: this.seafarersScenario,
       bank: this.bank,
       devDeckCount: this.devDeck.length,
       turnNumber: this.turnNumber,

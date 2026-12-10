@@ -607,8 +607,10 @@ function stepBot(game, weightsByPlayerId = null) {
         return true;
       }
     }
-    const robberHex = game.board.hexes[game.board.robberHexId];
-    const isBlockingMe = robberHex.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id);
+    const robberHex = (game.board.robberHexId !== null && game.board.robberHexId !== undefined)
+      ? game.board.hexes[game.board.robberHexId]
+      : null;
+    const isBlockingMe = !!(robberHex && robberHex.vertexIds.some((vid) => game.board.vertices[vid].owner === cur.id));
     const knight = cur.devCards.find((c) => !c.played && c.type === 'knight' && c.boughtTurn < game.turnNumber);
     if ((isBlockingMe || (cur.knightsPlayed >= 2 && game.largestArmyHolder !== cur.id)) && knight && !game.devCardPlayedThisTurn) {
       game.playDevCard(cur.id, knight.id);
@@ -625,7 +627,7 @@ function stepBot(game, weightsByPlayerId = null) {
     const origRobber = game.board.robberHexId;
     const useMlp = w.useMlpSearch !== false;
     for (const h of game.board.hexes) {
-      if (h.terrain === 'sea') continue; // Botは基本陸の生産タイルを盗賊で止める
+      if (h.terrain === 'sea' || h.terrain === 'fog') continue; // Botは基本陸の生産タイルを盗賊で止める
       if (h.id === origRobber) continue;
       let hurtsSelf = false;
       let stealBonus = 0;

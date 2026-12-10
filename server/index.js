@@ -43,6 +43,7 @@ function broadcastRoom(room) {
     previewBoard: room.game ? null : room.previewBoard,
     centerDesert: !!room.centerDesert,
     gameMode: room.gameMode || 'standard',
+    seafarersScenario: room.seafarersScenario || 'new_shores',
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -80,6 +81,18 @@ function scheduleBotIfNeeded(room, delayMs = 1200) {
       }
     } catch (err) {
       console.error('[Bot Error]', err.message);
+      // Botエラー時にゲームがフリーズしないよう安全リカバリ
+      try {
+        const g = room.game;
+        const cur = g && g.currentPlayer();
+        if (cur && cur.isBot) {
+          if (g.phase === 'order_roll') g.rollForOrder(cur.id);
+          else if (g.phase === 'pre_roll') g.rollDice(cur.id);
+          else if (g.phase === 'main') g.endTurn(cur.id);
+          broadcastRoom(room);
+          scheduleBotIfNeeded(room, 1200);
+        }
+      } catch (_) {}
     }
   }, delayMs);
 }
@@ -230,8 +243,23 @@ io.on('connection', (socket) => {
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
     const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
-    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
+    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
     cb?.({ ok: true });
+    broadcastRoom(room);
+  });
+
+  socket.on('set_sf_scenario', (data, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+    if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
+    const valid = ['new_shores', 'four_islands', 'through_desert', 'fog_islands'];
+    if (!valid.includes(data?.scenario)) return cb?.({ ok: false, error: '無効なマップです' });
+    room.seafarersScenario = data.scenario;
+    const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    if (isSf) {
+      room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: true, seafarersScenario: room.seafarersScenario });
+    }
+    cb?.({ ok: true, seafarersScenario: room.seafarersScenario });
     broadcastRoom(room);
   });
 
@@ -240,7 +268,8 @@ io.on('connection', (socket) => {
     if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
     if (room.game) return cb?.({ ok: false, error: 'ゲーム開始後は変更できません' });
     room.centerDesert = !room.centerDesert;
-    room.previewBoard = generateBoard({ centerDesert: room.centerDesert });
+    const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    room.previewBoard = generateBoard({ centerDesert: room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
     cb?.({ ok: true, centerDesert: room.centerDesert });
     broadcastRoom(room);
   });
@@ -294,7 +323,7 @@ io.on('connection', (socket) => {
     }
     const nextSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
     if (prevSf !== nextSf) {
-      room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf });
+      room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
     }
     cb?.({ ok: true, gameMode: room.gameMode });
     broadcastRoom(room);
@@ -306,7 +335,7 @@ io.on('connection', (socket) => {
     if (room.players.length < 3 || room.players.length > 4) {
       return cb?.({ ok: false, error: 'カタンは3人〜4人で開始してください（CPUを追加できます）' });
     }
-    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
+    room.game = new CatanGame(room.players, room.previewBoard, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard', seafarersScenario: room.seafarersScenario || 'new_shores' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -319,11 +348,12 @@ io.on('connection', (socket) => {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
+    const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
     const boardToUse = data?.sameMap && room.previewBoard
       ? room.previewBoard
-      : generateBoard({ centerDesert: !!room.centerDesert });
+      : generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
     room.previewBoard = boardToUse;
-    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
+    room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard', seafarersScenario: room.seafarersScenario || 'new_shores' });
     cb?.({ ok: true });
     broadcastRoom(room);
     scheduleBotIfNeeded(room);
@@ -337,7 +367,8 @@ io.on('connection', (socket) => {
       room.botTimer = null;
     }
     room.game = null;
-    room.previewBoard = generateBoard();
+    const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+    room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
     cb?.({ ok: true });
     broadcastRoom(room);
   });

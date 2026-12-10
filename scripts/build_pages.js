@@ -291,6 +291,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         allowActionEval: !!room.allowActionEval,
         centerDesert: !!room.centerDesert,
         gameMode: room.gameMode || 'standard',
+        seafarersScenario: room.seafarersScenario || 'new_shores',
         previewBoard: room.game ? null : room.previewBoard,
         players: room.players.map((p) => ({
           id: p.id,
@@ -330,6 +331,17 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           }
         } catch (e) {
           console.error('[Bot]', e);
+          try {
+            const g = room.game;
+            const cur = g && g.currentPlayer();
+            if (cur && cur.isBot) {
+              if (g.phase === 'order_roll') g.rollForOrder(cur.id);
+              else if (g.phase === 'pre_roll') g.rollDice(cur.id);
+              else if (g.phase === 'main') g.endTurn(cur.id);
+              hostBroadcastState();
+              scheduleBot(1200);
+            }
+          } catch (_) {}
         }
       }, delayMs);
     }
@@ -576,8 +588,22 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         if (ev === 'reroll_map') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみマップを作り直せます' });
           const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
-          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
           cb?.({ ok: true });
+          hostBroadcastState();
+          return;
+        }
+
+        if (ev === 'set_sf_scenario') {
+          if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
+          const valid = ['new_shores', 'four_islands', 'through_desert', 'fog_islands'];
+          if (!valid.includes(data?.scenario)) return cb?.({ ok: false, error: '無効なマップです' });
+          room.seafarersScenario = data.scenario;
+          const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          if (isSf) {
+            room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: true, seafarersScenario: room.seafarersScenario });
+          }
+          cb?.({ ok: true, seafarersScenario: room.seafarersScenario });
           hostBroadcastState();
           return;
         }
@@ -585,7 +611,8 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
         if (ev === 'toggle_center_desert') {
           if (!isHost || !room || room.game) return cb?.({ ok: false, error: 'ホストのみ変更できます' });
           room.centerDesert = !room.centerDesert;
-          room.previewBoard = generateBoard({ centerDesert: room.centerDesert });
+          const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          room.previewBoard = generateBoard({ centerDesert: room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
           cb?.({ ok: true, centerDesert: room.centerDesert });
           hostBroadcastState();
           return;
@@ -595,7 +622,8 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
           if (room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
           room.game = null;
-          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert });
+          const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
+          room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
           cb?.({ ok: true });
           hostBroadcastState();
           return;
@@ -648,7 +676,7 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           }
           const nextSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
           if (prevSf !== nextSf) {
-            room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf });
+            room.previewBoard = generateBoard({ centerDesert: !!room.centerDesert, seafarers: nextSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
           }
           cb?.({ ok: true, gameMode: room.gameMode });
           hostBroadcastState();
@@ -664,9 +692,9 @@ const realtimeTransport = `// GitHub Pages 用 リアルタイム6桁ルーム�
           const isSf = room.gameMode === 'seafarers' || room.gameMode === 'ck_seafarers';
           const boardToUse = (ev === 'start_game' || (ev === 'rematch' && data?.sameMap))
             ? room.previewBoard
-            : generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf });
+            : generateBoard({ centerDesert: !!room.centerDesert, seafarers: isSf, seafarersScenario: room.seafarersScenario || 'new_shores' });
           room.previewBoard = boardToUse;
-          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard' });
+          room.game = new CatanGame(room.players, boardToUse, { showWinProbInGame: room.showWinProbInGame, showLuckInGame: room.showLuckInGame !== false, allowAiAssist: !!room.allowAiAssist, allowActionEval: !!room.allowActionEval, mode: room.gameMode || 'standard', seafarersScenario: room.seafarersScenario || 'new_shores' });
           recordMatchStart(room);
           cb?.({ ok: true });
           hostBroadcastState();

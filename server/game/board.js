@@ -250,106 +250,21 @@ function generateBoard(options = {}) {
   };
 }
 
-// 航海者版（Seafarers）諸島マップ：半径3（37ヘクス＝本島14＋離れ小島3つ計8＋海15、黄金の川×2、9港）
-function generateSeafarersBoard(options = {}) {
-  const SF_HEX_SIZE = 44;
-  const coords = [];
-  for (let r = -3; r <= 3; r++) {
-    const q1 = Math.max(-3, -r - 3);
-    const q2 = Math.min(3, -r + 3);
-    for (let q = q1; q <= q2; q++) {
-      coords.push({ q, r });
-    }
-  }
+const SEAFARERS_SCENARIOS = [
+  { id: 'new_shores', icon: '🏝️', name: '新天地へ' },
+  { id: 'four_islands', icon: '⛵', name: '四つの島' },
+  { id: 'through_desert', icon: '🏜️', name: '砂漠を越えて' },
+  { id: 'fog_islands', icon: '🌫️', name: '霧の島' },
+];
 
-  // 本島(0: 14枚) と 3つの離れ小島(1: 右上3枚, 2: 右下3枚, 3: 南西2枚) — 間に必ず海ヘクスを挟む
-  const mainIslandKeys = new Set([
-    '-3,1', '-3,2',
-    '-2,-1', '-2,0', '-2,1', '-2,2',
-    '-1,-2', '-1,-1', '-1,0', '-1,1',
-    '0,-2', '0,-1', '0,0',
-    '1,-2',
-  ]);
-  const island1Keys = new Set(['3,-3', '3,-2', '2,-3']); // 右上の小島（黄金の川あり）
-  const island2Keys = new Set(['2,1', '3,0', '1,2']);    // 右下の小島（黄金の川あり）
-  const island3Keys = new Set(['-1,3', '0,3']);          // 南の小島
-
-  const mainTerrains = shuffle([
-    'wood', 'wood', 'wood',
-    'brick', 'brick', 'brick',
-    'sheep', 'sheep', 'sheep',
-    'wheat', 'wheat', 'wheat',
-    'ore', 'ore',
-  ]);
-  // 砂漠は中央付近に1枚入れたい場合は mainTerrains の1枚を差し替えるか、今回は本島14枚のうち1枚をdesert（または centerDesert 時 (0,0) を desert）
-  const mainWithDesert = options?.centerDesert
-    ? (() => {
-        const rest = shuffle([
-          'wood', 'wood', 'wood',
-          'brick', 'brick', 'brick',
-          'sheep', 'sheep', 'sheep',
-          'wheat', 'wheat',
-          'ore', 'ore',
-        ]);
-        return { fixedDesert: '0,0', rest };
-      })()
-    : { fixedDesert: null, rest: shuffle([
-        'wood', 'wood', 'wood',
-        'brick', 'brick', 'brick',
-        'sheep', 'sheep', 'sheep',
-        'wheat', 'wheat',
-        'ore', 'ore',
-        'desert',
-      ]) };
-
-  const isl1Terrains = shuffle(['gold', 'ore', 'wheat']);
-  const isl2Terrains = shuffle(['gold', 'wood', 'sheep']);
-  const isl3Terrains = shuffle(['wheat', 'ore']);
-
-  let mi = 0, i1 = 0, i2 = 0, i3 = 0;
-  const hexes = coords.map((c, idx) => {
-    const k = hexKey(c.q, c.r);
-    const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
-    let terrain = 'sea';
-    let islandId = -1;
-    if (mainIslandKeys.has(k)) {
-      islandId = 0;
-      terrain = (mainWithDesert.fixedDesert === k) ? 'desert' : mainWithDesert.rest[mi++];
-    } else if (island1Keys.has(k)) {
-      islandId = 1;
-      terrain = isl1Terrains[i1++];
-    } else if (island2Keys.has(k)) {
-      islandId = 2;
-      terrain = isl2Terrains[i2++];
-    } else if (island3Keys.has(k)) {
-      islandId = 3;
-      terrain = isl3Terrains[i3++];
-    }
-    return {
-      id: idx,
-      q: c.q,
-      r: c.r,
-      x: Math.round(x * 100) / 100,
-      y: Math.round(y * 100) / 100,
-      terrain,
-      islandId,
-      number: null,
-      vertexIds: [],
-      edgeIds: [],
-    };
-  });
-
-  const coordToHex = new Map(hexes.map((h) => [hexKey(h.q, h.r), h]));
-
-  // 数字チップ（陸21枚：砂漠1枚を除く）6・8隣接禁止
-  const sfNumberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 11, 12];
-  const landProdHexes = hexes.filter((h) => h.terrain !== 'sea' && h.terrain !== 'desert');
-  let validNumbers = false;
+function assignNumbersNo68Adj(hexes, coordToHex, tokens) {
+  let valid = false;
+  const pool = tokens.slice(0, hexes.length);
   for (let attempt = 0; attempt < 600; attempt++) {
-    const nums = shuffle(sfNumberTokens);
-    landProdHexes.forEach((h, i) => { h.number = nums[i]; });
+    const nums = shuffle(pool);
+    hexes.forEach((h, i) => { h.number = nums[i]; });
     let conflict = false;
-    for (const h of landProdHexes) {
+    for (const h of hexes) {
       if (h.number === 6 || h.number === 8) {
         for (const [dq, dr] of AXIAL_DIRS) {
           const nb = coordToHex.get(hexKey(h.q + dq, h.r + dr));
@@ -361,11 +276,168 @@ function generateSeafarersBoard(options = {}) {
       }
       if (conflict) break;
     }
-    if (!conflict) { validNumbers = true; break; }
+    if (!conflict) { valid = true; break; }
   }
-  if (!validNumbers) {
-    landProdHexes.forEach((h, i) => { h.number = sfNumberTokens[i]; });
+  if (!valid) {
+    hexes.forEach((h, i) => { h.number = pool[i]; });
   }
+}
+
+// 航海者版（Seafarers）公式シナリオ4マップ（半径3＝37ヘクス）
+// scenario: 'new_shores' | 'four_islands' | 'through_desert' | 'fog_islands'
+function generateSeafarersBoard(options = {}) {
+  const SF_HEX_SIZE = 44;
+  const validScenarios = ['new_shores', 'four_islands', 'through_desert', 'fog_islands'];
+  const scenario = validScenarios.includes(options?.seafarersScenario) ? options.seafarersScenario : 'new_shores';
+
+  const coords = [];
+  for (let r = -3; r <= 3; r++) {
+    const q1 = Math.max(-3, -r - 3);
+    const q2 = Math.min(3, -r + 3);
+    for (let q = q1; q <= q2; q++) {
+      coords.push({ q, r });
+    }
+  }
+
+  let hexes;
+  let numberTokens;
+  let harborIslandFilter = (h) => h.islandId === 0;
+
+  if (scenario === 'four_islands') {
+    // ② 四つの島（The Four Islands）：四隅に完全分離された4島（各5ヘクス＝計20ヘクス＋海17ヘクス）
+    const isl0 = new Set(['-1,-2', '0,-3', '1,-3', '0,-2', '1,-2']); // 北島
+    const isl1 = new Set(['3,-3', '3,-2', '2,-1', '3,-1', '2,0']);   // 東島
+    const isl2 = new Set(['-1,3', '0,3', '-1,2', '0,2', '1,2']);     // 南島
+    const isl3 = new Set(['-3,1', '-3,2', '-3,3', '-2,1', '-2,0']);  // 西島
+    const t0 = shuffle(['wood', 'brick', 'sheep', 'wheat', 'ore']);
+    const t1 = shuffle(['wood', 'brick', 'sheep', 'wheat', 'gold']);
+    const t2 = shuffle(['wood', 'brick', 'sheep', 'wheat', 'ore']);
+    const t3 = shuffle(['wood', 'brick', 'sheep', 'wheat', 'gold']);
+    let i0 = 0, i1 = 0, i2 = 0, i3 = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (isl0.has(k)) { islandId = 0; terrain = t0[i0++]; }
+      else if (isl1.has(k)) { islandId = 1; terrain = t1[i1++]; }
+      else if (isl2.has(k)) { islandId = 2; terrain = t2[i2++]; }
+      else if (isl3.has(k)) { islandId = 3; terrain = t3[i3++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 12];
+    harborIslandFilter = (h) => h.islandId >= 0;
+  } else if (scenario === 'through_desert') {
+    // ③ 砂漠を越えて（Through the Desert）：南西本島(12)＋中央砂漠帯(3)＋北東外地(5,金鉱1)＋南東黄金小島(3,金鉱1)
+    const mainKeys = new Set([
+      '-3,1', '-3,2', '-3,3',
+      '-2,0', '-2,1', '-2,2', '-2,3',
+      '-1,0', '-1,1', '-1,2',
+      '0,0', '0,1',
+    ]);
+    const desertBandKeys = new Set(['-1,-1', '0,-1', '1,-1']);
+    const northForeignKeys = new Set(['-1,-2', '0,-2', '1,-2', '0,-3', '1,-3']);
+    const eastIslandKeys = new Set(['2,1', '3,0', '2,0']);
+    const mainT = shuffle(['wood', 'wood', 'wood', 'brick', 'brick', 'sheep', 'sheep', 'sheep', 'wheat', 'wheat', 'ore', 'ore']);
+    const northT = shuffle(['gold', 'wood', 'brick', 'wheat', 'ore']);
+    const eastT = shuffle(['gold', 'ore', 'sheep']);
+    let mi = 0, ni = 0, ei = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (mainKeys.has(k)) { islandId = 0; terrain = mainT[mi++]; }
+      else if (desertBandKeys.has(k)) { islandId = 0; terrain = 'desert'; }
+      else if (northForeignKeys.has(k)) { islandId = 1; terrain = northT[ni++]; }
+      else if (eastIslandKeys.has(k)) { islandId = 2; terrain = eastT[ei++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 12];
+    harborIslandFilter = (h) => h.islandId === 0 || h.islandId === 1;
+  } else if (scenario === 'fog_islands') {
+    // ④ 霧の島（The Fog Islands）：北西島(7)＋南東島(7)が公開、中央の帯(11)が未開の霧タイル（探索で公開！）
+    const nwIsland = new Set(['-3,0', '-2,-1', '-2,0', '-1,-2', '-1,-1', '0,-2', '0,-3']);
+    const seIsland = new Set(['3,0', '2,1', '2,0', '1,2', '1,1', '0,2', '0,3']);
+    const fogKeys = new Set([
+      '-2,2', '-1,1', '-1,2',
+      '0,-1', '0,0', '0,1',
+      '1,-2', '1,-1', '1,0',
+      '2,-2', '2,-1',
+    ]);
+    const nwT = shuffle(['wood', 'wood', 'brick', 'sheep', 'wheat', 'wheat', 'ore']);
+    const seT = shuffle(['wood', 'brick', 'brick', 'sheep', 'sheep', 'wheat', 'ore']);
+    const fogHiddenPool = shuffle(['gold', 'gold', 'wood', 'brick', 'sheep', 'wheat', 'ore', 'ore', 'sea', 'sea', 'sea']);
+    const fogNums = shuffle([3, 4, 5, 6, 8, 9, 10, 11]);
+    let nwi = 0, sei = 0, fi = 0, fni = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1, fog = false, hiddenTerrain = null, hiddenNumber = null;
+      if (nwIsland.has(k)) { islandId = 0; terrain = nwT[nwi++]; }
+      else if (seIsland.has(k)) { islandId = 1; terrain = seT[sei++]; }
+      else if (fogKeys.has(k)) {
+        terrain = 'fog';
+        fog = true;
+        hiddenTerrain = fogHiddenPool[fi++];
+        hiddenNumber = hiddenTerrain === 'sea' ? null : fogNums[fni++];
+        islandId = hiddenTerrain === 'sea' ? -1 : 2;
+      }
+      return {
+        id: idx, q: c.q, r: c.r,
+        x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+        terrain, islandId, number: null,
+        fog, hiddenTerrain, hiddenNumber,
+        vertexIds: [], edgeIds: [],
+      };
+    });
+    numberTokens = [3, 3, 4, 4, 5, 5, 6, 8, 9, 9, 10, 10, 11, 12];
+    harborIslandFilter = (h) => h.islandId === 0 || h.islandId === 1;
+  } else {
+    // ① 新天地へ（Heading for New Shores）：本島14＋離れ小島3つ計8＋海15（黄金の川×2）
+    const mainIslandKeys = new Set([
+      '-3,1', '-3,2',
+      '-2,-1', '-2,0', '-2,1', '-2,2',
+      '-1,-2', '-1,-1', '-1,0', '-1,1',
+      '0,-2', '0,-1', '0,0',
+      '1,-2',
+    ]);
+    const island1Keys = new Set(['3,-3', '3,-2', '2,-3']);
+    const island2Keys = new Set(['2,1', '3,0', '1,2']);
+    const island3Keys = new Set(['-1,3', '0,3']);
+
+    const mainWithDesert = options?.centerDesert
+      ? {
+          fixedDesert: '0,0',
+          rest: shuffle(['wood', 'wood', 'wood', 'brick', 'brick', 'brick', 'sheep', 'sheep', 'sheep', 'wheat', 'wheat', 'ore', 'ore']),
+        }
+      : {
+          fixedDesert: null,
+          rest: shuffle(['wood', 'wood', 'wood', 'brick', 'brick', 'brick', 'sheep', 'sheep', 'sheep', 'wheat', 'wheat', 'ore', 'ore', 'desert']),
+        };
+    const isl1Terrains = shuffle(['gold', 'ore', 'wheat']);
+    const isl2Terrains = shuffle(['gold', 'wood', 'sheep']);
+    const isl3Terrains = shuffle(['wheat', 'ore']);
+
+    let mi = 0, i1 = 0, i2 = 0, i3 = 0;
+    hexes = coords.map((c, idx) => {
+      const k = hexKey(c.q, c.r);
+      const { x, y } = axialToPixel(c.q, c.r, SF_HEX_SIZE);
+      let terrain = 'sea', islandId = -1;
+      if (mainIslandKeys.has(k)) {
+        islandId = 0;
+        terrain = (mainWithDesert.fixedDesert === k) ? 'desert' : mainWithDesert.rest[mi++];
+      } else if (island1Keys.has(k)) { islandId = 1; terrain = isl1Terrains[i1++]; }
+      else if (island2Keys.has(k)) { islandId = 2; terrain = isl2Terrains[i2++]; }
+      else if (island3Keys.has(k)) { islandId = 3; terrain = isl3Terrains[i3++]; }
+      return { id: idx, q: c.q, r: c.r, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, terrain, islandId, number: null, vertexIds: [], edgeIds: [] };
+    });
+    numberTokens = [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 9, 10, 10, 11, 11, 12];
+  }
+
+  const coordToHex = new Map(hexes.map((h) => [hexKey(h.q, h.r), h]));
+
+  // 数字チップ（公開されている陸の生産タイル）6・8隣接禁止
+  const landProdHexes = hexes.filter((h) => h.terrain !== 'sea' && h.terrain !== 'desert' && h.terrain !== 'fog');
+  assignNumbersNo68Adj(landProdHexes, coordToHex, numberTokens);
 
   // 頂点と辺の生成
   const vertexMap = new Map();
@@ -399,9 +471,9 @@ function generateSeafarersBoard(options = {}) {
         vertices.push(v);
       }
       if (!v.hexIds.includes(hex.id)) v.hexIds.push(hex.id);
-      if (hex.terrain !== 'sea') {
+      if (hex.terrain !== 'sea' && hex.terrain !== 'fog') {
         v.isLand = true;
-        if (!v.islandIds.includes(hex.islandId)) v.islandIds.push(hex.islandId);
+        if (hex.islandId >= 0 && !v.islandIds.includes(hex.islandId)) v.islandIds.push(hex.islandId);
       }
       corners.push(v);
     }
@@ -445,20 +517,20 @@ function generateSeafarersBoard(options = {}) {
 
   for (const e of edges) {
     const adjTerrains = e.hexIds.map((hid) => hexes[hid].terrain);
-    const hasLand = adjTerrains.some((t) => t !== 'sea');
-    const hasSea = adjTerrains.some((t) => t === 'sea') || e.hexIds.length === 1;
+    const hasLand = adjTerrains.some((t) => t !== 'sea' && t !== 'fog');
+    const hasSea = adjTerrains.some((t) => t === 'sea' || t === 'fog') || e.hexIds.length === 1;
     e.isLand = hasLand;
     e.isSea = hasSea;
     e.isCoast = hasLand && hasSea;
   }
 
-  // 港（本島の海岸辺から頂点が被らないように9個配置）
+  // 港（対象島の海岸辺から頂点が被らないように最大9個配置）
   const mainCoastEdges = edges
-    .filter((e) => e.isCoast && e.hexIds.some((hid) => hexes[hid].islandId === 0))
+    .filter((e) => e.isCoast && e.hexIds.some((hid) => harborIslandFilter(hexes[hid])))
     .map((e) => {
       const mx = (e.x1 + e.x2) / 2;
       const my = (e.y1 + e.y2) / 2;
-      const landHex = hexes[e.hexIds.find((hid) => hexes[hid].islandId === 0)];
+      const landHex = hexes[e.hexIds.find((hid) => harborIslandFilter(hexes[hid]))];
       const dx = mx - landHex.x;
       const dy = my - landHex.y;
       const d = Math.hypot(dx, dy) || 1;
@@ -495,11 +567,14 @@ function generateSeafarersBoard(options = {}) {
   }
 
   const desertHex = hexes.find((h) => h.terrain === 'desert') || landProdHexes[0];
-  const centerSea = coordToHex.get('1,0') || hexes.find((h) => h.terrain === 'sea');
+  const centerSea = coordToHex.get('0,0')?.terrain === 'sea'
+    ? coordToHex.get('0,0')
+    : (coordToHex.get('1,0')?.terrain === 'sea' ? coordToHex.get('1,0') : hexes.find((h) => h.terrain === 'sea'));
 
   return {
     hexSize: SF_HEX_SIZE,
     isSeafarers: true,
+    seafarersScenario: scenario,
     hexes,
     vertices,
     edges,
@@ -509,4 +584,4 @@ function generateSeafarersBoard(options = {}) {
   };
 }
 
-module.exports = { generateBoard, HEX_SIZE };
+module.exports = { generateBoard, HEX_SIZE, SEAFARERS_SCENARIOS };
