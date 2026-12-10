@@ -1261,7 +1261,11 @@ class CatanGame {
       this.sf.prevPirateHexId = null;
       this.prevRobberHexId = preMoveRobberHex;
       this.board.robberHexId = hexId;
-      const label = hex.terrain === 'desert' ? '砂漠' : (hex.terrain === 'gold' ? `黄金の川(${hex.number})` : `${RESOURCE_META[hex.terrain].name}(${hex.number})`);
+      const label = hex.terrain === 'desert'
+        ? '砂漠'
+        : (hex.terrain === 'gold'
+          ? `黄金の川(${hex.number})`
+          : `${(RESOURCE_META[hex.terrain] || { name: hex.terrain }).name}(${hex.number || ''})`);
       this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
       this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
     }

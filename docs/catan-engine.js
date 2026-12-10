@@ -6945,12 +6945,20 @@ function evaluateRobberCandidates(game, playerId) {
       }
     }
     score -= selfHit * 2.2;
-    const hLabel = hex.terrain === 'desert' ? '🏜️砂漠' : `${RESOURCE_META[hex.terrain].icon}${hex.number}`;
+    const hLabel = hex.terrain === 'desert'
+      ? '🏜️砂漠'
+      : hex.terrain === 'sea'
+        ? '☠️海賊(海)'
+        : hex.terrain === 'gold'
+          ? `🪙黄金${hex.number || ''}`
+          : hex.terrain === 'fog'
+            ? '🌫️霧'
+            : `${(RESOURCE_META[hex.terrain] || { icon: '❓' }).icon}${hex.number || ''}`;
     const vText = victimNames.size > 0 ? `(${[...victimNames].slice(0, 2).join('・')})` : '';
     scored.push({
       key: `move_robber:${hex.id}`,
       actionType: 'move_robber',
-      label: `🏴‍☠️ ${hLabel}${vText}`,
+      label: `${hex.terrain === 'sea' ? '☠️' : '🏴‍☠️'} ${hLabel}${vText}`,
       highlight: { hexId: hex.id },
       winProbPct: Math.round(score * 10) / 10,
       deltaPct: 0,
@@ -6964,6 +6972,15 @@ function evaluateRobberCandidates(game, playerId) {
 
 // 麻雀AI（Mortal / NAGA）風のリアルタイム推奨行動％（温度付きSoftmax分布）を算出
 function computeLiveAssist(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
+  if (!game) return null;
+  try {
+    return _computeLiveAssistInner(game, playerId, weights);
+  } catch (err) {
+    return null;
+  }
+}
+
+function _computeLiveAssistInner(game, playerId, weights = DEFAULT_VALUE_WEIGHTS) {
   if (!game) return null;
   // 7バースト破棄は自分の手番でなくても発生する
   if (game.phase === 'discard' && game.pendingDiscards && game.pendingDiscards[playerId] > 0) {
@@ -8319,7 +8336,11 @@ class CatanGame {
       this.sf.prevPirateHexId = null;
       this.prevRobberHexId = preMoveRobberHex;
       this.board.robberHexId = hexId;
-      const label = hex.terrain === 'desert' ? '砂漠' : (hex.terrain === 'gold' ? `黄金の川(${hex.number})` : `${RESOURCE_META[hex.terrain].name}(${hex.number})`);
+      const label = hex.terrain === 'desert'
+        ? '砂漠'
+        : (hex.terrain === 'gold'
+          ? `黄金の川(${hex.number})`
+          : `${(RESOURCE_META[hex.terrain] || { name: hex.terrain }).name}(${hex.number || ''})`);
       this.addLog(`🏴‍☠️ ${p.name} が盗賊を ${label} に移動！`);
       this._recordProbHistory(p.name, `🏴‍☠️ 盗賊移動(${label})`, p.id);
     }
