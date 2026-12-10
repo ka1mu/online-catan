@@ -8621,13 +8621,6 @@ class CatanGame {
     this.payToBank(p, BUILD_COSTS.settlement);
     const v = this.board.vertices[vertexId];
     v.owner = p.id;
-    // 初期配置した島は発見済みとして登録（別島への初入植で+2VPボーナス対象）
-    if (this.isSeafarers && Array.isArray(v.islandIds)) {
-      if (!Array.isArray(p.discoveredIslands)) p.discoveredIslands = [];
-      for (const islId of v.islandIds) {
-        if (islId >= 0 && !p.discoveredIslands.includes(islId)) p.discoveredIslands.push(islId);
-      }
-    }
     v.building = 'settlement';
     p.settlementsLeft -= 1;
     this.addLog(`🏠 ${p.name} が開拓地を建設しました！`);

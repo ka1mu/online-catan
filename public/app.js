@@ -51,7 +51,7 @@
     return keyMap[tk] ? t(keyMap[tk]) : '';
   };
   const cardCount = (p, k) => (COMMODITIES.includes(k) ? (p?.commodities?.[k] || 0) : (p?.resources?.[k] || 0));
-  const activeCardKeys = () => (state.game?.mode === 'ck' ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
+  const activeCardKeys = () => (isCkGame(state.game) ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
   const CK_EVENT_ICONS = {
     barbarian: { icon: '⛵', label: '蛮族前進！', bg: '#1e293b' },
     trade:     { icon: '🟡', label: '商業（布）', bg: '#854d0e' },
@@ -1225,12 +1225,12 @@
         let deg = Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180 / Math.PI;
         if (deg > 90) deg -= 180;
         if (deg < -90) deg += 180;
-        // 背景線なし・横長のボードゲーム風・すべてプレイヤー色の船コマSVG
+        // 背景線なし・横長の船体＋細い帆・すべてプレイヤー色の船コマSVG
         html += `<g transform="translate(${mx},${my}) rotate(${deg.toFixed(1)})" pointer-events="none">
-          <path d="M -18,0.5 L 18,0.5 L 13,6.5 L -13,6.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.0" stroke-linejoin="round" />
-          <path d="M -0.8,0 L -0.8,-9.5 L 12.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round" />
-          <path d="M -2.8,0 L -2.8,-7.0 L -12.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round" />
-          <line x1="-1.8" y1="-10" x2="-1.8" y2="1" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M -21,0.5 L 21,0.5 L 15,5.8 L -15,5.8 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.9" stroke-linejoin="round" />
+          <path d="M -0.5,0 L -0.5,-9.5 L 6.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.7" stroke-linejoin="round" />
+          <path d="M -2.5,0 L -2.5,-7.0 L -7.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.7" stroke-linejoin="round" />
+          <line x1="-1.5" y1="-10" x2="-1.5" y2="1" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round" />
         </g>`;
       } else {
         html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;
@@ -2968,7 +2968,7 @@
       : (keys.find((k) => cardCount(meP, k) >= (ratios[k] || 4)) || 'wood');
     let want = keys.find((k) => k !== give) || 'brick';
 
-    const ck = state.game.mode === 'ck' ? state.game.ck : null;
+    const ck = isCkGame(state.game) ? state.game.ck : null;
     const bonusTags = [];
     if (ck) {
       const fleetCards = Array.isArray(ck.merchantFleetCards) && ck.merchantFleetCards.length > 0
@@ -4477,7 +4477,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         const listHtml = filteredRows.length === 0
           ? '<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">まだ記録された試合がありません / No matches recorded yet</p>'
           : filteredRows.slice(0, 60).map((r) => {
-              const modeTag = r.mode === 'ck' ? '⚔️騎士' : '🏝️通常';
+              const modeTag = r.mode === 'ck_seafarers' ? '⚔️⛵騎士×航海' : (r.mode === 'seafarers' ? '⛵航海者' : (r.mode === 'ck' ? '⚔️騎士' : '🏝️通常'));
               const statusTag = r.status === 'finished'
                 ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
                 : '<span style="color:#fbbf24">⏳ 対戦中 / 途中終了</span>';
