@@ -594,11 +594,13 @@
 
   $('act-roll').addEventListener('click', () => {
     if (!state.game) return;
-    if (state.game.phase === 'order_roll') {
-      sendAction({ type: 'roll_for_order' });
-    } else {
-      sendAction({ type: 'roll_dice' });
-    }
+    if (state.game.currentPlayerId !== state.me?.id) return;
+    if (state.game.phase !== 'order_roll' && state.game.phase !== 'pre_roll') return;
+    $('act-roll').disabled = true;
+    const actionType = state.game.phase === 'order_roll' ? 'roll_for_order' : 'roll_dice';
+    sendAction({ type: actionType }, null, () => {
+      if (state.game) renderAll();
+    });
   });
   $('act-buy-dev').addEventListener('click', () => {
     state.buildMode = null;
@@ -799,8 +801,9 @@
         return;
       }
       if (state.game.lastDice && state.game.lastDice.seq > state.diceLandedSeq) {
-        // 万が一タイマーが途切れていたら自己修復してサイコロ操作不能を防止
-        if (!diceAnimTimer) {
+        // 自分のサイコロ番(pre_roll / order_roll)が既に来ている、またはタイマーが途切れていれば即解放！
+        const myRollNow = state.game.currentPlayerId === state.me.id && (state.game.phase === 'pre_roll' || state.game.phase === 'order_roll');
+        if (!diceAnimTimer || myRollNow) {
           state.diceLandedSeq = state.game.lastDice.seq;
           state.diceRolling = false;
         } else {
@@ -903,20 +906,21 @@
     const svg = $('lobby-map-svg');
     if (!svg || !b || !b.hexes || !b.vertices) return;
     let html = '';
+    let previewHarborHtml = '';
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
       const v2 = b.vertices[h.v2];
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
+      previewHarborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
+      previewHarborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
+      previewHarborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" />`;
+      previewHarborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" />`;
       const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
-      html += `
+      previewHarborHtml += `
         <g transform="translate(${h.x},${h.y})">
-          <circle r="18" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
-          <text y="-2" text-anchor="middle" font-size="12">${icon}</text>
-          <text y="12" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${h.ratio}:1</text>
+          <circle r="${b.isSeafarers ? 15.5 : 18}" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
+          <text y="-1.5" text-anchor="middle" font-size="${b.isSeafarers ? 11 : 12}">${icon}</text>
+          <text y="${b.isSeafarers ? 10.5 : 12}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${h.ratio}:1</text>
         </g>`;
     }
     for (const hex of b.hexes) {
@@ -945,7 +949,7 @@
           </g>`;
       }
     }
-    svg.innerHTML = html;
+    svg.innerHTML = html + previewHarborHtml;
   }
 
   window._removeBot = (botId) => {
@@ -1110,23 +1114,25 @@
     const playerById = new Map(g.players.map((p) => [p.id, p]));
     let html = '';
 
-    // 1. 港（沿岸辺とアイコン：点線ではなくくっきりした桟橋実線＋頂点アンカー）
+    // 1. 港HTMLを先に組み立てておき、ヘクス描画後に上に重ねる（航海者版で海タイルに港が隠れないようにするため）
+    let harborHtml = '';
     for (const h of b.harbors) {
       const v1 = b.vertices[h.v1];
       const v2 = b.vertices[h.v2];
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="3.2" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" />`;
-      html += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="3.2" stroke-linecap="round" />`;
-      html += `<circle cx="${v1.x}" cy="${v1.y}" r="4.2" fill="#fde68a" stroke="#0f172a" stroke-width="1.5" pointer-events="none" />`;
-      html += `<circle cx="${v2.x}" cy="${v2.y}" r="4.2" fill="#fde68a" stroke="#0f172a" stroke-width="1.5" pointer-events="none" />`;
+      const hr = b.isSeafarers ? 15.5 : 18.5;
+      harborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" pointer-events="none" />`;
+      harborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v1.x}" y2="${v1.y}" stroke="#fde68a" stroke-width="2.8" stroke-linecap="round" pointer-events="none" />`;
+      harborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#0f172a" stroke-width="5.5" stroke-linecap="round" pointer-events="none" />`;
+      harborHtml += `<line x1="${h.x}" y1="${h.y}" x2="${v2.x}" y2="${v2.y}" stroke="#fde68a" stroke-width="2.8" stroke-linecap="round" pointer-events="none" />`;
+      harborHtml += `<circle cx="${v1.x}" cy="${v1.y}" r="4.0" fill="#fde68a" stroke="#0f172a" stroke-width="1.4" pointer-events="none" />`;
+      harborHtml += `<circle cx="${v2.x}" cy="${v2.y}" r="4.0" fill="#fde68a" stroke="#0f172a" stroke-width="1.4" pointer-events="none" />`;
       const fill = h.type === 'any' ? '#1e293b' : RES_META[h.type].color;
       const icon = h.type === 'any' ? '⚓' : RES_META[h.type].icon;
-      html += `
-        <g transform="translate(${h.x},${h.y})">
-          <circle r="18.5" fill="${fill}" stroke="#f8fafc" stroke-width="2.2" />
-          <text y="-2" text-anchor="middle" font-size="13">${icon}</text>
-          <text y="12.5" text-anchor="middle" font-size="11.5" font-weight="900" fill="#fff">${h.ratio}:1</text>
+      harborHtml += `
+        <g transform="translate(${h.x},${h.y})" pointer-events="none">
+          <circle r="${hr}" fill="${fill}" stroke="#f8fafc" stroke-width="2" />
+          <text y="-1.5" text-anchor="middle" font-size="${b.isSeafarers ? 11 : 13}">${icon}</text>
+          <text y="${b.isSeafarers ? 10.5 : 12.5}" text-anchor="middle" font-size="${b.isSeafarers ? 9.5 : 11.5}" font-weight="900" fill="#fff">${h.ratio}:1</text>
         </g>`;
     }
 
@@ -1206,6 +1212,8 @@
     for (const pts of rolledHexPolys) {
       html += `<polygon points="${pts}" fill="none" class="hex-rolled-glow" pointer-events="none" />`;
     }
+    // 2.5. 港をヘクスの上に重ねて表示（航海者版の内海港も確実に視認可能）
+    html += harborHtml;
 
     // 3. 既存の街道・船
     for (const e of b.edges) {
@@ -1217,14 +1225,12 @@
         let deg = Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180 / Math.PI;
         if (deg > 90) deg -= 180;
         if (deg < -90) deg += 180;
-        // 航路ライン（控えめなガイド線）＋ 街道と同じボードゲーム風・プレイヤー色の船コマSVG
-        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="5.5" stroke-dasharray="4 5" stroke-linecap="round" opacity="0.6" />`;
-        html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${pl.color.hex}" stroke-width="2.6" stroke-dasharray="4 5" stroke-linecap="round" opacity="0.85" />`;
+        // 背景線なし・横長のボードゲーム風・すべてプレイヤー色の船コマSVG
         html += `<g transform="translate(${mx},${my}) rotate(${deg.toFixed(1)})" pointer-events="none">
-          <path d="M -14,1 L 14,1 L 10,7.5 L -10,7.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round" />
-          <path d="M -1,0.5 L -1,-10.5 L 10,0.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.9" stroke-linejoin="round" />
-          <path d="M -3,0.5 L -3,-7.5 L -10.5,0.5 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round" />
-          <line x1="-1.8" y1="-11" x2="-1.8" y2="1" stroke="#f8fafc" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M -18,0.5 L 18,0.5 L 13,6.5 L -13,6.5 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="2.0" stroke-linejoin="round" />
+          <path d="M -0.8,0 L -0.8,-9.5 L 12.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round" />
+          <path d="M -2.8,0 L -2.8,-7.0 L -12.5,0 Z" fill="${pl.color.hex}" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round" />
+          <line x1="-1.8" y1="-10" x2="-1.8" y2="1" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round" />
         </g>`;
       } else {
         html += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="#0f172a" stroke-width="10" stroke-linecap="round" />`;

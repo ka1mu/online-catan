@@ -662,7 +662,7 @@ function generateSeafarersBoard(options = {}) {
     e.isCoast = hasLand && hasSea;
   }
 
-  // 港（対象島の海岸辺から頂点が被らないように最大9個配置）
+  // 港（対象島の海岸辺のうち、港アイコンが海上に収まり陸・霧ヘクスと重ならない辺から最大9個配置）
   const mainCoastEdges = edges
     .filter((e) => e.isCoast && e.hexIds.some((hid) => harborIslandFilter(hexes[hid])))
     .map((e) => {
@@ -672,8 +672,12 @@ function generateSeafarersBoard(options = {}) {
       const dx = mx - landHex.x;
       const dy = my - landHex.y;
       const d = Math.hypot(dx, dy) || 1;
-      return { edge: e, angle: Math.atan2(my, mx), ox: mx + (dx / d) * 24, oy: my + (dy / d) * 24 };
+      const ox = mx + (dx / d) * 24;
+      const oy = my + (dy / d) * 24;
+      const overlapsNonSea = hexes.some((hx) => hx.terrain !== 'sea' && Math.hypot(ox - hx.x, oy - hx.y) < 38);
+      return { edge: e, angle: Math.atan2(my, mx), ox, oy, overlapsNonSea };
     })
+    .filter((item) => !item.overlapsNonSea)
     .sort((a, b) => a.angle - b.angle);
 
   const harborTypes = shuffle(HARBOR_TYPES);

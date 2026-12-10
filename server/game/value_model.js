@@ -190,20 +190,37 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const useTrd = commUsefulness('trade');
   const usePol = commUsefulness('politics');
 
+  // 航海者版（Seafarers）専用特徴量6種
+  let sfGoldPips = 0;
+  let sfCoastSettlements = 0;
+  let sfShipCount = 0;
+  let sfNewIslandReach = 0;
+  let sfFogReach = 0;
+  const sfIslandBonusVP = game.isSeafarers ? (player.islandBonusVP || 0) : 0;
+
   for (const v of game.board.vertices) {
     if (v.owner !== player.id) continue;
     const mult = v.building === 'city' ? 2 : 1;
     if (v.harbor) harborSet.add(`${v.harbor.type}:${v.harbor.ratio}`);
+    if (game.isSeafarers && v.edgeIds.some((eid) => game.board.edges[eid]?.isSea)) {
+      sfCoastSettlements += 1;
+    }
     for (const hid of v.hexIds) {
       const h = game.board.hexes[hid];
-      if (h.terrain === 'desert' || !h.number) continue;
+      if (!h || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog' || !h.number) continue;
       const p = (DICE_PIPS[h.number] || 0) * mult;
       if (hid === game.board.robberHexId) {
         blockedPips += p;
       } else {
         prodTotal += p;
-        if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
-        if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+        if (h.terrain === 'gold') {
+          sfGoldPips += p;
+          prodWheatOre += p * 0.7;
+          prodWoodBrick += p * 0.5;
+        } else {
+          if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
+          if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+        }
         if (isCk && v.building === 'city') {
           if (h.terrain === 'wood') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.25 * useSci;
           else if (h.terrain === 'sheep') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.0 * useTrd;
@@ -211,6 +228,27 @@ function extractPlayerFeatures(game, player, observerId = null) {
         }
       }
     }
+  }
+  if (game.isSeafarers) {
+    const discovered = new Set(player.discoveredIslands || []);
+    const reachedNewVerts = new Set();
+    const reachedFogHexes = new Set();
+    for (const e of game.board.edges) {
+      if (e.owner !== player.id) continue;
+      if (e.type === 'ship') sfShipCount += 1;
+      for (const vid of [e.v1, e.v2]) {
+        const vv = game.board.vertices[vid];
+        if (!vv) continue;
+        if (vv.isLand && vv.owner === null && (vv.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
+          reachedNewVerts.add(vid);
+        }
+        for (const hid of vv.hexIds) {
+          if (game.board.hexes[hid]?.fog) reachedFogHexes.add(hid);
+        }
+      }
+    }
+    sfNewIslandReach = Math.min(3, reachedNewVerts.size);
+    sfFogReach = Math.min(4, reachedFogHexes.size);
   }
 
   const resTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
@@ -425,6 +463,12 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckPoliticsLv3,
     ckUsefulLv5,
     ckDeadCommHand,
+    sfGoldPips,
+    sfIslandBonusVP,
+    sfShipCount,
+    sfNewIslandReach,
+    sfFogReach,
+    sfCoastSettlements,
   };
 }
 
@@ -602,6 +646,16 @@ function computeDynamicLogitBonus(game, p, f, observerId = null) {
         else bonus += 0.22 * actMult;
       }
     }
+  }
+
+  // 5. 航海者版（Seafarers）専用特徴量ブースト（金鉱・新島リーチ・新島ボーナス・船展開・霧探索）
+  if (game.isSeafarers) {
+    bonus += (f.sfGoldPips || 0) * 0.14;
+    bonus += (f.sfIslandBonusVP || 0) * 0.22;
+    bonus += (f.sfNewIslandReach || 0) * 0.55;
+    bonus += Math.min(f.sfShipCount || 0, 8) * 0.08;
+    bonus += (f.sfFogReach || 0) * 0.12;
+    bonus += Math.min(f.sfCoastSettlements || 0, 3) * 0.10;
   }
 
   // 4. 発展カード・進歩カードの「内容別」評価（中身が見えている本人＆試合終了後のみ詳細評価、他家の伏せカードは平均値）

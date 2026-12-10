@@ -5385,7 +5385,7 @@ function generateSeafarersBoard(options = {}) {
     e.isCoast = hasLand && hasSea;
   }
 
-  // 港（対象島の海岸辺から頂点が被らないように最大9個配置）
+  // 港（対象島の海岸辺のうち、港アイコンが海上に収まり陸・霧ヘクスと重ならない辺から最大9個配置）
   const mainCoastEdges = edges
     .filter((e) => e.isCoast && e.hexIds.some((hid) => harborIslandFilter(hexes[hid])))
     .map((e) => {
@@ -5395,8 +5395,12 @@ function generateSeafarersBoard(options = {}) {
       const dx = mx - landHex.x;
       const dy = my - landHex.y;
       const d = Math.hypot(dx, dy) || 1;
-      return { edge: e, angle: Math.atan2(my, mx), ox: mx + (dx / d) * 24, oy: my + (dy / d) * 24 };
+      const ox = mx + (dx / d) * 24;
+      const oy = my + (dy / d) * 24;
+      const overlapsNonSea = hexes.some((hx) => hx.terrain !== 'sea' && Math.hypot(ox - hx.x, oy - hx.y) < 38);
+      return { edge: e, angle: Math.atan2(my, mx), ox, oy, overlapsNonSea };
     })
+    .filter((item) => !item.overlapsNonSea)
     .sort((a, b) => a.angle - b.angle);
 
   const harborTypes = shuffle(HARBOR_TYPES);
@@ -5641,20 +5645,37 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const useTrd = commUsefulness('trade');
   const usePol = commUsefulness('politics');
 
+  // 航海者版（Seafarers）専用特徴量6種
+  let sfGoldPips = 0;
+  let sfCoastSettlements = 0;
+  let sfShipCount = 0;
+  let sfNewIslandReach = 0;
+  let sfFogReach = 0;
+  const sfIslandBonusVP = game.isSeafarers ? (player.islandBonusVP || 0) : 0;
+
   for (const v of game.board.vertices) {
     if (v.owner !== player.id) continue;
     const mult = v.building === 'city' ? 2 : 1;
     if (v.harbor) harborSet.add(`${v.harbor.type}:${v.harbor.ratio}`);
+    if (game.isSeafarers && v.edgeIds.some((eid) => game.board.edges[eid]?.isSea)) {
+      sfCoastSettlements += 1;
+    }
     for (const hid of v.hexIds) {
       const h = game.board.hexes[hid];
-      if (h.terrain === 'desert' || !h.number) continue;
+      if (!h || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog' || !h.number) continue;
       const p = (DICE_PIPS[h.number] || 0) * mult;
       if (hid === game.board.robberHexId) {
         blockedPips += p;
       } else {
         prodTotal += p;
-        if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
-        if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+        if (h.terrain === 'gold') {
+          sfGoldPips += p;
+          prodWheatOre += p * 0.7;
+          prodWoodBrick += p * 0.5;
+        } else {
+          if (h.terrain === 'wheat' || h.terrain === 'ore') prodWheatOre += p;
+          if (h.terrain === 'wood' || h.terrain === 'brick') prodWoodBrick += p;
+        }
         if (isCk && v.building === 'city') {
           if (h.terrain === 'wood') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.25 * useSci;
           else if (h.terrain === 'sheep') ckCommProd += (DICE_PIPS[h.number] || 0) * 1.0 * useTrd;
@@ -5662,6 +5683,27 @@ function extractPlayerFeatures(game, player, observerId = null) {
         }
       }
     }
+  }
+  if (game.isSeafarers) {
+    const discovered = new Set(player.discoveredIslands || []);
+    const reachedNewVerts = new Set();
+    const reachedFogHexes = new Set();
+    for (const e of game.board.edges) {
+      if (e.owner !== player.id) continue;
+      if (e.type === 'ship') sfShipCount += 1;
+      for (const vid of [e.v1, e.v2]) {
+        const vv = game.board.vertices[vid];
+        if (!vv) continue;
+        if (vv.isLand && vv.owner === null && (vv.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
+          reachedNewVerts.add(vid);
+        }
+        for (const hid of vv.hexIds) {
+          if (game.board.hexes[hid]?.fog) reachedFogHexes.add(hid);
+        }
+      }
+    }
+    sfNewIslandReach = Math.min(3, reachedNewVerts.size);
+    sfFogReach = Math.min(4, reachedFogHexes.size);
   }
 
   const resTotal = RESOURCES.reduce((s, r) => s + (player.resources[r] || 0), 0);
@@ -5876,6 +5918,12 @@ function extractPlayerFeatures(game, player, observerId = null) {
     ckPoliticsLv3,
     ckUsefulLv5,
     ckDeadCommHand,
+    sfGoldPips,
+    sfIslandBonusVP,
+    sfShipCount,
+    sfNewIslandReach,
+    sfFogReach,
+    sfCoastSettlements,
   };
 }
 
@@ -6053,6 +6101,16 @@ function computeDynamicLogitBonus(game, p, f, observerId = null) {
         else bonus += 0.22 * actMult;
       }
     }
+  }
+
+  // 5. 航海者版（Seafarers）専用特徴量ブースト（金鉱・新島リーチ・新島ボーナス・船展開・霧探索）
+  if (game.isSeafarers) {
+    bonus += (f.sfGoldPips || 0) * 0.14;
+    bonus += (f.sfIslandBonusVP || 0) * 0.22;
+    bonus += (f.sfNewIslandReach || 0) * 0.55;
+    bonus += Math.min(f.sfShipCount || 0, 8) * 0.08;
+    bonus += (f.sfFogReach || 0) * 0.12;
+    bonus += Math.min(f.sfCoastSettlements || 0, 3) * 0.10;
   }
 
   // 4. 発展カード・進歩カードの「内容別」評価（中身が見えている本人＆試合終了後のみ詳細評価、他家の伏せカードは平均値）
@@ -10552,10 +10610,12 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   const isCkSecondCity = isCk && game.phase === 'setup_settlement' && game.setupStep >= game.players.length;
   for (const hid of v.hexIds) {
     const h = game.board.hexes[hid];
-    if (h.terrain !== 'desert' && h.number) {
+    if (h && h.terrain !== 'desert' && h.terrain !== 'sea' && h.terrain !== 'fog' && h.number) {
       const pips = DICE_PIPS[h.number] || 0;
       let resMult = 1.0;
-      if (isCkSecondCity) {
+      if (h.terrain === 'gold') {
+        resMult = 1.85; // 黄金の川は好きな資源を選べる最強タイル
+      } else if (isCkSecondCity) {
         // 騎士カタンの2つ目初期都市は「森(紙)→科学水道橋」と「羊(布)・鉄(貨)・麦」が超重要！
         if (h.terrain === 'wood') resMult = 1.75 * (weights.ckSciencePriority || 1.2);
         else if (h.terrain === 'ore') resMult = 1.50;
@@ -10575,6 +10635,17 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   }
   score += terrains.size * weights.diversityWeight;
   if (v.harbor) score += weights.harborWeight;
+  // 航海者版：新島ボーナス(+2VP)対象は超優先、初期配置では海へ出られる沿岸拠点を評価
+  if (game.isSeafarers) {
+    const pl = playerId ? game.getPlayer(playerId) : null;
+    const discovered = new Set(pl?.discoveredIslands || []);
+    if (game.phase !== 'setup_settlement' && (v.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
+      score += 28;
+    }
+    if (game.phase === 'setup_settlement' && v.edgeIds.some((eid) => game.board.edges[eid]?.isSea)) {
+      score += 4.5;
+    }
+  }
   return score;
 }
 
@@ -10933,8 +11004,20 @@ function stepBot(game, weightsByPlayerId = null) {
     for (const pid of Object.keys(game.sf?.pendingGold || {})) {
       const p = game.getPlayer(pid);
       if (p && p.isBot) {
-        const leastRes = [...RESOURCES].sort((a, b) => p.resources[a] - p.resources[b])[0];
-        game.chooseGoldResource(pid, leastRes);
+        // 都市・開拓地・船の建設にあと1枚足りない資源を優先選択！
+        const goals = [BUILD_COSTS.city, BUILD_COSTS.settlement, BUILD_COSTS.ship];
+        let bestRes = null;
+        for (const cost of goals) {
+          const miss = RESOURCES.filter((r) => (p.resources[r] || 0) < (cost[r] || 0) && (game.bank[r] || 0) > 0);
+          if (miss.length === 1) { bestRes = miss[0]; break; }
+        }
+        if (!bestRes) {
+          bestRes = [...RESOURCES]
+            .filter((r) => (game.bank[r] || 0) > 0)
+            .sort((a, b) => ((a === 'wheat' || a === 'ore') ? -0.5 : 0) - ((b === 'wheat' || b === 'ore') ? -0.5 : 0) || (p.resources[a] - p.resources[b]))[0]
+            || RESOURCES[0];
+        }
+        game.chooseGoldResource(pid, bestRes);
         return true;
       }
     }
@@ -11512,36 +11595,66 @@ function stepBot(game, weightsByPlayerId = null) {
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
 
-    // 航海者版：新島への航路開拓（木1＋羊1で船を建造）
-    if (game.isSeafarers && hasResources(cur.resources, BUILD_COSTS.ship)) {
-      const validShips = game.getValidShips(cur.id);
-      if (validShips.length > 0) {
-        // 未発見の新島に近づく辺・海岸に着岸できる辺を優先
-        const discovered = new Set(cur.discoveredIslands || [0]);
-        const newIslandHexes = game.board.hexes.filter((h) => h.islandId > 0 && !discovered.has(h.islandId));
-        validShips.sort((a, b) => {
-          const scoreShip = (eid) => {
-            const e = game.board.edges[eid];
-            const mx = (e.x1 + e.x2) / 2;
-            const my = (e.y1 + e.y2) / 2;
-            let sc = 0;
-            // 新島の陸頂点に直接着岸する辺は超高評価！
-            for (const vid of [e.v1, e.v2]) {
-              const v = game.board.vertices[vid];
-              if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id > 0 && !discovered.has(id))) {
-                sc += 100;
-              }
+    // 航海者版：新島・霧・黄金の川への航路開拓（船の移動＆建造）
+    if (game.isSeafarers) {
+      const discovered = new Set(cur.discoveredIslands || []);
+      const targetHexes = game.board.hexes.filter((h) =>
+        (h.fog) || (h.terrain !== 'sea' && h.terrain !== 'desert' && h.islandId >= 0 && !discovered.has(h.islandId))
+      );
+      const scoreShipEdge = (eid) => {
+        const e = game.board.edges[eid];
+        const mx = (e.x1 + e.x2) / 2;
+        const my = (e.y1 + e.y2) / 2;
+        let sc = 0;
+        for (const vid of [e.v1, e.v2]) {
+          const v = game.board.vertices[vid];
+          if (!v) continue;
+          if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
+            sc += 120;
+          }
+          for (const hid of v.hexIds) {
+            const hx = game.board.hexes[hid];
+            if (hx?.terrain === 'gold' && game.isDistanceRuleOk(vid)) sc += 55;
+            if (hx?.fog) sc += 45;
+          }
+        }
+        if (targetHexes.length > 0) {
+          const minDist = Math.min(...targetHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
+          sc -= minDist * 0.08;
+        }
+        return sc;
+      };
+
+      // 船の移動（1ターン1隻）：端の船を新島・霧方向へ再配置して航路を最適化
+      if (!game.sf?.shipMovedThisTurn) {
+        const movable = game.getValidMovableShips(cur.id);
+        let bestMove = null;
+        let bestGain = 14;
+        for (const fromId of movable) {
+          const curSc = scoreShipEdge(fromId);
+          const dsts = game.getValidShips(cur.id, fromId);
+          for (const toId of dsts) {
+            const gain = scoreShipEdge(toId) - curSc;
+            if (gain > bestGain) {
+              bestGain = gain;
+              bestMove = { fromId, toId };
             }
-            if (newIslandHexes.length > 0) {
-              const minDist = Math.min(...newIslandHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
-              sc -= minDist * 0.05;
-            }
-            return sc;
-          };
-          return scoreShip(b) - scoreShip(a);
-        });
-        game.buildShip(cur.id, validShips[0]);
-        return true;
+          }
+        }
+        if (bestMove) {
+          game.moveShip(cur.id, bestMove.fromId, bestMove.toId);
+          return true;
+        }
+      }
+
+      // 船の建造（木1＋羊1）
+      if (hasResources(cur.resources, BUILD_COSTS.ship)) {
+        const validShips = game.getValidShips(cur.id);
+        if (validShips.length > 0) {
+          validShips.sort((a, b) => scoreShipEdge(b) - scoreShipEdge(a));
+          game.buildShip(cur.id, validShips[0]);
+          return true;
+        }
       }
     }
 
