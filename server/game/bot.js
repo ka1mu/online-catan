@@ -121,9 +121,46 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   return score;
 }
 
+// 航海者版：船エッジの戦略評価（新島+2VP・黄金の川・霧めくり・未発見島への接近）
+function scoreShipEdge(game, cur, eid) {
+  const e = game.board.edges[eid];
+  if (!e) return -1e9;
+  const discovered = new Set(cur.discoveredIslands || []);
+  const targetHexes = game.board.hexes.filter((h) =>
+    (h.fog) || (h.terrain !== 'sea' && h.terrain !== 'desert' && h.islandId >= 0 && !discovered.has(h.islandId))
+  );
+  const mx = (e.x1 + e.x2) / 2;
+  const my = (e.y1 + e.y2) / 2;
+  let sc = 0;
+  for (const vid of [e.v1, e.v2]) {
+    const v = game.board.vertices[vid];
+    if (!v) continue;
+    if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
+      sc += 160; // 新島開拓地(+3VP)に直結！
+    }
+    for (const hid of v.hexIds) {
+      const hx = game.board.hexes[hid];
+      if (hx?.terrain === 'gold' && game.isDistanceRuleOk(vid)) sc += 75;
+      if (hx?.fog) sc += 65;
+    }
+  }
+  if (targetHexes.length > 0) {
+    const minDist = Math.min(...targetHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
+    sc += Math.max(0, 45 - minDist * 0.12);
+  }
+  return sc;
+}
+
 // 辺の戦略評価：次の開拓地候補に近づく辺・最長交易路を伸ばす辺を高評価
 function edgeScore(game, eid, weights, playerId) {
   const e = game.board.edges[eid];
+  if (game.isSeafarers && e?.isSea && playerId) {
+    const pl = game.getPlayer(playerId);
+    if (pl) {
+      const shipSc = scoreShipEdge(game, pl, eid);
+      return shipSc * 0.35;
+    }
+  }
   let best = 0;
   for (const vid of [e.v1, e.v2]) {
     if (game.isDistanceRuleOk(vid)) {
@@ -198,33 +235,58 @@ function buildSmartProgressOptions(game, cur, pc) {
     opts.hexId = validHexes[0];
   } else if (pc.type === 'merchant_fleet') {
     const ratios = game.getTradeRatios(cur.id);
+    const needToDump = (cur.progressCards?.length || 0) >= 3;
+    const minCnt = needToDump ? 1 : 2;
     const candidates = [...RESOURCES, ...COMMODITIES]
-      .filter((k) => game._getCardCount(cur, k) >= 2 && (ratios[k] || 4) > 2)
+      .filter((k) => game._getCardCount(cur, k) >= minCnt && (ratios[k] || 4) > 2)
       .sort((a, b) => game._getCardCount(cur, b) - game._getCardCount(cur, a));
     if (candidates.length === 0) return null;
     opts.card = candidates[0];
   } else if (pc.type === 'deserter') {
     const enemyKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner !== cur.id);
-    if (enemyKnights.length > 0) {
-      enemyKnights.sort((a, b) => {
-        const scA = a.knight.level * 3 + (a.knight.active ? 2 : 0) + game.calcVP(a.knight.owner, false);
-        const scB = b.knight.level * 3 + (b.knight.active ? 2 : 0) + game.calcVP(b.knight.owner, false);
-        return scB - scA;
-      });
-      opts.vertexId = enemyKnights[0].id;
-    }
+    if (enemyKnights.length === 0) return null;
+    enemyKnights.sort((a, b) => {
+      const scA = a.knight.level * 3 + (a.knight.active ? 2 : 0) + game.calcVP(a.knight.owner, false);
+      const scB = b.knight.level * 3 + (b.knight.active ? 2 : 0) + game.calcVP(b.knight.owner, false);
+      return scB - scA;
+    });
+    opts.vertexId = enemyKnights[0].id;
   } else if (pc.type === 'diplomat') {
     const openRoads = game.getOpenRoads().filter((eid) => game.board.edges[eid].owner !== cur.id);
-    if (openRoads.length > 0) {
-      openRoads.sort((a, b) => {
-        const oa = game.board.edges[a].owner;
-        const ob = game.board.edges[b].owner;
-        const scA = (game.longestRoadHolder === oa ? 10 : 0) + game.calcVP(oa, false);
-        const scB = (game.longestRoadHolder === ob ? 10 : 0) + game.calcVP(ob, false);
-        return scB - scA;
-      });
-      opts.edgeId = openRoads[0];
-    }
+    if (openRoads.length === 0) return null;
+    openRoads.sort((a, b) => {
+      const oa = game.board.edges[a].owner;
+      const ob = game.board.edges[b].owner;
+      const scA = (game.longestRoadHolder === oa ? 10 : 0) + game.calcVP(oa, false);
+      const scB = (game.longestRoadHolder === ob ? 10 : 0) + game.calcVP(ob, false);
+      return scB - scA;
+    });
+    opts.edgeId = openRoads[0];
+  } else if (pc.type === 'spy') {
+    const others = game.players
+      .filter((op) => op.id !== cur.id && (op.progressCards?.length || 0) > 0)
+      .sort((a, b) => game.calcVP(b.id, false) - game.calcVP(a.id, false));
+    if (others.length === 0) return null;
+    const t = others[0];
+    const cardPrio = ['medicine', 'crane', 'merchant', 'road_network', 'alchemist', 'inventor', 'master_merchant', 'irrigation', 'mining', 'bishop', 'deserter', 'saboteur'];
+    const bestCard = [...t.progressCards].sort((a, b) => {
+      const ia = cardPrio.indexOf(a.type);
+      const ib = cardPrio.indexOf(b.type);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    })[0];
+    opts.targetId = t.id;
+    if (bestCard) opts.targetCardId = bestCard.id;
+  } else if (pc.type === 'warlord') {
+    const inactive = game.board.vertices.filter((v) => v.knight && v.knight.owner === cur.id && !v.knight.active);
+    if (inactive.length === 0) return null;
+  } else if (pc.type === 'road_network') {
+    const canRoad = cur.roadsLeft > 0 && game.getValidRoads(cur.id).length > 0;
+    const canShip = game.isSeafarers && cur.shipsLeft > 0 && game.getValidShips(cur.id).length > 0;
+    if (!canRoad && !canShip) return null;
+  } else if (pc.type === 'irrigation' || pc.type === 'mining') {
+    const targetTerrain = pc.type === 'irrigation' ? 'wheat' : 'ore';
+    const hasAdj = game.board.hexes.some((h) => h.terrain === targetTerrain && h.vertexIds.some((vid) => game.board.vertices[vid]?.owner === cur.id));
+    if (!hasAdj) return null;
   } else if (pc.type === 'inventor') {
     const swappable = game.board.hexes.filter((h) => h.number && ![2, 6, 8, 12].includes(h.number));
     const myWeak = swappable
@@ -244,18 +306,18 @@ function buildSmartProgressOptions(game, cur, pc) {
     const eligible = game.players
       .filter((op) => op.id !== cur.id && game.calcVP(op.id, false) > myVP && game.getPlayerHandCount(op) > 0)
       .sort((a, b) => game.calcVP(b.id, false) - game.calcVP(a.id, false));
-    if (eligible.length > 0) {
-      const t = eligible[0];
-      opts.targetId = t.id;
-      const prio = ['paper', 'cloth', 'coin', 'ore', 'wheat', 'sheep', 'wood', 'brick'];
-      const picked = [];
-      for (const k of prio) {
-        let cnt = game._getCardCount(t, k);
-        while (cnt > 0 && picked.length < 2) { picked.push(k); cnt--; }
-      }
-      opts.cards = picked;
+    if (eligible.length === 0) return null;
+    const t = eligible[0];
+    opts.targetId = t.id;
+    const prio = ['paper', 'cloth', 'coin', 'ore', 'wheat', 'sheep', 'wood', 'brick'];
+    const picked = [];
+    for (const k of prio) {
+      let cnt = game._getCardCount(t, k);
+      while (cnt > 0 && picked.length < 2) { picked.push(k); cnt--; }
     }
+    opts.cards = picked;
   } else if (pc.type === 'crane') {
+    if (!game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city')) return null;
     const trackMeta = [['science', 'paper'], ['trade', 'cloth'], ['politics', 'coin']];
     const cand = trackMeta
       .filter(([tk, cm]) => {
@@ -263,7 +325,8 @@ function buildSmartProgressOptions(game, cur, pc) {
         return lv < 5 && (cur.commodities[cm] || 0) >= Math.max(0, lv);
       })
       .sort(([tkA], [tkB]) => (cur.cityTracks[tkB] || 0) - (cur.cityTracks[tkA] || 0));
-    if (cand.length > 0) opts.track = cand[0][0];
+    if (cand.length === 0) return null;
+    opts.track = cand[0][0];
   } else if (pc.type === 'commercial_harbor') {
     const myRes = [...RESOURCES].filter((r) => (cur.resources[r] || 0) > 0).sort((a, b) => cur.resources[b] - cur.resources[a]);
     const ops = game.players
@@ -314,30 +377,40 @@ function tryGoalBankTrade(game, cur, w) {
   // 騎士カタンで余剰な交易品（Lv4以上達成済み・商業Lv3の2:1・バースト超過中）を交換候補に含める
   const commTrackMap = { cloth: 'trade', paper: 'science', coin: 'politics' };
   const tradableGiveKeys = isCk ? [...RESOURCES, ...COMMODITIES] : [...RESOURCES];
+  const myCitiesCount = game.board.vertices.filter((v) => v.owner === cur.id && v.building === 'city').length;
   const getSurplusForGoal = (k, cost) => {
     const have = game._getCardCount(cur, k);
     if (RESOURCES.includes(k)) return have - (cost[k] || 0);
-    // 交易品：Lv4以上（不要なLv5）or 商業Lv3(2:1) or バースト危機なら全額交換可能、それ以外は次Lvコスト分を残す
+    // 交易品：都市0個（開発不可）or Lv4以上（不要なLv5）or 商業Lv3(2:1) or バースト危機なら全額交換可能、それ以外は次Lvコスト分を残す
     const tk = commTrackMap[k];
     const lv = cur.cityTracks?.[tk] || 0;
-    const keep = (lv >= 4 || (cur.cityTracks?.trade || 0) >= 3 || handTotal > handLimit) ? 0 : (lv + 1);
+    const keep = (myCitiesCount === 0 || lv >= 4 || (cur.cityTracks?.trade || 0) >= 3 || handTotal > handLimit) ? 0 : (lv + 1);
     return Math.max(0, have - keep);
   };
 
   const targets = [];
-  if (game.getValidCities(cur.id).length > 0) targets.push(BUILD_COSTS.city);
-  if (game.getValidSettlements(cur.id).length > 0) targets.push(BUILD_COSTS.settlement);
+  const validCities = game.getValidCities(cur.id);
+  const validSettles = game.getValidSettlements(cur.id);
+  if (validCities.length > 0) targets.push(BUILD_COSTS.city);
+  if (validSettles.length > 0) targets.push(BUILD_COSTS.settlement);
   if (!isCk && game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
-  if (isCk && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit - 1) {
+  if (isCk && myCitiesCount > 0 && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit - 1) {
     targets.push({ brick: 2 });
   }
-  if (game.getValidRoads(cur.id).length > 0 && (game.getValidSettlements(cur.id).length === 0 || (cur.longestRoadLength || 0) >= 4)) {
+  if (game.isSeafarers && cur.shipsLeft > 0) {
+    const validShips = game.getValidShips(cur.id);
+    if (validShips.length > 0 && validShips.some((eid) => scoreShipEdge(game, cur, eid) >= 35)) {
+      targets.push(BUILD_COSTS.ship);
+    }
+  }
+  if (game.getValidRoads(cur.id).length > 0 && (validSettles.length === 0 || (cur.longestRoadLength || 0) >= 4)) {
     targets.push(BUILD_COSTS.road);
   }
 
   for (const cost of targets) {
     const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
-    if (missing.length === 1) {
+    const totalMissing = missing.reduce((s, r) => s + ((cost[r] || 0) - cur.resources[r]), 0);
+    if (missing.length >= 1 && (totalMissing === 1 || (totalMissing === 2 && handTotal >= handLimit))) {
       const want = missing[0];
       if ((game.bank[want] || 0) <= 0) continue;
       // 交換レートが安いもの（2:1交易品・専門港）から優先して交換
@@ -698,20 +771,22 @@ function stepBot(game, weightsByPlayerId = null) {
     return true;
   }
 
-  // 7. 街道建設カード効果中（航海者版では船も無料建造可能）
+  // 7. 街道建設カード効果中（航海者版では新島へ近づくなら船を優先無料建造！）
   if (game.phase === 'road_building') {
-    const valid = game.getValidRoads(cur.id);
-    if (valid.length > 0) {
-      valid.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
-      game.buildRoad(cur.id, valid[0], true);
-      return true;
-    }
-    if (game.isSeafarers) {
-      const validShips = game.getValidShips(cur.id);
-      if (validShips.length > 0) {
+    const validRoads = game.getValidRoads(cur.id);
+    const validShips = game.isSeafarers ? game.getValidShips(cur.id) : [];
+    if (validShips.length > 0) {
+      validShips.sort((a, b) => scoreShipEdge(game, cur, b) - scoreShipEdge(game, cur, a));
+      const bestShipSc = scoreShipEdge(game, cur, validShips[0]);
+      if (validRoads.length === 0 || bestShipSc >= 40) {
         game.buildShip(cur.id, validShips[0], true);
         return true;
       }
+    }
+    if (validRoads.length > 0) {
+      validRoads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
+      game.buildRoad(cur.id, validRoads[0], true);
+      return true;
     }
     return false;
   }
@@ -758,6 +833,17 @@ function stepBot(game, weightsByPlayerId = null) {
     // 0. リーサル最優先チェック（この1手で即勝利できるなら迷わず実行！）
     const curVP = game.calcVP(cur.id, true);
     const needVP = (game.winningVP || 10) - curVP;
+    if (needVP <= 3) {
+      const lethalSettles = game.getValidSettlements(cur.id);
+      if (game.isSeafarers && lethalSettles.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
+        const discoveredLethal = new Set(cur.discoveredIslands || []);
+        const newIslandSpot = lethalSettles.find((vid) => (game.board.vertices[vid]?.islandIds || []).some((id) => id >= 0 && !discoveredLethal.has(id)));
+        if (newIslandSpot !== undefined) {
+          game.buildSettlement(cur.id, newIslandSpot);
+          return true;
+        }
+      }
+    }
     if (needVP <= 2) {
       const lethalCities = game.getValidCities(cur.id);
       if (needVP <= 1 && lethalCities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
@@ -801,15 +887,32 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 騎士カタン（Cities & Knights）専用アクション
     if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
-      // 0. 緊急蛮族防衛：襲来が近く(barbarianPos >= 4)全体防衛不足で自分が都市陥落の危機なら最優先で騎士を活性化・雇用！
+      // 0. 緊急蛮族防衛：襲来が近い(barbarianPos >= 3、または自分の活性騎士0でbarbarianPos >= 2)ときに全体防衛不足または自分が最低戦力なら最優先で騎士を活性化・雇用！
       const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
       const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
+      const myActiveStr = game._getActiveKnightStrength(cur.id);
+      const minActiveStr = Math.min(...game.players.map((pl) => game._getActiveKnightStrength(pl.id)));
       const myHasVulnCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis);
-      if (myHasVulnCity && game.ck.barbarianPos >= 4 && totalActive < totalCities) {
+      const barbarianUrgent = myHasVulnCity && (
+        (game.ck.barbarianPos >= 3 && (totalActive < totalCities || myActiveStr <= minActiveStr)) ||
+        (game.ck.barbarianPos >= 2 && myActiveStr === 0)
+      );
+      if (barbarianUrgent) {
         const actUrgent = game.getValidActivateKnights(cur.id);
         if (actUrgent.length > 0) { game.activateKnight(cur.id, actUrgent[0]); return true; }
         const hireUrgent = game.getValidKnightSpots(cur.id);
         if (hireUrgent.length > 0) { game.buildKnight(cur.id, hireUrgent[0]); return true; }
+      }
+
+      // 0.5. 都市0個リカバリー：蛮族で都市を失って0個になった場合は交易品が止まるため、都市建設を最優先！
+      const myCitiesNow = game.board.vertices.filter((v) => v.owner === cur.id && v.building === 'city').length;
+      if (myCitiesNow === 0) {
+        const recoverCities = game.getValidCities(cur.id);
+        if (recoverCities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+          recoverCities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+          game.buildCity(cur.id, recoverCities[0]);
+          return true;
+        }
       }
 
       // 1. 進歩カードがあれば賢い対象を選んで積極使用
@@ -892,7 +995,7 @@ function stepBot(game, weightsByPlayerId = null) {
         game.buildCity(cur.id, ckCitiesNow[0]);
         return true;
       }
-      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動
+      // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動（都市0個で再建中なら新規雇用は控えめに）
       const alertPos = w.ckBarbarianAlertPos || 3;
       const defTarget = w.ckKnightDefenseTarget || 2;
       const promTarget = w.ckPromoteTarget || 3;
@@ -907,12 +1010,12 @@ function stepBot(game, weightsByPlayerId = null) {
         return true;
       }
       const promK = game.getValidPromoteKnights(cur.id);
-      if (promK.length > 0 && game._getActiveKnightStrength(cur.id) < promTarget) {
+      if (myCitiesNow > 0 && promK.length > 0 && game._getActiveKnightStrength(cur.id) < promTarget) {
         game.promoteKnight(cur.id, promK[0]);
         return true;
       }
       const spotK = game.getValidKnightSpots(cur.id);
-      if (spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < defTarget || game.ck.barbarianPos >= Math.min(6, alertPos + 1))) {
+      if (myCitiesNow > 0 && spotK.length > 0 && (game._getActiveKnightStrength(cur.id) < defTarget || game.ck.barbarianPos >= Math.min(6, alertPos + 1))) {
         game.buildKnight(cur.id, spotK[0]);
         return true;
       }
@@ -934,14 +1037,40 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
 
+    // 航海者版：船の無料移動（1ターン1隻）を建設判断の前に実行し、新島開拓地予定地を即確保！
+    if (game.isSeafarers && !game.sf?.shipMovedThisTurn) {
+      const movable = game.getValidMovableShips(cur.id);
+      let bestMove = null;
+      let bestGain = 12;
+      for (const fromId of movable) {
+        const curSc = scoreShipEdge(game, cur, fromId);
+        const dsts = game.getValidShips(cur.id, fromId);
+        for (const toId of dsts) {
+          const gain = scoreShipEdge(game, cur, toId) - curSc;
+          if (gain > bestGain) {
+            bestGain = gain;
+            bestMove = { fromId, toId };
+          }
+        }
+      }
+      if (bestMove) {
+        game.moveShip(cur.id, bestMove.fromId, bestMove.toId);
+        return true;
+      }
+    }
+
     // 重み付き建設・購入（useMlpSearch有効時は学習済みMLP 1-ply先読みで最善手＋温存を直接比較！）
     const cities = game.getValidCities(cur.id);
     const settlements = game.getValidSettlements(cur.id);
     const roads = game.getValidRoads(cur.id);
+    const handTotalMain = game.getPlayerHandCount(cur);
+    const isCkMain = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
+    const handLimitMain = isCkMain ? 7 + (cur.cityWalls || 0) * 2 : 7;
 
     if (w.useMlpSearch !== false) {
       const baseProb = predictWinProbs(game, LEARNED.valueWeights, cur.id)[cur.id] || 0;
-      let bestProb = baseProb + 0.0005; // 明確に勝率が上がる手のみ採用（無駄な街道消費を防止）
+      // 手札が上限に近い/超過しているときはバースト回避のため建設を積極採用
+      let bestProb = baseProb + (handTotalMain >= handLimitMain ? -0.015 : 0.0005);
       let bestRun = null;
 
       const evalInPlace = (applyFn, revertFn, runFn, tieBonus = 0) => {
@@ -972,33 +1101,66 @@ function stepBot(game, weightsByPlayerId = null) {
               cur.resources.wheat += 2; cur.resources.ore += 3;
             },
             () => game.buildCity(cur.id, vid),
-            0.008
+            0.025
           );
         }
       }
 
-      // 2. 開拓地候補（上位2頂点）
+      // 2. 開拓地候補（上位2頂点：航海者版の新島+2VPも正確にシミュレーション！）
       if (settlements.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement)) {
         settlements.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
+        const discoveredSet = new Set(cur.discoveredIslands || []);
         for (const vid of settlements.slice(0, 2)) {
           const v = game.board.vertices[vid];
+          const isNewIsland = game.isSeafarers && (v.islandIds || []).some((id) => id >= 0 && !discoveredSet.has(id));
           evalInPlace(
             () => {
               v.owner = cur.id; v.building = 'settlement'; cur.settlementsLeft -= 1;
               cur.resources.wood -= 1; cur.resources.brick -= 1; cur.resources.sheep -= 1; cur.resources.wheat -= 1;
+              if (isNewIsland) cur.islandBonusVP = (cur.islandBonusVP || 0) + 2;
             },
             () => {
               v.owner = null; v.building = null; cur.settlementsLeft += 1;
               cur.resources.wood += 1; cur.resources.brick += 1; cur.resources.sheep += 1; cur.resources.wheat += 1;
+              if (isNewIsland) cur.islandBonusVP = Math.max(0, (cur.islandBonusVP || 0) - 2);
             },
             () => game.buildSettlement(cur.id, vid),
-            0.006
+            isNewIsland ? 0.08 : 0.02
           );
         }
       }
 
+      // 2.5 航海者版：新島・黄金の川・霧へ向かう船建造を陸の街道より優先評価！（すでに新島開拓地予定地があるなら開拓地資源を温存）
+      const discoveredNow = new Set(cur.discoveredIslands || []);
+      const hasNewIslandSettleSpot = settlements.some((vid) => (game.board.vertices[vid]?.islandIds || []).some((id) => id >= 0 && !discoveredNow.has(id)));
+      if (game.isSeafarers && hasResources(cur.resources, BUILD_COSTS.ship) && (!hasNewIslandSettleSpot || handTotalMain >= handLimitMain)) {
+        const validShips = game.getValidShips(cur.id);
+        if (validShips.length > 0) {
+          validShips.sort((a, b) => scoreShipEdge(game, cur, b) - scoreShipEdge(game, cur, a));
+          const topShipId = validShips[0];
+          const topShipSc = scoreShipEdge(game, cur, topShipId);
+          if (topShipSc >= 30 || (settlements.length === 0 && handTotalMain >= 5)) {
+            const e = game.board.edges[topShipId];
+            const prevLen = cur.longestRoadLength || 0;
+            const shipBonus = topShipSc >= 120 ? 0.055 : (topShipSc >= 50 ? 0.032 : 0.018);
+            evalInPlace(
+              () => {
+                e.owner = cur.id; e.isShip = true; cur.shipsLeft -= 1; cur.longestRoadLength = prevLen + 1;
+                cur.resources.wood -= 1; cur.resources.sheep -= 1;
+              },
+              () => {
+                e.owner = null; e.isShip = false; cur.shipsLeft += 1; cur.longestRoadLength = prevLen;
+                cur.resources.wood += 1; cur.resources.sheep += 1;
+              },
+              () => game.buildShip(cur.id, topShipId),
+              shipBonus
+            );
+          }
+        }
+      }
+
       // 3. 騎士カタン：城壁候補（上位1都市）
-      if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
+      if (isCkMain) {
         const wallSpots = game.getValidCityWalls(cur.id);
         if (wallSpots.length > 0) {
           const wv = game.board.vertices[wallSpots[0]];
@@ -1006,26 +1168,26 @@ function stepBot(game, weightsByPlayerId = null) {
             () => { wv.cityWall = true; cur.cityWalls += 1; cur.resources.brick -= 2; },
             () => { wv.cityWall = false; cur.cityWalls -= 1; cur.resources.brick += 2; },
             () => game.buildCityWall(cur.id, wallSpots[0]),
-            0.003
+            0.005
           );
         }
       }
 
       // 4. 発展カード購入（通常カタン）
-      if (!(game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers') && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
+      if (!isCkMain && game.devDeck.length > 0 && hasResources(cur.resources, BUILD_COSTS.devCard)) {
         const dummy = { id: -999, type: 'knight', boughtTurn: game.turnNumber, played: false };
         evalInPlace(
           () => { cur.devCards.push(dummy); cur.resources.sheep -= 1; cur.resources.wheat -= 1; cur.resources.ore -= 1; },
           () => { cur.devCards.pop(); cur.resources.sheep += 1; cur.resources.wheat += 1; cur.resources.ore += 1; },
           () => game.buyDevCard(cur.id),
-          0.003
+          0.004
         );
       }
 
-      // 5. 街道建設（開拓地予定地がない・または最長交易路圏内のとき上位2辺を評価。2手先の開拓地投資なので過度に温存しない）
-      if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4)) {
+      // 5. 街道建設（開拓地予定地がない・最長交易路圏内・手札過剰のとき上位2辺を評価）
+      if (roads.length > 0 && hasResources(cur.resources, BUILD_COSTS.road) && (settlements.length === 0 || cur.longestRoadLength >= 4 || handTotalMain >= handLimitMain)) {
         roads.sort((a, b) => edgeScore(game, b, w, cur.id) - edgeScore(game, a, w, cur.id));
-        const roadInvestBonus = settlements.length === 0 ? 0.015 : 0.006;
+        const roadInvestBonus = settlements.length === 0 ? 0.025 : (handTotalMain >= handLimitMain ? 0.015 : 0.008);
         for (const eid of roads.slice(0, 2)) {
           const e = game.board.edges[eid];
           const prevLen = cur.longestRoadLength || 0;
@@ -1075,65 +1237,18 @@ function stepBot(game, weightsByPlayerId = null) {
     // 目標達成・バースト回避のための銀行/港トレード
     if (tryGoalBankTrade(game, cur, w)) return true;
 
-    // 航海者版：新島・霧・黄金の川への航路開拓（船の移動＆建造）
-    if (game.isSeafarers) {
-      const discovered = new Set(cur.discoveredIslands || []);
-      const targetHexes = game.board.hexes.filter((h) =>
-        (h.fog) || (h.terrain !== 'sea' && h.terrain !== 'desert' && h.islandId >= 0 && !discovered.has(h.islandId))
-      );
-      const scoreShipEdge = (eid) => {
-        const e = game.board.edges[eid];
-        const mx = (e.x1 + e.x2) / 2;
-        const my = (e.y1 + e.y2) / 2;
-        let sc = 0;
-        for (const vid of [e.v1, e.v2]) {
-          const v = game.board.vertices[vid];
-          if (!v) continue;
-          if (v.isLand && game.isDistanceRuleOk(vid) && (v.islandIds || []).some((id) => id >= 0 && !discovered.has(id))) {
-            sc += 120;
-          }
-          for (const hid of v.hexIds) {
-            const hx = game.board.hexes[hid];
-            if (hx?.terrain === 'gold' && game.isDistanceRuleOk(vid)) sc += 55;
-            if (hx?.fog) sc += 45;
-          }
-        }
-        if (targetHexes.length > 0) {
-          const minDist = Math.min(...targetHexes.map((h) => Math.hypot(h.x - mx, h.y - my)));
-          sc -= minDist * 0.08;
-        }
-        return sc;
-      };
-
-      // 船の移動（1ターン1隻）：端の船を新島・霧方向へ再配置して航路を最適化
-      if (!game.sf?.shipMovedThisTurn) {
-        const movable = game.getValidMovableShips(cur.id);
-        let bestMove = null;
-        let bestGain = 14;
-        for (const fromId of movable) {
-          const curSc = scoreShipEdge(fromId);
-          const dsts = game.getValidShips(cur.id, fromId);
-          for (const toId of dsts) {
-            const gain = scoreShipEdge(toId) - curSc;
-            if (gain > bestGain) {
-              bestGain = gain;
-              bestMove = { fromId, toId };
-            }
-          }
-        }
-        if (bestMove) {
-          game.moveShip(cur.id, bestMove.fromId, bestMove.toId);
-          return true;
-        }
-      }
-
-      // 船の建造（木1＋羊1）
-      if (hasResources(cur.resources, BUILD_COSTS.ship)) {
+    // 航海者版：フォールバック船建造（すでに新島開拓地予定地があるなら資源温存、バースト危機なら建造）
+    if (game.isSeafarers && hasResources(cur.resources, BUILD_COSTS.ship)) {
+      const discoveredFb = new Set(cur.discoveredIslands || []);
+      const hasNewIslandFb = settlements.some((vid) => (game.board.vertices[vid]?.islandIds || []).some((id) => id >= 0 && !discoveredFb.has(id)));
+      if (!hasNewIslandFb || handTotalMain >= handLimitMain) {
         const validShips = game.getValidShips(cur.id);
         if (validShips.length > 0) {
-          validShips.sort((a, b) => scoreShipEdge(b) - scoreShipEdge(a));
-          game.buildShip(cur.id, validShips[0]);
-          return true;
+          validShips.sort((a, b) => scoreShipEdge(game, cur, b) - scoreShipEdge(game, cur, a));
+          if (scoreShipEdge(game, cur, validShips[0]) >= 25 || handTotalMain >= handLimitMain) {
+            game.buildShip(cur.id, validShips[0]);
+            return true;
+          }
         }
       }
     }
