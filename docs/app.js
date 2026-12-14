@@ -312,8 +312,8 @@
     clearTimeout(diceHideTimer);
 
     const title = dice.kind === 'order'
-      ? `🎲 順番決め：${escapeHtml(dice.rollerName)}`
-      : `🎲 ${escapeHtml(dice.rollerName)} のロール`;
+      ? L(`🎲 順番決め：${escapeHtml(dice.rollerName)}`, `🎲 Turn Order: ${escapeHtml(dice.rollerName)}`, `🎲 Orden: ${escapeHtml(dice.rollerName)}`)
+      : L(`🎲 ${escapeHtml(dice.rollerName)} のロール`, `🎲 ${escapeHtml(dice.rollerName)}'s Roll`, `🎲 Tirada de ${escapeHtml(dice.rollerName)}`);
 
     let ticks = 0;
     const renderStage = (v1, v2, rolling, done) => {
@@ -1090,11 +1090,11 @@
       const r = g.orderRolls[cid];
       const active = cid === g.currentPlayerId;
       return `<span class="order-chip ${active ? 'active' : ''}" style="border-left:4px solid ${p.color.hex}">
-        ${escapeHtml(p.name)}: ${r ? `🔴${r.d1}＋🟡${r.d2}＝<strong>${r.sum}</strong>` : (active ? '🎲ロール待ち' : '待機')}
+        ${escapeHtml(p.name)}: ${r ? `🔴${r.d1}＋🟡${r.d2}＝<strong>${r.sum}</strong>` : (active ? L('🎲ロール待ち', '🎲 Rolling...', '🎲 Tirando...') : L('待機', 'Waiting', 'Esperando'))}
       </span>`;
     }).join('');
     bar.innerHTML = `
-      <div><strong>👑 先手決めサイコロ${g.orderRollRound > 1 ? `（同点決戦 第${g.orderRollRound}戦）` : ''}</strong></div>
+      <div><strong>${L('👑 先手決めサイコロ', '👑 Turn Order Roll', '👑 Tirada de Orden')}${g.orderRollRound > 1 ? L(`（同点決戦 第${g.orderRollRound}戦）`, ` (Tiebreaker #${g.orderRollRound})`, ` (Desempate #${g.orderRollRound})`) : ''}</strong></div>
       <div class="order-roll-chips">${chips}</div>`;
   }
   window._rollForOrder = () => sendAction({ type: 'roll_for_order' });
@@ -1860,11 +1860,68 @@
     renderPlayersPanel();
   };
 
+  function translateLogText(text) {
+    const lang = i18n ? i18n.getLang() : 'ja';
+    if (lang === 'ja' || !text) return text;
+    let s = String(text);
+    const rules = lang === 'en' ? [
+      [/^🏝️ カタン開拓スタート！まずはサイコロを振って順番を決めます（(.+?) の番）。$/, '🏝️ Game started! Roll dice to determine turn order ($1\'s turn).'],
+      [/^🎲【順番決め】(.+?)：(\d+) ＋ (\d+) ＝ 【(\d+)】$/, '🎲 [Order] $1: $2 + $3 = [$4]'],
+      [/^👑 先手決定！(.+?) が1番手です（(.+?)）$/, '👑 Turn order decided! $1 goes first ($2)'],
+      [/^(.+?) が(\d+)つ目の開拓地を配置/, '$1 placed initial settlement #$2'],
+      [/^(.+?) が初期街道を配置/, '$1 placed an initial road'],
+      [/^(.+?) が初期船を配置/, '$1 placed an initial ship'],
+      [/^(.+?) が初期都市を配置/, '$1 placed an initial city'],
+      [/^🎲 (.+?) の出目：(.+)$/, '🎲 $1 rolled: $2'],
+      [/^⏭️ (.+?) がターン終了/, '⏭️ $1 ended their turn'],
+      [/^🏠 (.+?) が開拓地を建設/, '🏠 $1 built a settlement'],
+      [/^🏰 (.+?) が都市を建設/, '🏰 $1 built a city'],
+      [/^🛤️ (.+?) が街道を建設/, '🛤️ $1 built a road'],
+      [/^⛵ (.+?) が船を建造/, '⛵ $1 built a ship'],
+      [/^🧭 (.+?) が船を移動/, '🧭 $1 moved a ship'],
+      [/^🃏 (.+?) が発展カードを購入/, '🃏 $1 bought a development card'],
+      [/^⚓ (.+?) が銀行貿易/, '⚓ $1 made a bank trade'],
+      [/^🏴‍☠️ (.+?) が盗賊を移動/, '🏴‍☠️ $1 moved the robber'],
+      [/^☠️ (.+?) が海賊を移動/, '☠️ $1 moved the pirate'],
+      [/^⚔️ (.+?) が騎士を雇用/, '⚔️ $1 hired a knight'],
+      [/^⚡ (.+?) が騎士を活性化/, '⚡ $1 activated a knight'],
+      [/^🏛️ (.+?) が(.+?)を開発/, '🏛️ $1 upgraded $2'],
+      [/^🏆 (.+?) が勝利/, '🏆 $1 won the game!'],
+    ] : [
+      [/^🏝️ カタン開拓スタート！まずはサイコロを振って順番を決めます（(.+?) の番）。$/, '🏝️ ¡Comienza Catan! Tiren los dados para decidir el orden (turno de $1).'],
+      [/^🎲【順番決め】(.+?)：(\d+) ＋ (\d+) ＝ 【(\d+)】$/, '🎲 [Orden] $1: $2 + $3 = [$4]'],
+      [/^👑 先手決定！(.+?) が1番手です（(.+?)）$/, '👑 ¡Orden decidido! $1 va primero ($2)'],
+      [/^(.+?) が(\d+)つ目の開拓地を配置/, '$1 colocó su poblado inicial #$2'],
+      [/^(.+?) が初期街道を配置/, '$1 colocó una carretera inicial'],
+      [/^(.+?) が初期船を配置/, '$1 colocó un barco inicial'],
+      [/^(.+?) が初期都市を配置/, '$1 colocó una ciudad inicial'],
+      [/^🎲 (.+?) の出目：(.+)$/, '🎲 $1 sacó: $2'],
+      [/^⏭️ (.+?) がターン終了/, '⏭️ $1 terminó su turno'],
+      [/^🏠 (.+?) が開拓地を建設/, '🏠 $1 construyó un poblado'],
+      [/^🏰 (.+?) が都市を建設/, '🏰 $1 construyó una ciudad'],
+      [/^🛤️ (.+?) が街道を建設/, '🛤️ $1 construyó una carretera'],
+      [/^⛵ (.+?) が船を建造/, '⛵ $1 construyó un barco'],
+      [/^🧭 (.+?) が船を移動/, '🧭 $1 movió un barco'],
+      [/^🃏 (.+?) が発展カードを購入/, '🃏 $1 compró una carta de desarrollo'],
+      [/^⚓ (.+?) が銀行貿易/, '⚓ $1 hizo un cambio con el banco'],
+      [/^🏴‍☠️ (.+?) が盗賊を移動/, '🏴‍☠️ $1 movió al ladrón'],
+      [/^☠️ (.+?) が海賊を移動/, '☠️ $1 movió al pirata'],
+      [/^⚔️ (.+?) が騎士を雇用/, '⚔️ $1 contrató un caballero'],
+      [/^⚡ (.+?) が騎士を活性化/, '⚡ $1 activó un caballero'],
+      [/^🏛️ (.+?) が(.+?)を開発/, '🏛️ $1 mejoró $2'],
+      [/^🏆 (.+?) が勝利/, '🏆 ¡$1 ganó la partida!'],
+    ];
+    for (const [re, rep] of rules) {
+      if (re.test(s)) return s.replace(re, rep);
+    }
+    return s;
+  }
+
   function renderLogs() {
     if (state.modalType !== 'log') return;
     const logEl = $('modal-game-log');
     if (!logEl) return;
-    logEl.innerHTML = state.game.logs.map((l) => `<div class="log-item">${escapeHtml(l.text)}</div>`).join('');
+    logEl.innerHTML = state.game.logs.map((l) => `<div class="log-item">${escapeHtml(translateLogText(l.text))}</div>`).join('');
     logEl.scrollTop = logEl.scrollHeight;
   }
 
@@ -2447,7 +2504,42 @@
         </div>`;
       }
     } else if (helpTab === 'cards' && !isCk) {
-      bodyHtml = `
+      if (lang === 'en') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚠️ Development Card Rules (Important)</h4>
+            <div>• <strong>Cannot be played on the same turn bought</strong> (usable from your next turn). *Victory Point cards count automatically the moment drawn.</div>
+            <div>• You may play <strong>at most 1 card per turn</strong>.</div>
+            <div>• <strong>Can be played before rolling dice</strong> (e.g., play Knight to move the robber before rolling).</div>
+            <div>• The deck has 25 cards total; once empty, no more can be bought.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🃏 All 25 Development Cards &amp; Effects</h4>
+            <div>⚔️ <strong>Knight (14)</strong>: Move the robber and steal 1 random card from an adjacent opponent. Play 3+ knights to claim <strong>Largest Army (+2 VP)</strong>.</div>
+            <div>🏆 <strong>Victory Point (5)</strong>: Secretly worth <strong>+1 VP</strong>. Automatically revealed when you reach winning VP.</div>
+            <div>🛤️ <strong>Road Building (2)</strong>: Build 2 roads (or ships in Seafarers) for free.</div>
+            <div>🌾 <strong>Year of Plenty (2)</strong>: Take any 2 resources of your choice from the bank.</div>
+            <div>👑 <strong>Monopoly (2)</strong>: Name 1 resource; every other player must give you <strong>all</strong> of their cards of that type.</div>
+          </div>`;
+      } else if (lang === 'es') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚠️ Reglas de Cartas de Desarrollo (Importante)</h4>
+            <div>• <strong>No se pueden jugar en el mismo turno en que se compran</strong> (desde tu siguiente turno). *Las cartas de Punto de Victoria cuentan al instante.</div>
+            <div>• Solo puedes jugar <strong>1 carta por turno</strong>.</div>
+            <div>• <strong>Se pueden jugar antes de tirar los dados</strong> (ej. jugar Caballero para mover al ladrón antes de tirar).</div>
+            <div>• El mazo tiene 25 cartas en total.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
+            <h4 style="margin-bottom:4px">🃏 Las 25 Cartas de Desarrollo y Efectos</h4>
+            <div>⚔️ <strong>Caballero (14)</strong>: Mueve al ladrón y roba 1 carta al azar a un rival adyacente. Juega 3+ para ganar <strong>Gran Ejército (+2 PV)</strong>.</div>
+            <div>🏆 <strong>Punto de Victoria (5)</strong>: Vale <strong>+1 PV</strong> en secreto hasta alcanzar los puntos para ganar.</div>
+            <div>🛤️ <strong>Construcción de Carreteras (2)</strong>: Construye 2 carreteras (o barcos en Navegantes) gratis.</div>
+            <div>🌾 <strong>Año de la Abundancia (2)</strong>: Toma 2 recursos a elección del banco.</div>
+            <div>👑 <strong>Monopolio (2)</strong>: Nombra 1 recurso; todos los demás jugadores te entregan <strong>todas</strong> sus cartas de ese recurso.</div>
+          </div>`;
+      } else {
+        bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65;margin-bottom:8px">
           <h4 style="margin-bottom:4px">⚠️ 発展カードの使用ルール（重要）</h4>
           <div>・<strong>購入した同じターンには使えません</strong>（次の自分のターンから使用可能）。※勝利点カードのみ引いた瞬間に自動カウントされます。</div>
@@ -2463,6 +2555,7 @@
           <div>🌾 <strong>発見（2枚）</strong>：銀行から好きな資源を合計2枚（同じ種類2枚も可）獲得できる。</div>
           <div>👑 <strong>独占（2枚）</strong>：資源を1種類指定し、他の全プレイヤーの手札からその資源を<strong>すべて</strong>奪い取る。</div>
         </div>`;
+      }
     } else if (helpTab === 'main' && isCk) {
       if (lang === 'en') {
         bodyHtml = `
@@ -4365,10 +4458,10 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     clearTimeout(myTurnFxTimer);
     const ico = g.phase === 'setup_settlement' ? '🏠' : '🎲';
     const sub = g.phase === 'order_roll'
-      ? '先手決めサイコロを振ってください'
+      ? L('先手決めサイコロを振ってください', 'Roll dice for turn order', 'Tira los dados para decidir el orden')
       : g.phase === 'setup_settlement'
-        ? '初期配置の場所を選んでください'
-        : 'サイコロを振ってください';
+        ? L('初期配置の場所を選んでください', 'Choose your initial placement', 'Elige tu ubicación inicial')
+        : L('サイコロを振ってください', 'Roll the dice', 'Tira los dados');
     overlay.innerHTML = `
       <div class="event-fx-card theme-blue">
         <div class="event-fx-icon">${ico}</div>
