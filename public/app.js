@@ -149,8 +149,14 @@
     });
   };
 
+  const L = (ja, en, es) => {
+    const lang = i18n ? i18n.getLang() : 'ja';
+    return lang === 'en' ? en : (lang === 'es' ? es : ja);
+  };
+
   function applyStaticI18n() {
     const lang = i18n ? i18n.getLang() : 'ja';
+    document.title = L('オンラインカタン｜6桁ルーム対戦＆運カウンター', 'Online Catan | 6-Digit Room & Luck Counter', 'Catan Online | Sala de 6 Dígitos y Contador de Suerte');
     document.querySelectorAll('.lang-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.lang === lang);
     });
@@ -168,6 +174,7 @@
     setTxt('i18n-feat2', 'feat2');
     setTxt('i18n-feat3', 'feat3');
     setTxt('i18n-feat4', 'feat4');
+    if ($('btn-world-history')) $('btn-world-history').textContent = L('📊 世界の戦績＆対戦履歴', '📊 World Stats & Match Log', '📊 Estadísticas Mundiales e Historial');
     setTxt('i18n-lobby-title', 'lobbyTitle');
     setTxt('btn-copy-code', 'btnCopy');
     setTxt('i18n-lobby-sub', 'lobbySub');
@@ -178,8 +185,15 @@
     setTxt('hdr-turn-prefix', 'turnPrefix');
     setTxt('btn-open-luck', 'btnLuck');
     setTxt('btn-open-log', 'btnLog');
+    if ($('btn-open-log')) $('btn-open-log').title = L('ログ・チャット', 'Log & Chat', 'Registro y Chat');
+    if ($('btn-open-settings')) $('btn-open-settings').title = L('試合設定（勝率・運・AIアシスト）', 'Match Settings (Win%, Luck, AI Assist)', 'Ajustes (Prob., Suerte, Asistente IA)');
+    if ($('btn-open-rules')) $('btn-open-rules').title = L('ルール・建設コスト表', 'Rules & Build Costs', 'Reglas y Costos');
+    if ($('btn-leave-game')) $('btn-leave-game').title = L('部屋を抜ける', 'Leave Room', 'Salir de la Sala');
+    if ($('act-undo')) $('act-undo').title = L('直前の操作を取り消せます', 'Undo last action', 'Deshacer última acción');
+    if ($('dice-display')) $('dice-display').title = L('直前のサイコロ出目（赤・黄・イベント）', 'Last dice roll (Red, Yellow, Event)', 'Última tirada (Rojo, Amarillo, Evento)');
 
     if ($('act-road')) $('act-road').innerHTML = `${t('actRoad')} <small>${t('costRoad')}</small>`;
+    if ($('act-sf-move-ship')) $('act-sf-move-ship').textContent = L('🧭 船移動', '🧭 Move Ship', '🧭 Mover Barco');
     if ($('act-settlement')) $('act-settlement').innerHTML = `${t('actSettlement')} <small>${t('costSettlement')}</small>`;
     if ($('act-city')) $('act-city').innerHTML = `${t('actCity')} <small>${t('costCity')}</small>`;
     if ($('act-buy-dev')) $('act-buy-dev').innerHTML = `${t('actBuyDev')} <small>${t('costDev')}</small>`;
@@ -197,6 +211,12 @@
     if ($('btn-mode-ck')) {
       $('btn-mode-ck').innerHTML = `<div class="mode-card-title">${t('modeCkTitle')}</div><div class="mode-card-sub">${t('modeCkSub')}</div>`;
     }
+    if ($('btn-mode-seafarers')) {
+      $('btn-mode-seafarers').innerHTML = `<div class="mode-card-title">${L('⛵ 航海者版', '⛵ Seafarers', '⛵ Navegantes')}</div><div class="mode-card-sub">${L('13点先取・船/海賊/黄金河', '13 VP · Ships / Pirate / Gold', '13 PV · Barcos / Pirata / Oro')}</div>`;
+    }
+    if ($('btn-mode-ck-seafarers')) {
+      $('btn-mode-ck-seafarers').innerHTML = `<div class="mode-card-title">${L('⚔️⛵ 騎士×航海者', '⚔️⛵ C&K × Seafarers', '⚔️⛵ C&C × Navegantes')}</div><div class="mode-card-sub">${L('15点先取・両拡張フル搭載', '15 VP · Both Expansions', '15 PV · Ambas Expansiones')}</div>`;
+    }
     updateActionEvalButtons();
   }
 
@@ -207,6 +227,7 @@
     if (state.game) renderAll();
     if (state.modalType === 'rules') openRulesModal();
     if (state.modalType === 'settings') openSettingsModal();
+    if (state.modalType === 'luck') openLuckModal();
   };
 
   window._toggleActionEval = () => {
@@ -558,17 +579,23 @@
   $('btn-start-game').addEventListener('click', () => {
     const lb = state.lobby;
     if (!lb) return;
-    const modeTxt = lb.gameMode === 'ck' ? '⚔️ 騎士カタン（13点先取）' : '🏝️ 通常カタン（10点先取）';
-    const names = lb.players.map((p) => escapeHtml(p.name)).join('・');
+    const modeLabelMap = {
+      standard: L('🏝️ 通常カタン（10点先取）', '🏝️ Standard Catan (10 VP)', '🏝️ Catan Estándar (10 PV)'),
+      ck: L('⚔️ 騎士カタン（13点先取）', '⚔️ Cities & Knights (13 VP)', '⚔️ Ciudades y Caballeros (13 PV)'),
+      seafarers: L('⛵ 航海者版（13点先取）', '⛵ Seafarers (13 VP)', '⛵ Navegantes (13 PV)'),
+      ck_seafarers: L('⚔️⛵ 騎士×航海者（15点先取）', '⚔️⛵ C&K × Seafarers (15 VP)', '⚔️⛵ C&C × Navegantes (15 PV)'),
+    };
+    const modeTxt = modeLabelMap[lb.gameMode] || modeLabelMap.standard;
+    const names = lb.players.map((p) => escapeHtml(p.name)).join(' · ');
     openModal('start_confirm', `
-      <h3>🎲 ゲームを開始しますか？</h3>
+      <h3>${L('🎲 ゲームを開始しますか？', '🎲 Start Game?', '🎲 ¿Iniciar la partida?')}</h3>
       <div class="luck-section" style="margin-bottom:12px;font-size:0.86rem;line-height:1.6">
-        <div><strong>モード：</strong>${modeTxt}</div>
-        <div><strong>参加者（${lb.players.length}人）：</strong>${names}</div>
+        <div><strong>${L('モード：', 'Mode: ', 'Modo: ')}</strong>${modeTxt}</div>
+        <div><strong>${L(`参加者（${lb.players.length}人）：`, `Players (${lb.players.length}): `, `Jugadores (${lb.players.length}): `)}</strong>${names}</div>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
-        <button class="btn btn-emerald" onclick="window._confirmStartGame()">✅ これで確定して開始</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button>
+        <button class="btn btn-emerald" onclick="window._confirmStartGame()">${L('✅ これで確定して開始', '✅ Confirm & Start', '✅ Confirmar e Iniciar')}</button>
       </div>
     `);
   });
@@ -668,19 +695,19 @@
     state.buildMode = null;
     closeModal();
     showScreen('home');
-    showToast('🚪 部屋を抜けました（同じ名前・コードでいつでも再入室できます）', true);
+    showToast(L('🚪 部屋を抜けました（同じ名前・コードでいつでも再入室できます）', '🚪 Left the room (rejoin anytime with the same name & code)', '🚪 Saliste de la sala (puedes volver con el mismo nombre y código)'), true);
   }
   window._confirmLeaveRoom = executeLeaveRoom;
 
   function openLeaveConfirmModal(inGame) {
     openModal('leave_confirm', `
-      <h3>🚪 部屋を抜けますか？</h3>
+      <h3>${L('🚪 部屋を抜けますか？', '🚪 Leave Room?', '🚪 ¿Salir de la sala?')}</h3>
       <p class="muted" style="font-size:0.86rem;margin-bottom:12px">
-        ホーム画面に戻ります。${inGame ? '<br>同じ部屋コードと同じ名前を入力すれば、いつでも元の席へ再入室できます。' : ''}
+        ${L('ホーム画面に戻ります。', 'Return to the home screen.', 'Volverás a la pantalla de inicio.')}${inGame ? '<br>' + L('同じ部屋コードと同じ名前を入力すれば、いつでも元の席へ再入室できます。', 'You can rejoin your seat anytime using the same room code and name.', 'Puedes volver a tu asiento en cualquier momento con el mismo código y nombre.') : ''}
       </p>
       <div class="modal-actions">
-        <button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button>
-        <button class="btn btn-danger" onclick="window._confirmLeaveRoom()">🚪 部屋を抜ける</button>
+        <button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button>
+        <button class="btn btn-danger" onclick="window._confirmLeaveRoom()">${L('🚪 部屋を抜ける', '🚪 Leave Room', '🚪 Salir de la Sala')}</button>
       </div>
     `);
   }
@@ -1619,7 +1646,7 @@
     if ($('act-sf-ship')) {
       $('act-sf-ship').classList.toggle('hidden', !isSf);
       $('act-sf-ship').disabled = !(isMain && (g.validActions.ships || []).length > 0);
-      if (meP) $('act-sf-ship').innerHTML = `⛵ 船 <small>🌲🐑 (${meP.shipsLeft ?? 15})</small>`;
+      if (meP) $('act-sf-ship').innerHTML = `${L('⛵ 船', '⛵ Ship', '⛵ Barco')} <small>🌲🐑 (${meP.shipsLeft ?? 15})</small>`;
     }
     if ($('act-sf-move-ship')) {
       $('act-sf-move-ship').classList.toggle('hidden', !isSf);
@@ -1799,7 +1826,7 @@
       const progColorSummary = `📜${t('ckProgLbl')} 🟡${pByTr.trade} 🟢${pByTr.science} 🔵${pByTr.politics}`;
       const showLuck = g.phase === 'finished' || g.showLuckInGame !== false;
       const luckSpan = showLuck ? `<span class="luck-tag ${lkCls}">${t('metaLuck')} ${lkSign}</span>` : '';
-      const pieceLeftSpan = `<span title="残りコマ数 / Pieces left">📦🛤️${p.roadsLeft ?? 0}${isSfGame(g) ? ` ⛵${p.shipsLeft ?? 0}` : ''} 🏠${p.settlementsLeft ?? 0} 🏰${p.citiesLeft ?? 0}</span>${isSfGame(g) && (p.islandBonusVP || 0) > 0 ? ` <span class="luck-tag luck-pos">🏝️+${p.islandBonusVP}</span>` : ''}`;
+      const pieceLeftSpan = `<span title="${L('残りコマ数', 'Pieces left', 'Piezas restantes')}">📦🛤️${p.roadsLeft ?? 0}${isSfGame(g) ? ` ⛵${p.shipsLeft ?? 0}` : ''} 🏠${p.settlementsLeft ?? 0} 🏰${p.citiesLeft ?? 0}</span>${isSfGame(g) && (p.islandBonusVP || 0) > 0 ? ` <span class="luck-tag luck-pos">🏝️+${p.islandBonusVP}</span>` : ''}`;
       const metaHtml = isCkGame(g)
         ? `<span>🏛️🟡${p.cityTracks?.trade || 0} 🟢${p.cityTracks?.science || 0} 🔵${p.cityTracks?.politics || 0}</span>
            <span>🛡️${t('ckStrength')} ${p.activeKnightStrength || 0}</span>
@@ -2022,7 +2049,7 @@
     const hist = g.luckStats?.winProbHistory || [];
     if (hist.length < 2) {
       if (g.phase !== 'finished' && !g.showWinProbInGame) {
-        return `<div class="luck-section"><h4>📈 勝利確率の推移グラフ</h4><p class="muted" style="font-size:0.78rem">🔒 試合中の勝率表示はOFFです。ゲーム終了後の詳細リザルトで全ターンの推移グラフと行動別変化を公開します。</p></div>`;
+        return `<div class="luck-section"><h4>${L('📈 勝利確率の推移グラフ', '📈 Win Probability Chart', '📈 Gráfico de Probabilidad de Victoria')}</h4><p class="muted" style="font-size:0.78rem">${L('🔒 試合中の勝率表示はOFFです。ゲーム終了後の詳細リザルトで全ターンの推移グラフと行動別変化を公開します。', '🔒 Live win probability is OFF. Full turn-by-turn chart will be revealed in the post-game results.', '🔒 Probabilidad en vivo desactivada. El gráfico completo se mostrará al finalizar la partida.')}</p></div>`;
       }
       return '';
     }
@@ -2041,7 +2068,7 @@
       const expPct = Math.min(100, Math.round((exp / maxCnt) * 100));
       const cls = n === 7 ? 'seven' : (n === 6 || n === 8 ? 'red-num' : '');
       barsHtml.push(`
-        <div class="dice-col" title="出目${n}: 実際${cnt}回 / 理論期待${exp.toFixed(1)}回">
+        <div class="dice-col" title="${L(`出目${n}: 実際${cnt}回 / 理論期待${exp.toFixed(1)}回`, `Roll ${n}: ${cnt} actual / ${exp.toFixed(1)} expected`, `Tirada ${n}: ${cnt} real / ${exp.toFixed(1)} esperado`)}">
           <div class="dice-cnt">${cnt}</div>
           <div class="dice-bar-wrap">
             ${ls.totalRolls > 0 ? `<div class="dice-exp-dot" style="bottom:${expPct}%"></div>` : ''}
@@ -2057,27 +2084,30 @@
       const lk = p.luck;
       const wpa = lk.wpaTotal ?? 0;
       const cls = wpa > 1.5 ? 'luck-pos' : (wpa < -1.5 ? 'luck-neg' : 'luck-zero');
-      const judge = wpa >= 8 ? '🔥 豪運' : (wpa <= -8 ? '💀 不運' : '⚖️ 普通');
+      const judge = wpa >= 8
+        ? L('🔥 豪運', '🔥 Lucky', '🔥 Gran Suerte')
+        : (wpa <= -8 ? L('💀 不運', '💀 Unlucky', '💀 Mala Suerte') : L('⚖️ 普通', '⚖️ Neutral', '⚖️ Normal'));
+      const unit = L('枚', '', '');
       return `
         <div class="luck-player-row" style="border-left:4px solid ${p.color.hex}">
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>#${idx + 1} ${escapeHtml(p.name)}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small class="muted">(現在勝率 ${p.winProbPct}%)</small>` : ''}</strong>
+            <strong>#${idx + 1} ${escapeHtml(p.name)}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small class="muted">(${L('現在勝率', 'Win%', 'Prob.')} ${p.winProbPct}%)</small>` : ''}</strong>
             <span class="luck-tag ${cls}">${judge} (${fmtPct(wpa)})</span>
           </div>
           <div class="luck-grid">
-            <span>🎲 ダイス運：<strong>${fmtPct(lk.wpaDice)}</strong></span>
-            <span>🏴‍☠️ 強奪・被奪運：<strong>${fmtPct(lk.wpaSteal)}</strong></span>
-            <span>💥 バースト運：<strong>${fmtPct(lk.wpaBurst)}</strong></span>
-            <span>🃏 発展カード運：<strong>${fmtPct(lk.wpaDevDraw)}</strong></span>
-            <span>📦 実獲得 / 期待：<strong>${lk.actualGainedByDice}</strong> / ${lk.expectedGainedByDice.toFixed(1)}枚</span>
-            <span>🏴‍☠️ 被奪/バースト：<strong>${lk.stolenFromCards}枚 / ${lk.burstLostCards}枚</strong></span>
+            <span>${L('🎲 ダイス運：', '🎲 Dice Luck: ', '🎲 Dados: ')}<strong>${fmtPct(lk.wpaDice)}</strong></span>
+            <span>${L('🏴‍☠️ 強奪・被奪運：', '🏴‍☠️ Robber Luck: ', '🏴‍☠️ Ladrón: ')}<strong>${fmtPct(lk.wpaSteal)}</strong></span>
+            <span>${L('💥 バースト運：', '💥 7-Burst Luck: ', '💥 Descarte 7: ')}<strong>${fmtPct(lk.wpaBurst)}</strong></span>
+            <span>${L('🃏 発展カード運：', '🃏 Card Draw Luck: ', '🃏 Cartas: ')}<strong>${fmtPct(lk.wpaDevDraw)}</strong></span>
+            <span>${L('📦 実獲得 / 期待：', '📦 Actual / Exp: ', '📦 Real / Esp: ')}<strong>${lk.actualGainedByDice}</strong> / ${lk.expectedGainedByDice.toFixed(1)}${unit}</span>
+            <span>${L('🏴‍☠️ 被奪/バースト：', '🏴‍☠️ Stolen/Lost: ', '🏴‍☠️ Rob./Desc.: ')}<strong>${lk.stolenFromCards}${unit} / ${lk.burstLostCards}${unit}</strong></span>
           </div>
         </div>`;
     }).join('');
 
     const tpHtml = (ls.turningPoints || []).length > 0
       ? `<div class="luck-section">
-          <h4>⚡ 勝率を大きく動かした「運のターニングポイント」</h4>
+          <h4>${L('⚡ 勝率を大きく動かした「運のターニングポイント」', '⚡ Key Luck Turning Points', '⚡ Puntos Clave de Suerte')}</h4>
           ${ls.turningPoints.slice(0, 6).map((tp) => `
             <div style="font-size:0.76rem;margin-bottom:4px;color:${tp.deltaPct > 0 ? '#6ee7b7' : '#fca5a5'}">
               ${tp.deltaPct > 0 ? '📈' : '📉'} ${escapeHtml(tp.desc)}
@@ -2087,12 +2117,12 @@
 
     return `
       <div class="luck-section">
-        <h4>🎲 サイコロ出目分布（計 ${ls.totalRolls} 回 / 黄点線＝理論期待値）</h4>
+        <h4>${L(`🎲 サイコロ出目分布（計 ${ls.totalRolls} 回 / 黄点線＝理論期待値）`, `🎲 Dice Distribution (${ls.totalRolls} rolls · Yellow dot = Expected)`, `🎲 Distribución de Dados (${ls.totalRolls} tiradas · Punto amarillo = Esperado)`)}</h4>
         <div class="dice-chart">${barsHtml.join('')}</div>
       </div>
       <div class="luck-section">
-        <h4>🍀 勝利期待値差分（運WPA）ランキング</h4>
-        <p class="muted" style="font-size:0.74rem;margin-bottom:6px">学習済み勝率予測モデル V(s) による、サイコロ・強奪・バースト・カード引きでの勝率変動の合計</p>
+        <h4>${L('🍀 勝利期待値差分（運WPA）ランキング', '🍀 Win Probability Added (Luck WPA) Ranking', '🍀 Ranking de Suerte (WPA)')}</h4>
+        <p class="muted" style="font-size:0.74rem;margin-bottom:6px">${L('学習済み勝率予測モデル V(s) による、サイコロ・強奪・バースト・カード引きでの勝率変動の合計', 'Total win-probability shift from dice, robber, 7-bursts, and card draws via trained model V(s).', 'Cambio total de probabilidad por dados, ladrón, descartes de 7 y cartas según el modelo V(s).')}</p>
         ${playersHtml}
       </div>
       ${tpHtml}
@@ -2135,7 +2165,7 @@
     const lang = i18n ? i18n.getLang() : 'ja';
 
     openModal('settings', `
-      <h3>⚙️ 試合設定</h3>
+      <h3>${L('⚙️ 試合設定', '⚙️ Match Settings', '⚙️ Ajustes de la Partida')}</h3>
       <div class="luck-section" style="margin-bottom:10px">
         <h4 style="margin-bottom:8px">🌐 言語 / Language / Idioma</h4>
         <div class="lang-bar" style="justify-content:flex-start;margin:0">
@@ -2145,14 +2175,14 @@
         </div>
       </div>
       <div class="luck-section" style="margin-bottom:10px">
-        <h4 style="margin-bottom:8px">👑 ルームマスター設定（全員に即時反映）</h4>
-        ${!isHost ? '<p class="muted" style="font-size:0.78rem;margin-bottom:8px">※ルームマスターのみ変更できます（現在の部屋設定を表示中）</p>' : ''}
+        <h4 style="margin-bottom:8px">${L('👑 ルームマスター設定（全員に即時反映）', '👑 Host Settings (applies to all players)', '👑 Ajustes del Anfitrión (aplica a todos)')}</h4>
+        ${!isHost ? `<p class="muted" style="font-size:0.78rem;margin-bottom:8px">${L('※ルームマスターのみ変更できます（現在の部屋設定を表示中）', '* Only the host can change these settings.', '* Solo el anfitrión puede cambiar estos ajustes.')}</p>` : ''}
         <div style="display:flex;flex-direction:column;gap:8px">
           <button class="btn ${wpOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleWinProbFromSettings()">
-            📊 試合中の勝率表示：${wpOn ? 'ON（公開中）' : 'OFF（終了後公開）'}
+            ${wpOn ? t('winProbOn') : t('winProbOff')}
           </button>
           <button class="btn ${luckOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleLuckFromSettings()">
-            🍀 試合中の運カウンター表示：${luckOn ? 'ON（表示中）' : 'OFF（終了後公開）'}
+            ${luckOn ? L('🍀 試合中の運カウンター表示：ON（表示中）', '🍀 Live Luck Counter: ON (Visible)', '🍀 Contador de Suerte en Vivo: ON') : L('🍀 試合中の運カウンター表示：OFF（終了後公開）', '🍀 Live Luck Counter: OFF (Post-game only)', '🍀 Contador de Suerte en Vivo: OFF')}
           </button>
           <button class="btn ${aiOn ? 'btn-emerald' : 'btn-outline'}" ${isHost ? '' : 'disabled'} onclick="window._toggleAiAssist()">
             ${aiOn ? t('aiAssistOn') : t('aiAssistOff')}
@@ -2163,10 +2193,10 @@
         </div>
       </div>
       ${isHost ? `<div style="margin-top:8px">
-        <button class="btn btn-outline btn-sm" style="width:100%" onclick="window._returnToLobby()">🗺️ ロビーへ戻ってマップを作り直す</button>
+        <button class="btn btn-outline btn-sm" style="width:100%" onclick="window._returnToLobby()">${L('🗺️ ロビーへ戻ってマップを作り直す', '🗺️ Return to Lobby & Remake Map', '🗺️ Volver al Lobby y Rehacer Mapa')}</button>
       </div>` : ''}
       <div class="modal-actions">
-        <button class="btn btn-primary" onclick="window._closeModal()">閉じる</button>
+        <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
       </div>
     `);
   }
@@ -2501,7 +2531,88 @@
         </div>`;
       }
     } else if (helpTab === 'cards' && isCk) {
-      bodyHtml = `
+      if (lang === 'en') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚠️ Progress Card Rules (Official)</h4>
+            <div>• Hand limit is <strong>4 cards</strong>. If you draw a 5th on another player's turn, discard 1 to the bottom of its deck immediately (Printer &amp; Constitution give instant +1 VP and do not count).</div>
+            <div>• You may play <strong>any number of cards per turn</strong> (even the turn drawn). Only <strong>⚗️ Alchemist</strong> must be played before rolling dice.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🟡 Trade Progress Cards (18)</h4>
+            <div>🧳 <strong>Merchant (6)</strong>: Place Merchant on a hex adjacent to your building. Gain <strong>+1 VP &amp; 2:1 bank trade</strong> for that resource while you hold it.</div>
+            <div>⛵ <strong>Merchant Fleet (2)</strong>: Trade 1 chosen resource or commodity at 2:1 with the bank for the rest of your turn.</div>
+            <div>👑 <strong>Resource Monopoly (4)</strong>: Name 1 resource; each other player gives you up to 2 of it.</div>
+            <div>💰 <strong>Trade Monopoly (2)</strong>: Name 1 commodity; each other player gives you 1 of it.</div>
+            <div>⚖️ <strong>Master Merchant (2)</strong>: Look at the hand of a player with more VP than you and take any 2 cards.</div>
+            <div>⚓ <strong>Commercial Harbor (2)</strong>: Force a player with commodities to trade 1 commodity for 1 of your resources.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🟢 Science Progress Cards (18)</h4>
+            <div>⚗️ <strong>Alchemist (2)</strong>: <strong>Before rolling only.</strong> Choose both red &amp; yellow die values (1–6)!</div>
+            <div>🏗️ <strong>Crane (2)</strong>: Reduce the commodity cost of 1 city improvement by 1 (Lv1 becomes free).</div>
+            <div>🧱 <strong>Engineer (1)</strong>: Build 1 City Wall on your city for free.</div>
+            <div>💡 <strong>Inventor (2)</strong>: Swap any two number tokens on the board (except 2, 6, 8, 12).</div>
+            <div>🌾 <strong>Irrigation (2)</strong> / ⛏️ <strong>Mining (2)</strong>: Gain 2 wheat / 2 ore per adjacent wheat/ore hex.</div>
+            <div>💊 <strong>Medicine (2)</strong>: Upgrade a settlement to a city for 2 Ore + 1 Wheat.</div>
+            <div>🛤️ <strong>Road Building (2)</strong>: Build 2 roads (or ships in Seafarers) for free.</div>
+            <div>🔨 <strong>Smith (2)</strong>: Promote up to 2 of your knights by 1 level for free.</div>
+            <div>🖨️ <strong>Printer (1)</strong>: Instant +1 VP (does not count toward hand limit).</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
+            <h4 style="margin-bottom:4px">🔵 Politics Progress Cards (18)</h4>
+            <div>⛪ <strong>Bishop (2)</strong>: Move the robber and steal 1 random card from <strong>every</strong> adjacent opponent.</div>
+            <div>🏳️ <strong>Deserter (2)</strong>: Remove an opponent's knight and place your own of matching strength/state for free.</div>
+            <div>🤝 <strong>Diplomat (2)</strong>: Remove an open road (if it's yours, relocate it anywhere for free!).</div>
+            <div>🗡️ <strong>Intrigue (2)</strong>: Displace an opponent's knight touching your road (removed if no escape).</div>
+            <div>💣 <strong>Saboteur (2)</strong>: All opponents with ≥ your VP must discard half their hand.</div>
+            <div>🕵️ <strong>Spy (3)</strong>: View an opponent's progress cards and steal 1 of your choice.</div>
+            <div>⚔️ <strong>Warlord (2)</strong>: Activate all of your inactive knights for free.</div>
+            <div>💍 <strong>Wedding (2)</strong>: Every opponent with more VP than you gives you up to 2 cards.</div>
+            <div>🏛️ <strong>Constitution (1)</strong>: Instant +1 VP (does not count toward hand limit).</div>
+          </div>`;
+      } else if (lang === 'es') {
+        bodyHtml = `
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">⚠️ Reglas de Cartas de Progreso (Oficial)</h4>
+            <div>• Límite de mano: <strong>4 cartas</strong>. Si robas una 5ª en turno ajeno, descarta 1 al fondo del mazo (Imprenta y Constitución dan +1 PV inmediato y no cuentan).</div>
+            <div>• Puedes jugar <strong>cualquier cantidad por turno</strong> (incluso recién robadas). Solo <strong>⚗️ Alquimista</strong> se juega antes de tirar dados.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🟡 Cartas de Comercio (18)</h4>
+            <div>🧳 <strong>Mercader (6)</strong>: Coloca el Mercader en un hexágono adyacente. Da <strong>+1 PV y cambio 2:1</strong> de ese recurso mientras lo tengas.</div>
+            <div>⛵ <strong>Flota Mercante (2)</strong>: Cambia 1 recurso o mercancía elegida a 2:1 con el banco este turno.</div>
+            <div>👑 <strong>Monopolio de Recursos (4)</strong>: Elige 1 recurso; cada rival te da hasta 2 cartas de ese tipo.</div>
+            <div>💰 <strong>Monopolio Comercial (2)</strong>: Elige 1 mercancía; cada rival te da 1 carta de ese tipo.</div>
+            <div>⚖️ <strong>Maestro Mercader (2)</strong>: Mira la mano de un rival con más PV que tú y roba 2 cartas.</div>
+            <div>⚓ <strong>Puerto Comercial (2)</strong>: Obliga a un rival con mercancías a cambiar 1 mercancía por 1 recurso tuyo.</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
+            <h4 style="margin-bottom:4px">🟢 Cartas de Ciencia (18)</h4>
+            <div>⚗️ <strong>Alquimista (2)</strong>: <strong>Solo antes de tirar.</strong> ¡Elige el valor (1–6) de ambos dados!</div>
+            <div>🏗️ <strong>Grúa (2)</strong>: Reduce en 1 el costo de mercancías de una mejora urbana (Nv1 gratis).</div>
+            <div>🧱 <strong>Ingeniero (1)</strong>: Construye 1 Muralla gratis en una de tus ciudades.</div>
+            <div>💡 <strong>Inventor (2)</strong>: Intercambia dos fichas de número (excepto 2, 6, 8 y 12).</div>
+            <div>🌾 <strong>Irrigación (2)</strong> / ⛏️ <strong>Minería (2)</strong>: Recibe 2 de trigo / mineral por cada hexágono adyacente.</div>
+            <div>💊 <strong>Medicina (2)</strong>: Mejora un poblado a ciudad por 2 Mineral + 1 Trigo.</div>
+            <div>🛤️ <strong>Carreteras (2)</strong>: Construye 2 carreteras (o barcos en Navegantes) gratis.</div>
+            <div>🔨 <strong>Herrero (2)</strong>: Asciende hasta 2 caballeros tuyos 1 nivel gratis.</div>
+            <div>🖨️ <strong>Imprenta (1)</strong>: +1 PV inmediato (no cuenta para el límite).</div>
+          </div>
+          <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
+            <h4 style="margin-bottom:4px">🔵 Cartas de Política (18)</h4>
+            <div>⛪ <strong>Obispo (2)</strong>: Mueve al ladrón y roba 1 carta al azar a <strong>cada</strong> rival adyacente.</div>
+            <div>🏳️ <strong>Desertor (2)</strong>: Retira un caballero rival y coloca uno tuyo del mismo nivel/estado gratis.</div>
+            <div>🤝 <strong>Diplomático (2)</strong>: Retira una carretera abierta (¡si es tuya, recolócala gratis!).</div>
+            <div>🗡️ <strong>Intriga (2)</strong>: Desplaza un caballero rival unido a tu carretera (se retira si no tiene salida).</div>
+            <div>💣 <strong>Saboteador (2)</strong>: Rivales con ≥ tus PV descartan la mitad de su mano.</div>
+            <div>🕵️ <strong>Espía (3)</strong>: Mira las cartas de progreso de un rival y roba 1 a elección.</div>
+            <div>⚔️ <strong>Señor de la Guerra (2)</strong>: Activa todos tus caballeros inactivos gratis.</div>
+            <div>💍 <strong>Boda (2)</strong>: Cada rival con más PV que tú te entrega hasta 2 cartas.</div>
+            <div>🏛️ <strong>Constitución (1)</strong>: +1 PV inmediato (no cuenta para el límite).</div>
+          </div>`;
+      } else {
+        bodyHtml = `
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6;margin-bottom:8px">
           <h4 style="margin-bottom:4px">⚠️ 進歩カードの使用ルール（公式準拠）</h4>
           <div>・手札上限は<strong>4枚</strong>。5枚目を引いた場合、他人のターンなら即座に好きな1枚を選んで山札の底へ戻し、自分のターンならターン終了時までに4枚以下にします（印刷機・憲法は即時+1VPで上限外）。</div>
@@ -2540,14 +2651,15 @@
           <div>💍 <strong>結婚式（2枚）</strong>：自分よりVPが高い他プレイヤー全員から手札を最大2枚ずつ受け取る。</div>
           <div>🏛️ <strong>憲法（1枚）</strong>：引いた瞬間に即時 +1VP（手札上限外）。</div>
         </div>`;
+      }
     } else {
       bodyHtml = `
         <div class="luck-section" style="font-size:0.82rem;line-height:1.65">
-          <h4 style="margin-bottom:4px">⚙️ 便利機能・AIツール</h4>
-          <div>・<strong>⚙️ 歯車ボタン</strong>：言語切替（日本語 / EN / ES）のほか、ルームマスターは試合途中でも「勝率表示」「運カウンター」「AIアシスト」「行動評価」を全員一括でON/OFF切替できます。</div>
-          <div>・<strong>運カウンター</strong>：サイコロ・盗賊・バーストによる勝率増減（WPA）をリアルタイム集計。</div>
-          <div>・<strong>💬 ログ・リアクション</strong>：チャット入力や絵文字ボタンで全員にポップアップ通知を送れます。</div>
-          <div>・<strong>🚪 退出 ＆ 再入室</strong>：途中で抜けても同じ部屋コードと同じ名前でいつでも元の席へ復帰できます。</div>
+          <h4 style="margin-bottom:4px">${L('⚙️ 便利機能・AIツール', '⚙️ Controls & AI Tools', '⚙️ Controles y Herramientas IA')}</h4>
+          <div>・<strong>${L('⚙️ 歯車ボタン', '⚙️ Settings Button', '⚙️ Botón de Ajustes')}</strong>：${L('言語切替（日本語 / EN / ES）のほか、ルームマスターは試合途中でも「勝率表示」「運カウンター」「AIアシスト」「行動評価」を全員一括でON/OFF切替できます。', 'Switch language (JA / EN / ES). The host can also toggle Win%, Luck Counter, AI Assist, and Action Eval live for all players.', 'Cambia idioma (JA / EN / ES). El anfitrión también puede activar/desactivar Probabilidad, Suerte, Asistente IA y Evaluación en vivo.')}</div>
+          <div>・<strong>${L('運カウンター', 'Luck Counter', 'Contador de Suerte')}</strong>：${L('サイコロ・盗賊・バーストによる勝率増減（WPA）をリアルタイム集計。', 'Tracks win-probability shift (WPA) from dice, robber, and 7-bursts in real time.', 'Calcula en tiempo real el impacto de la suerte (WPA) en dados, ladrón y descartes de 7.')}</div>
+          <div>・<strong>${L('💬 ログ・リアクション', '💬 Log & Reactions', '💬 Registro y Reacciones')}</strong>：${L('チャット入力や絵文字ボタンで全員にポップアップ通知を送れます。', 'Send chat messages or quick emoji popups to all players.', 'Envía mensajes de chat o emojis emergentes a todos los jugadores.')}</div>
+          <div>・<strong>${L('🚪 退出 ＆ 再入室', '🚪 Leave & Rejoin', '🚪 Salir y Volver')}</strong>：${L('途中で抜けても同じ部屋コードと同じ名前でいつでも元の席へ復帰できます。', 'Rejoin your exact seat anytime using the same room code and player name.', 'Vuelve a tu asiento en cualquier momento usando el mismo código de sala y nombre.')}</div>
         </div>`;
     }
 
@@ -4299,15 +4411,15 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
 
   window._openWorldHistory = async () => {
     openModal('world_history', `
-      <h3>📊 世界の戦績＆対戦履歴 / World Stats &amp; Log</h3>
-      <p class="muted" style="font-size:0.84rem">読み込み中... / Loading...</p>
+      <h3>${L('📊 世界の戦績＆対戦履歴', '📊 World Stats & Match Log', '📊 Estadísticas Mundiales e Historial')}</h3>
+      <p class="muted" style="font-size:0.84rem">${L('読み込み中...', 'Loading...', 'Cargando...')}</p>
       <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
     `);
     const api = window.CatanMatchLog;
     if (!api || !api.fetchWorldMatches) {
       openModal('world_history', `
-        <h3>📊 世界の戦績＆対戦履歴</h3>
-        <p class="muted" style="font-size:0.84rem">クラウド戦績機能は GitHub Pages 版で有効です。</p>
+        <h3>${L('📊 世界の戦績＆対戦履歴', '📊 World Stats & Match Log', '📊 Estadísticas Mundiales e Historial')}</h3>
+        <p class="muted" style="font-size:0.84rem">${L('クラウド戦績機能は GitHub Pages 版で有効です。', 'Cloud stats are enabled on the GitHub Pages version.', 'Las estadísticas en la nube están activas en GitHub Pages.')}</p>
         <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('close')}</button></div>
       `);
       return;
@@ -4375,8 +4487,8 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
       const finished = rows.filter((r) => r.status === 'finished');
       const uniqueRegions = [...new Set(rows.map((r) => r.host_timezone).filter(Boolean))];
       const sourceBadge = matchRes.source === 'cloud'
-        ? '<span style="color:#34d399">☁️ Supabase 同期中</span>'
-        : `<span style="color:#fbbf24">💾 ローカル履歴</span>`;
+        ? `<span style="color:#34d399">${L('☁️ Supabase 同期中', '☁️ Synced with Supabase', '☁️ Sincronizado con Supabase')}</span>`
+        : `<span style="color:#fbbf24">${L('💾 ローカル履歴', '💾 Local History', '💾 Historial Local')}</span>`;
 
       let bodyHtml = '';
 
@@ -4388,7 +4500,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
           return true;
         });
         const tableRows = filtered.length === 0
-          ? '<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">完走した戦績データがまだありません / No finished stats yet</td></tr>'
+          ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">${L('完走した戦績データがまだありません', 'No finished match stats yet', 'Aún no hay estadísticas terminadas')}</td></tr>`
           : filtered.map((s, idx) => {
               const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
               const lk = Number(s.avg_luck) || 0;
@@ -4405,27 +4517,28 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
             }).join('');
         bodyHtml = `
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
-            <input type="text" placeholder="🔍 プレイヤー名で検索..." value="${escapeHtml(searchQuery)}" oninput="window._whSearch(this.value)" style="flex:1;min-width:140px;padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.7);color:#f8fafc;font-size:0.8rem" />
-            <button class="btn btn-sm ${includeBots ? 'btn-primary' : 'btn-outline'}" onclick="window._whToggleBots()">${includeBots ? '🤖 CPU含む: ON' : '👤 人間のみ'}</button>
+            <input id="wh-search-input" name="wh-search" type="text" placeholder="${L('🔍 プレイヤー名で検索...', '🔍 Search player name...', '🔍 Buscar jugador...')}" value="${escapeHtml(searchQuery)}" oninput="window._whSearch(this.value)" style="flex:1;min-width:140px;padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.7);color:#f8fafc;font-size:0.8rem" />
+            <button class="btn btn-sm ${includeBots ? 'btn-primary' : 'btn-outline'}" onclick="window._whToggleBots()">${includeBots ? L('🤖 CPU含む: ON', '🤖 Include Bots: ON', '🤖 Con Bots: ON') : L('👤 人間のみ', '👤 Humans Only', '👤 Solo Humanos')}</button>
           </div>
           <div style="max-height:46vh;overflow-y:auto">
             <table style="width:100%;border-collapse:collapse;font-size:0.78rem">
               <thead>
                 <tr style="border-bottom:1px solid rgba(148,163,184,0.35);color:#94a3b8;text-align:right">
-                  <th style="text-align:left;padding:5px 4px">プレイヤー</th>
-                  <th style="padding:5px 4px">試合</th>
-                  <th style="padding:5px 4px">勝</th>
-                  <th style="padding:5px 4px">勝率</th>
-                  <th style="padding:5px 4px">平均VP(最高)</th>
-                  <th style="padding:5px 4px">平均運</th>
+                  <th style="text-align:left;padding:5px 4px">${L('プレイヤー', 'Player', 'Jugador')}</th>
+                  <th style="padding:5px 4px">${L('試合', 'Games', 'Part.')}</th>
+                  <th style="padding:5px 4px">${L('勝', 'Wins', 'Vict.')}</th>
+                  <th style="padding:5px 4px">${L('勝率', 'Win%', '%Vict')}</th>
+                  <th style="padding:5px 4px">${L('平均VP(最高)', 'Avg VP(Max)', 'PV Prom(Max)')}</th>
+                  <th style="padding:5px 4px">${L('平均運', 'Avg Luck', 'Suerte')}</th>
                 </tr>
               </thead>
               <tbody>${tableRows}</tbody>
             </table>
           </div>`;
       } else if (activeTab === 'overview') {
-        const stdCnt = rows.filter((r) => r.mode !== 'ck').length;
-        const ckCnt = rows.filter((r) => r.mode === 'ck').length;
+        const stdCnt = rows.filter((r) => r.mode !== 'ck' && r.mode !== 'seafarers' && r.mode !== 'ck_seafarers').length;
+        const ckCnt = rows.filter((r) => r.mode === 'ck' || r.mode === 'ck_seafarers').length;
+        const sfCnt = rows.filter((r) => r.mode === 'seafarers' || r.mode === 'ck_seafarers').length;
         const humanWins = finished.filter((r) => r.winner_is_bot === false).length;
         const botWins = finished.filter((r) => r.winner_is_bot === true).length;
         const avgTurns = finished.length > 0
@@ -4442,10 +4555,10 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         const tzList = [...tzMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
         const maxTz = tzList[0]?.[1] || 1;
         const tzBars = tzList.length === 0
-          ? '<span class="muted">データなし</span>'
+          ? `<span class="muted">${L('データなし', 'No data', 'Sin datos')}</span>`
           : tzList.map(([tz, cnt]) => `
               <div style="margin-bottom:6px;font-size:0.78rem">
-                <div style="display:flex;justify-content:space-between"><span>🌍 ${escapeHtml(tz)}</span><strong>${cnt}試合</strong></div>
+                <div style="display:flex;justify-content:space-between"><span>🌍 ${escapeHtml(tz)}</span><strong>${cnt}${L('試合', '', '')}</strong></div>
                 <div style="height:6px;border-radius:999px;background:rgba(148,163,184,0.2);overflow:hidden;margin-top:2px">
                   <div style="height:100%;width:${Math.round((cnt / maxTz) * 100)}%;background:#38bdf8"></div>
                 </div>
@@ -4456,41 +4569,43 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         bodyHtml = `
           <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px;font-size:0.8rem">
             <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
-              <div class="muted" style="font-size:0.72rem">総試合 / 完走</div>
-              <div style="font-size:1.05rem;font-weight:900">${totalMatches} <small class="muted">(完走 ${finished.length})</small></div>
+              <div class="muted" style="font-size:0.72rem">${L('総試合 / 完走', 'Total / Finished', 'Total / Terminadas')}</div>
+              <div style="font-size:1.05rem;font-weight:900">${totalMatches} <small class="muted">(${L('完走', 'Fin.', 'Fin.')} ${finished.length})</small></div>
             </div>
             <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
-              <div class="muted" style="font-size:0.72rem">平均決着ターン</div>
+              <div class="muted" style="font-size:0.72rem">${L('平均決着ターン', 'Avg Turns', 'Turnos Prom.')}</div>
               <div style="font-size:1.05rem;font-weight:900">${avgTurns} T</div>
             </div>
             <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
-              <div class="muted" style="font-size:0.72rem">モード比</div>
-              <div style="font-weight:800">🏝️通常 ${stdCnt} / ⚔️騎士 ${ckCnt}</div>
+              <div class="muted" style="font-size:0.72rem">${L('モード比', 'Modes', 'Modos')}</div>
+              <div style="font-weight:800">🏝️${stdCnt} / ⚔️${ckCnt} / ⛵${sfCnt}</div>
             </div>
             <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.6);border:1px solid rgba(148,163,184,0.2)">
-              <div class="muted" style="font-size:0.72rem">完走勝者</div>
-              <div style="font-weight:800">👤人間 ${humanWins} / 🤖CPU ${botWins}</div>
+              <div class="muted" style="font-size:0.72rem">${L('完走勝者', 'Winners', 'Ganadores')}</div>
+              <div style="font-weight:800">👤${L('人間', 'Human', 'Hum.')} ${humanWins} / 🤖CPU ${botWins}</div>
             </div>
           </div>
           <div style="margin-bottom:10px">
-            <div class="muted" style="font-size:0.76rem;margin-bottom:4px">言語別</div>
+            <div class="muted" style="font-size:0.76rem;margin-bottom:4px">${L('言語別', 'By Language', 'Por Idioma')}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">${langChips || '<span class="muted">-</span>'}</div>
           </div>
           <div style="max-height:28vh;overflow-y:auto">
-            <div class="muted" style="font-size:0.76rem;margin-bottom:6px">地域（タイムゾーン）別</div>
+            <div class="muted" style="font-size:0.76rem;margin-bottom:6px">${L('地域（タイムゾーン）別', 'By Region (Timezone)', 'Por Región (Zona Horaria)')}</div>
             ${tzBars}
           </div>`;
       } else {
         const filteredRows = rows.filter((r) => modeFilter === 'all' || (r.mode || 'standard') === modeFilter);
         const listHtml = filteredRows.length === 0
-          ? '<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">まだ記録された試合がありません / No matches recorded yet</p>'
+          ? `<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">${L('まだ記録された試合がありません', 'No matches recorded yet', 'Aún no hay partidas registradas')}</p>`
           : filteredRows.slice(0, 60).map((r) => {
-              const modeTag = r.mode === 'ck_seafarers' ? '⚔️⛵騎士×航海' : (r.mode === 'seafarers' ? '⛵航海者' : (r.mode === 'ck' ? '⚔️騎士' : '🏝️通常'));
+              const modeTag = r.mode === 'ck_seafarers'
+                ? L('⚔️⛵騎士×航海', '⚔️⛵C&K×SF', '⚔️⛵C&C×Nav')
+                : (r.mode === 'seafarers' ? L('⛵航海者', '⛵Seafarers', '⛵Navegantes') : (r.mode === 'ck' ? L('⚔️騎士', '⚔️C&K', '⚔️C&C') : L('🏝️通常', '🏝️Standard', '🏝️Estándar')));
               const statusTag = r.status === 'finished'
                 ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
-                : '<span style="color:#fbbf24">⏳ 対戦中 / 途中終了</span>';
+                : `<span style="color:#fbbf24">${L('⏳ 対戦中 / 途中終了', '⏳ In progress / Unfinished', '⏳ En curso / Sin terminar')}</span>`;
               const pls = Array.isArray(r.players)
-                ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join('・')
+                ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join(' · ')
                 : '';
               return `
                 <div style="border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(15,23,42,0.55);font-size:0.8rem">
@@ -4503,28 +4618,28 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
                 </div>`;
             }).join('');
         bodyHtml = `
-          <div style="display:flex;gap:6px;margin-bottom:8px">
-            <button class="btn btn-sm ${modeFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('all')">すべて</button>
-            <button class="btn btn-sm ${modeFilter === 'standard' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('standard')">🏝️ 通常</button>
-            <button class="btn btn-sm ${modeFilter === 'ck' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('ck')">⚔️ 騎士</button>
+          <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+            <button class="btn btn-sm ${modeFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('all')">${L('すべて', 'All', 'Todos')}</button>
+            <button class="btn btn-sm ${modeFilter === 'standard' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('standard')">${L('🏝️ 通常', '🏝️ Standard', '🏝️ Estándar')}</button>
+            <button class="btn btn-sm ${modeFilter === 'ck' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('ck')">${L('⚔️ 騎士', '⚔️ C&K', '⚔️ C&C')}</button>
           </div>
           <div style="max-height:46vh;overflow-y:auto;padding-right:2px">${listHtml}</div>`;
       }
 
       openModal('world_history', `
-        <h3>📊 世界の戦績＆対戦履歴 / World Stats</h3>
+        <h3>${L('📊 世界の戦績＆対戦履歴', '📊 World Stats & Match Log', '📊 Estadísticas Mundiales e Historial')}</h3>
         <div style="font-size:0.76rem;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
           <span>${sourceBadge}</span>
-          <span class="muted">${totalMatches}試合（完走 ${finished.length}） / 地域 ${uniqueRegions.length}</span>
+          <span class="muted">${L(`${totalMatches}試合（完走 ${finished.length}） / 地域 ${uniqueRegions.length}`, `${totalMatches} matches (${finished.length} finished) · ${uniqueRegions.length} regions`, `${totalMatches} partidas (${finished.length} fin.) · ${uniqueRegions.length} regiones`)}</span>
         </div>
         <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
-          <button class="btn btn-sm ${activeTab === 'stats' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('stats')">🏆 プレイヤー戦績</button>
-          <button class="btn btn-sm ${activeTab === 'overview' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('overview')">📈 全体・地域統計</button>
-          <button class="btn btn-sm ${activeTab === 'log' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('log')">🌍 対戦履歴</button>
+          <button class="btn btn-sm ${activeTab === 'stats' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('stats')">${L('🏆 プレイヤー戦績', '🏆 Player Stats', '🏆 Jugadores')}</button>
+          <button class="btn btn-sm ${activeTab === 'overview' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('overview')">${L('📈 全体・地域統計', '📈 Global & Regions', '📈 Resumen Global')}</button>
+          <button class="btn btn-sm ${activeTab === 'log' ? 'btn-emerald' : 'btn-outline'}" onclick="window._whTab('log')">${L('🌍 対戦履歴', '🌍 Match Log', '🌍 Historial')}</button>
         </div>
         ${bodyHtml}
         <div class="modal-actions">
-          <button class="btn btn-outline" onclick="window._openWorldHistory()">🔄 更新</button>
+          <button class="btn btn-outline" onclick="window._openWorldHistory()">${L('🔄 更新', '🔄 Refresh', '🔄 Actualizar')}</button>
           <button class="btn btn-primary" onclick="window._closeModal()">${t('close')}</button>
         </div>
       `);
