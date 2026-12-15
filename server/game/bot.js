@@ -67,19 +67,31 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   let score = 0;
   const terrains = new Set();
   const ownedTerrains = new Set();
+  const ownedNumbers = new Set();
+  const ownedPipsByRes = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 
   if (playerId) {
     for (const ov of game.board.vertices) {
       if (ov.owner !== playerId) continue;
+      const mult = ov.building === 'city' ? 2 : 1;
       for (const hid of ov.hexIds) {
         const h = game.board.hexes[hid];
-        if (h.terrain !== 'desert') ownedTerrains.add(h.terrain);
+        if (!h || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog' || !h.number) continue;
+        ownedTerrains.add(h.terrain);
+        ownedNumbers.add(h.number);
+        if (ownedPipsByRes[h.terrain] !== undefined) {
+          ownedPipsByRes[h.terrain] += (DICE_PIPS[h.number] || 0) * mult;
+        }
       }
     }
   }
 
   const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
-  const isCkSecondCity = isCk && game.phase === 'setup_settlement' && game.setupStep >= game.players.length;
+  const isSetup = game.phase === 'setup_settlement';
+  const isCkSecondCity = isCk && isSetup && game.setupStep >= game.players.length;
+  const newNumbers = new Set();
+  const vertexPipsByRes = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+
   for (const hid of v.hexIds) {
     const h = game.board.hexes[hid];
     if (h && h.terrain !== 'desert' && h.terrain !== 'sea' && h.terrain !== 'fog' && h.number) {
@@ -100,13 +112,52 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
       }
       score += pips * weights.pipWeight * resMult;
       terrains.add(h.terrain);
+      if (vertexPipsByRes[h.terrain] !== undefined) vertexPipsByRes[h.terrain] += pips;
+
       if (playerId && !ownedTerrains.has(h.terrain)) {
-        score += weights.diversityWeight * 0.9;
+        // 未所持資源を補完する価値（特に2つ目以降の配置で自給率を高める）
+        score += weights.diversityWeight * (isSetup ? 1.5 : 1.0);
+      }
+      // 出目バリエーション評価：重複数字を避け、異なる数字に広く分散させる
+      if (!ownedNumbers.has(h.number) && !newNumbers.has(h.number)) {
+        newNumbers.add(h.number);
+        score += (isSetup ? 0.35 : 0.18) * pips;
+      } else if (isSetup && ownedNumbers.has(h.number)) {
+        score -= 0.7;
       }
     }
   }
   score += terrains.size * weights.diversityWeight;
-  if (v.harbor) score += weights.harborWeight;
+
+  // 全5資源コンプリート＆初期配置シナジーボーナス
+  if (playerId) {
+    const combined = new Set([...ownedTerrains, ...terrains]);
+    const hasGold = combined.has('gold');
+    const stdCount = ['wood', 'brick', 'sheep', 'wheat', 'ore'].filter((r) => combined.has(r)).length;
+    const effectiveTypes = Math.min(5, stdCount + (hasGold ? 1 : 0));
+    const prevStdCount = ['wood', 'brick', 'sheep', 'wheat', 'ore'].filter((r) => ownedTerrains.has(r)).length;
+    const prevEffective = Math.min(5, prevStdCount + (ownedTerrains.has('gold') ? 1 : 0));
+    if (effectiveTypes === 5 && prevEffective < 5) {
+      // 全5種類が揃う瞬間は超強力（自給自足で展開力が劇的に上がる）
+      score += isSetup ? 8.5 : 5.0;
+    } else if (isSetup && effectiveTypes === 4 && prevEffective < 4) {
+      score += 3.2;
+    }
+    // 騎士カタン2つ目初期配置：羊＋鉄＋麦が揃えば初回蛮族前に自力で騎士雇用＆活性化できる！
+    if (isCkSecondCity && combined.has('sheep') && combined.has('ore') && combined.has('wheat')) {
+      score += 3.2;
+    }
+  }
+
+  // 港評価（専門港はその資源の生産力が高いほど高評価）
+  if (v.harbor) {
+    if (v.harbor.type === 'any') {
+      score += weights.harborWeight * 1.15;
+    } else {
+      const symPips = (ownedPipsByRes[v.harbor.type] || 0) + (vertexPipsByRes[v.harbor.type] || 0);
+      score += weights.harborWeight * 0.4 + symPips * 0.45;
+    }
+  }
   // 航海者版：新島ボーナス(+2VP)対象は超優先、初期配置では海へ出られる沿岸拠点を評価
   if (game.isSeafarers) {
     const pl = playerId ? game.getPlayer(playerId) : null;

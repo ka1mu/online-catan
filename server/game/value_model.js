@@ -26,6 +26,11 @@ const FEATURE_NAMES = [
   'maxOppUnplayedDevs', // 他プレイヤーの未使用発展カード最大枚数（秘密VP・騎士・独占の脅威）
   'resDiversity',       // 所持資源の種類数 (0〜5)
   'roadLength',         // 自分の最長街道長（最長交易路ポテンシャル）
+  // 初期配置・生産バリエーション特徴量（全5資源網羅・出目分散・最低資源バランス）
+  'prodResTypes',       // 自力生産できる資源の種類数 (0〜5)
+  'hasAll5Res',         // 全5種類の資源を自力生産できるか (0/1)
+  'prodNumDiversity',   // 生産できるダイス出目の種類数 (0〜10：出目の分散・安定度)
+  'prodMinResPips',     // 5資源のうち最小の生産ピップ数（全5種揃った時の底力）
 ];
 
 // 騎士カタン（都市と騎士）専用の追加9特徴量（計31特徴量）
@@ -75,6 +80,7 @@ const DEFAULT_CK_VALUE_WEIGHTS = {
     unplayedDevs: 0.22, harborCount: 0.15, blockedPips: -0.10,
     earlyHandTotal: 0.14, earlyProdTotal: 0.05, lateVpUrgency: 0.50,
     maxOppUnplayedDevs: -0.10, resDiversity: 0.10, roadLength: 0.05,
+    prodResTypes: 0.22, hasAll5Res: 0.45, prodNumDiversity: 0.10, prodMinResPips: 0.12,
   },
   ckScienceLv: 0.32,
   ckTradeLv: 0.20,
@@ -133,6 +139,10 @@ const DEFAULT_VALUE_WEIGHTS = {
   maxOppUnplayedDevs: -0.14,
   resDiversity: 0.10,
   roadLength: 0.05,
+  prodResTypes: 0.22,
+  hasAll5Res: 0.45,
+  prodNumDiversity: 0.10,
+  prodMinResPips: 0.12,
 };
 
 function extractPlayerFeatures(game, player, observerId = null) {
@@ -162,6 +172,9 @@ function extractPlayerFeatures(game, player, observerId = null) {
   let blockedPips = 0;
   let ckCommProd = 0;
   const harborSet = new Set();
+  const prodPipsByRes = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  const prodNumberSet = new Set();
+  let goldWildCount = 0;
 
   const ckScienceLv = isCk ? (player.cityTracks?.science || 0) : 0;
   const ckTradeLv = isCk ? (player.cityTracks?.trade || 0) : 0;
@@ -209,6 +222,12 @@ function extractPlayerFeatures(game, player, observerId = null) {
       const h = game.board.hexes[hid];
       if (!h || h.terrain === 'desert' || h.terrain === 'sea' || h.terrain === 'fog' || !h.number) continue;
       const p = (DICE_PIPS[h.number] || 0) * mult;
+      prodNumberSet.add(h.number);
+      if (h.terrain === 'gold') {
+        goldWildCount += 1;
+      } else if (prodPipsByRes[h.terrain] !== undefined) {
+        prodPipsByRes[h.terrain] += p;
+      }
       if (hid === game.board.robberHexId) {
         blockedPips += p;
       } else {
@@ -409,6 +428,16 @@ function extractPlayerFeatures(game, player, observerId = null) {
   const rawDiff = vb.total - maxOtherVP;
   const vpLeadSquared = Math.sign(rawDiff) * Math.min(16, rawDiff * rawDiff);
 
+  const rawCoveredRes = RESOURCES.filter((r) => prodPipsByRes[r] > 0).length;
+  const prodResTypes = Math.min(5, rawCoveredRes + goldWildCount);
+  const hasAll5Res = prodResTypes >= 5 ? 1 : 0;
+  const prodNumDiversity = prodNumberSet.size;
+  const prodMinResPips = hasAll5Res
+    ? (goldWildCount > 0 && rawCoveredRes < 5
+        ? Math.min(...RESOURCES.filter((r) => prodPipsByRes[r] > 0).map((r) => prodPipsByRes[r]), Math.max(1, sfGoldPips))
+        : Math.min(...RESOURCES.map((r) => prodPipsByRes[r])))
+    : 0;
+
   return {
     vp: vb.total,
     vpDiff: vb.total - maxOtherVP,
@@ -432,6 +461,10 @@ function extractPlayerFeatures(game, player, observerId = null) {
     maxOppUnplayedDevs,
     resDiversity,
     roadLength: player.longestRoadLength || 0,
+    prodResTypes,
+    hasAll5Res,
+    prodNumDiversity,
+    prodMinResPips,
     ckScienceLv,
     ckTradeLv,
     ckPoliticsLv,
@@ -489,6 +522,7 @@ const FEATURE_SCALES = {
   unplayedDevs: 4, harborCount: 3, blockedPips: 10,
   earlyHandTotal: 6, earlyProdTotal: 15, lateVpUrgency: 3,
   maxOppUnplayedDevs: 4, resDiversity: 5, roadLength: 8,
+  prodResTypes: 5, hasAll5Res: 1, prodNumDiversity: 10, prodMinResPips: 5,
   ckScienceLv: 5, ckTradeLv: 5, ckPoliticsLv: 5,
   ckAqueduct: 1, ckActiveKnightStr: 4, ckTotalKnightStr: 5,
   ckCityWalls: 3, ckCommProd: 12, ckBarbarianRisk: 1.5,
@@ -578,6 +612,17 @@ function applySetupCompensation(game, rawFeaturesByPid) {
       }
       f.earlyProdTotal = f.prodTotal;
       f.earlyHandTotal = f.handTotal;
+      // 未配置分の資源種類・出目バリエーションも平均期待値で補完
+      if (placedCount === 0) {
+        f.prodResTypes = 4.2;
+        f.hasAll5Res = 0.35;
+        f.prodNumDiversity = 5.0;
+        f.prodMinResPips = 0.8;
+      } else if (placedCount === 1) {
+        f.prodResTypes = Math.min(5, (f.prodResTypes || 0) + 1.8);
+        f.hasAll5Res = f.prodResTypes >= 4.9 ? 0.5 : 0.25;
+        f.prodNumDiversity = Math.min(10, (f.prodNumDiversity || 0) + 2.5);
+      }
     }
     compFeatures[p.id] = f;
     virtualVps[p.id] = f.vp;
@@ -735,7 +780,9 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
   const mlp = mlpOverride !== undefined ? mlpOverride : (isCk && GLOBAL_CK_MLP ? GLOBAL_CK_MLP : GLOBAL_MLP);
   const useFeatureList = isCk ? CK_FEATURE_NAMES : FEATURE_NAMES;
   const mlpDim = mlp && mlp.W1 && mlp.W1[0] ? mlp.W1[0].length : 0;
-  const mlpFeatureList = mlpDim === CK_FEATURE_NAMES.length ? CK_FEATURE_NAMES : FEATURE_NAMES;
+  const mlpFeatureList = mlpDim === CK_FEATURE_NAMES.length
+    ? CK_FEATURE_NAMES
+    : (mlpDim === FEATURE_NAMES.length ? FEATURE_NAMES : null);
 
   const rawMap = {};
   for (const p of game.players) {
@@ -748,7 +795,7 @@ function predictWinProbs(game, weights = DEFAULT_VALUE_WEIGHTS, observerId = nul
     const f = featMap[p.id];
     if (!isSetup && f.vp >= winTarget) return { id: p.id, z: 30 };
     const zLin = dot(f, useWeights, useFeatureList);
-    const zNn = mlp ? mlpForward(featuresToVec(f, mlpFeatureList), mlp) : 0;
+    const zNn = (mlp && mlpFeatureList) ? mlpForward(featuresToVec(f, mlpFeatureList), mlp) : 0;
     const zDyn = computeDynamicLogitBonus(game, p, f, observerId);
     return { id: p.id, z: zLin + zNn + zDyn };
   });
