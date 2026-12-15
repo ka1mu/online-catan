@@ -31,7 +31,33 @@ function makePlayerId() {
   return 'p_' + crypto.randomBytes(6).toString('hex');
 }
 
+function getActiveRoomsList() {
+  const list = [];
+  for (const room of rooms.values()) {
+    const host = room.players.find((p) => p.id === room.hostId) || room.players[0];
+    list.push({
+      code: room.code,
+      hostName: host ? host.name : 'Host',
+      gameMode: room.gameMode || 'standard',
+      started: !!room.game,
+      finished: room.game?.phase === 'finished',
+      turnNumber: room.game?.turnNumber || 0,
+      players: room.players.map((p) => ({
+        name: p.name,
+        isBot: !!p.isBot,
+        connected: p.isBot ? true : !!p.socketId,
+      })),
+    });
+  }
+  return list;
+}
+
+function broadcastRoomsList() {
+  io.emit('rooms_list', getActiveRoomsList());
+}
+
 function broadcastRoom(room) {
+  broadcastRoomsList();
   const lobbyPayload = {
     code: room.code,
     hostId: room.hostId,
@@ -100,6 +126,11 @@ function scheduleBotIfNeeded(room, delayMs = 1200) {
 io.on('connection', (socket) => {
   let currentRoomCode = null;
   let currentPlayerId = null;
+
+  socket.emit('rooms_list', getActiveRoomsList());
+  socket.on('list_rooms', (_, cb) => {
+    cb?.({ ok: true, rooms: getActiveRoomsList() });
+  });
 
   socket.on('create_room', ({ name }, cb) => {
     const cleanName = String(name || '').trim().slice(0, 16);
@@ -201,6 +232,7 @@ io.on('connection', (socket) => {
         if (room.players.every((p) => p.isBot)) {
           if (room.botTimer) clearTimeout(room.botTimer);
           rooms.delete(currentRoomCode);
+          broadcastRoomsList();
         } else {
           broadcastRoom(room);
         }
@@ -533,6 +565,7 @@ io.on('connection', (socket) => {
     const anyHumanOnline = room.players.some((pl) => !pl.isBot && pl.socketId);
     if (!anyHumanOnline && !room.game) {
       rooms.delete(currentRoomCode);
+      broadcastRoomsList();
     } else {
       broadcastRoom(room);
     }

@@ -177,6 +177,9 @@
 
     const listeners = {};
     let channel = null;
+    let dirChannel = null;
+    let dirSubscribed = false;
+    let latestRoomsList = [];
     let isHost = false;
     let myId = null;
     let room = null;
@@ -187,6 +190,66 @@
       (listeners[ev] || []).forEach((fn) => fn(data));
     }
 
+    function buildRoomSummary(r) {
+      if (!r) return null;
+      const host = r.players.find((p) => p.id === r.hostId) || r.players[0];
+      return {
+        code: r.code,
+        hostName: host ? host.name : 'Host',
+        gameMode: r.gameMode || 'standard',
+        started: !!r.game,
+        finished: r.game?.phase === 'finished',
+        turnNumber: r.game?.turnNumber || 0,
+        players: r.players.map((p) => ({
+          name: p.name,
+          isBot: !!p.isBot,
+          connected: true,
+        })),
+      };
+    }
+
+    function syncDirRooms() {
+      if (!dirChannel) return;
+      try {
+        const state = dirChannel.presenceState() || {};
+        const byCode = new Map();
+        for (const entries of Object.values(state)) {
+          for (const item of entries || []) {
+            if (item && item.code) byCode.set(item.code, item);
+          }
+        }
+        latestRoomsList = [...byCode.values()];
+        fire('rooms_list', latestRoomsList);
+      } catch {}
+    }
+
+    function trackHostRoomInDir() {
+      if (!dirChannel || !dirSubscribed) return;
+      if (isHost && room) {
+        const summary = buildRoomSummary(room);
+        if (summary) dirChannel.track(summary).catch(() => {});
+      } else {
+        dirChannel.untrack().catch(() => {});
+      }
+    }
+
+    function initDirectoryChannel() {
+      const sb = getSupabase();
+      if (!sb || dirChannel) return;
+      try {
+        dirChannel = sb.channel('catan-active-rooms-v1', { config: { presence: { key: 'u_' + Math.random().toString(36).slice(2, 9) } } });
+        dirChannel.on('presence', { event: 'sync' }, syncDirRooms);
+        dirChannel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            dirSubscribed = true;
+            syncDirRooms();
+            trackHostRoomInDir();
+          }
+        });
+      } catch {}
+    }
+    initDirectoryChannel();
+
     function sendBroadcast(event, payload) {
       if (!channel) return;
       channel.send({ type: 'broadcast', event, payload }).catch(() => {});
@@ -194,6 +257,7 @@
 
     function hostBroadcastState() {
       if (!isHost || !room) return;
+      trackHostRoomInDir();
       if (room.game && room.game.phase === 'finished' && !room.matchFinishedLogged) {
         recordMatchFinish(room);
       }
@@ -465,11 +529,18 @@
           return;
         }
 
+        if (ev === 'list_rooms') {
+          syncDirRooms();
+          cb?.({ ok: true, rooms: latestRoomsList });
+          return;
+        }
+
         if (ev === 'leave_room') {
           if (isHost) {
             if (room && room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
             isHost = false;
             room = null;
+            trackHostRoomInDir();
           } else if (channel && myId) {
             sendBroadcast('rpc_req', { reqId: 'leave_' + Date.now(), event: 'leave_room', data: {}, senderId: myId });
           }

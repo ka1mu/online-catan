@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>オンラインカタン｜6桁ルーム対戦＆運カウンター</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E🏝️%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./style.css?v=mxozbygo" />
+  <link rel="stylesheet" href="./style.css?v=mxp0avxy" />
 </head>
 <body>
   <!-- トースト通知 -->
@@ -38,6 +38,16 @@
         <div class="join-row">
           <input id="input-code" type="text" inputmode="numeric" maxlength="6" placeholder="6桁の部屋コード" autocomplete="off" />
           <button id="btn-join-room" class="btn btn-emerald">参加する</button>
+        </div>
+      </div>
+
+      <div id="active-rooms-box" class="active-rooms-box">
+        <div class="active-rooms-header">
+          <span id="i18n-active-rooms-title">🟢 開催中のルーム</span>
+          <button id="btn-refresh-rooms" type="button" class="btn btn-sm btn-outline" style="padding:3px 8px;font-size:0.74rem" onclick="window._refreshActiveRooms()">🔄</button>
+        </div>
+        <div id="active-rooms-list" class="active-rooms-list">
+          <div class="active-rooms-empty">現在開催中のルームはありません</div>
         </div>
       </div>
 
@@ -225,9 +235,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./catan-engine.js?v=mxozbygo"></script>
-  <script src="./realtime-transport.js?v=mxozbygo"></script>
-  <script src="./i18n.js?v=mxozbygo"></script>
-  <script src="./app.js?v=mxozbygo"></script>
+  <script src="./catan-engine.js?v=mxp0avxy"></script>
+  <script src="./realtime-transport.js?v=mxp0avxy"></script>
+  <script src="./i18n.js?v=mxp0avxy"></script>
+  <script src="./app.js?v=mxp0avxy"></script>
 </body>
 </html>

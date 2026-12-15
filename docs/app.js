@@ -175,6 +175,8 @@
     setTxt('i18n-feat3', 'feat3');
     setTxt('i18n-feat4', 'feat4');
     if ($('btn-world-history')) $('btn-world-history').textContent = L('📊 世界の戦績＆対戦履歴', '📊 World Stats & Match Log', '📊 Estadísticas Mundiales e Historial');
+    if ($('i18n-active-rooms-title')) $('i18n-active-rooms-title').textContent = L('🟢 開催中のルーム', '🟢 Active Rooms', '🟢 Salas Activas');
+    if (typeof renderActiveRoomsList === 'function') renderActiveRoomsList();
     setTxt('i18n-lobby-title', 'lobbyTitle');
     setTxt('btn-copy-code', 'btnCopy');
     setTxt('i18n-lobby-sub', 'lobbySub');
@@ -425,11 +427,110 @@
   });
 
   // =========================================================================
-  // 画面1: 部屋作成・6桁コード参加
+  // 画面1: 部屋作成・6桁コード参加 ＆ 開催中ルーム一覧
   // =========================================================================
+  state.activeRooms = [];
+
+  // 保存済みプレイヤー名を自動復元
+  (() => {
+    const savedName = localStorage.getItem('catan_player_name');
+    if (savedName && $('input-name') && !$('input-name').value) {
+      $('input-name').value = savedName;
+    }
+  })();
+
+  function renderActiveRoomsList() {
+    const box = $('active-rooms-list');
+    if (!box) return;
+    const rooms = Array.isArray(state.activeRooms) ? state.activeRooms : [];
+    if (rooms.length === 0) {
+      box.innerHTML = `<div class="active-rooms-empty">${L('現在開催中のルームはありません', 'No active rooms right now', 'No hay salas activas en este momento')}</div>`;
+      return;
+    }
+    const modeLabel = (m) => {
+      if (m === 'ck') return L('⚔️騎士', '⚔️C&K', '⚔️C&C');
+      if (m === 'seafarers') return L('⛵航海者', '⛵Seafarers', '⛵Navegantes');
+      if (m === 'ck_seafarers') return L('⚔️⛵騎士×航海', '⚔️⛵C&K+SF', '⚔️⛵C&C+Nav');
+      return L('🏝️通常', '🏝️Standard', '🏝️Estándar');
+    };
+    box.innerHTML = rooms.map((r) => {
+      const code = escapeHtml(String(r.code || ''));
+      const hasSavedSeat = !!localStorage.getItem(`catan_pid_${r.code}`);
+      const statusCls = r.started ? 'playing' : 'waiting';
+      const statusTxt = r.finished
+        ? L('🏆終了', '🏆Ended', '🏆Fin')
+        : (r.started
+            ? L(`🎲対戦中 T${r.turnNumber || 1}`, `🎲Playing T${r.turnNumber || 1}`, `🎲En juego T${r.turnNumber || 1}`)
+            : L('🟢募集中', '🟢Waiting', '🟢Esperando'));
+      const pList = (r.players || []).map((p) => `${escapeHtml(p.name)}${p.isBot ? '🤖' : ''}`).join(', ');
+      const btnCls = hasSavedSeat ? 'btn-amber' : 'btn-emerald';
+      const btnTxt = hasSavedSeat
+        ? L('🔄 再入室', '🔄 Rejoin', '🔄 Volver')
+        : (r.started ? L('🔑 再入室', '🔑 Rejoin', '🔑 Entrar') : L('参加', 'Join', 'Unirse'));
+      return `
+        <div class="active-room-item">
+          <div class="active-room-info">
+            <div class="active-room-top">
+              <span class="active-room-code">#${code}</span>
+              <span>${modeLabel(r.gameMode)}</span>
+              <span class="active-room-badge ${statusCls}">${statusTxt}</span>
+              <span style="color:#94a3b8;font-size:0.7rem">(${(r.players || []).length}/4)</span>
+            </div>
+            <div class="active-room-players">${pList}</div>
+          </div>
+          <button type="button" class="btn btn-sm ${btnCls}" style="flex-shrink:0" onclick="window._quickJoinRoom('${code}')">${btnTxt}</button>
+        </div>`;
+    }).join('');
+  }
+
+  function joinRoomByCode(code, name) {
+    const cleanName = String(name || '').trim();
+    const cleanCode = String(code || '').replace(/\D/g, '');
+    if (!cleanName) {
+      $('input-name')?.focus();
+      return showToast(L('名前を入力してください', 'Please enter your name', 'Por favor ingresa tu nombre'));
+    }
+    if (cleanCode.length !== 6) {
+      return showToast(L('6桁の部屋コードを入力してください', 'Enter a 6-digit room code', 'Ingresa un código de 6 dígitos'));
+    }
+    localStorage.setItem('catan_player_name', cleanName);
+    const savedPidForRoom = localStorage.getItem(`catan_pid_${cleanCode}`) || undefined;
+    socket.emit('join_room', { code: cleanCode, name: cleanName, reconnectPlayerId: savedPidForRoom }, (res) => {
+      if (!res?.ok) return showToast(res?.error || L('参加に失敗しました', 'Failed to join room', 'Error al unirse'));
+      sessionStorage.setItem('catan_code', res.code);
+      sessionStorage.setItem('catan_pid', res.playerId);
+      localStorage.setItem(`catan_pid_${res.code}`, res.playerId);
+      showToast(res.rejoined ? L(`部屋 ${res.code} に再入室しました！`, `Rejoined room ${res.code}!`, `¡Volviste a la sala ${res.code}!`) : L(`部屋 ${res.code} に参加しました！`, `Joined room ${res.code}!`, `¡Te uniste a la sala ${res.code}!`), true);
+    });
+  }
+
+  window._quickJoinRoom = (code) => {
+    const nameEl = $('input-name');
+    const codeEl = $('input-code');
+    if (codeEl) codeEl.value = code;
+    const name = (nameEl?.value || '').trim() || localStorage.getItem('catan_player_name') || '';
+    if (name && nameEl && !nameEl.value) nameEl.value = name;
+    joinRoomByCode(code, name);
+  };
+
+  window._refreshActiveRooms = () => {
+    socket.emit('list_rooms', {}, (res) => {
+      if (res?.ok && Array.isArray(res.rooms)) {
+        state.activeRooms = res.rooms;
+        renderActiveRoomsList();
+      }
+    });
+  };
+
+  socket.on('rooms_list', (rooms) => {
+    state.activeRooms = Array.isArray(rooms) ? rooms : [];
+    renderActiveRoomsList();
+  });
+
   $('btn-create-room').addEventListener('click', () => {
     const name = $('input-name').value.trim();
-    if (!name) return showToast('名前を入力してください');
+    if (!name) return showToast(L('名前を入力してください', 'Please enter your name', 'Por favor ingresa tu nombre'));
+    localStorage.setItem('catan_player_name', name);
     socket.emit('create_room', { name }, (res) => {
       if (!res?.ok) return showToast(res?.error || '部屋の作成に失敗しました');
       sessionStorage.setItem('catan_code', res.code);
@@ -440,22 +541,12 @@
   });
 
   $('btn-join-room').addEventListener('click', () => {
-    const name = $('input-name').value.trim();
-    const code = $('input-code').value.replace(/\D/g, '');
-    if (!name) return showToast('名前を入力してください');
-    if (code.length !== 6) return showToast('6桁の部屋コードを入力してください');
-    const savedPidForRoom = localStorage.getItem(`catan_pid_${code}`) || undefined;
-    socket.emit('join_room', { code, name, reconnectPlayerId: savedPidForRoom }, (res) => {
-      if (!res?.ok) return showToast(res?.error || '参加に失敗しました');
-      sessionStorage.setItem('catan_code', res.code);
-      sessionStorage.setItem('catan_pid', res.playerId);
-      localStorage.setItem(`catan_pid_${res.code}`, res.playerId);
-      showToast(res.rejoined ? `部屋 ${res.code} に再入室しました！` : `部屋 ${res.code} に参加しました！`, true);
-    });
+    joinRoomByCode($('input-code').value, $('input-name').value);
   });
 
-  // リロード時の自動復帰
+  // リロード時の自動復帰＋開催中ルーム取得
   socket.on('connect', () => {
+    window._refreshActiveRooms();
     const savedCode = sessionStorage.getItem('catan_code');
     const savedPid = sessionStorage.getItem('catan_pid');
     if (savedCode && savedPid) {
@@ -695,6 +786,7 @@
     state.buildMode = null;
     closeModal();
     showScreen('home');
+    if (typeof window._refreshActiveRooms === 'function') window._refreshActiveRooms();
     showToast(L('🚪 部屋を抜けました（同じ名前・コードでいつでも再入室できます）', '🚪 Left the room (rejoin anytime with the same name & code)', '🚪 Saliste de la sala (puedes volver con el mismo nombre y código)'), true);
   }
   window._confirmLeaveRoom = executeLeaveRoom;
@@ -1847,10 +1939,14 @@
            ${luckSpan}
            ${p.luck.stolenFromCards > 0 ? `<span class="luck-tag luck-neg">🏴‍☠️${t('metaStolen')} ${p.luck.stolenFromCards}</span>` : ''}`;
 
+      const burstNeed = (g.phase === 'discard' && (g.pendingDiscards?.[p.id] || 0) > 0) ? g.pendingDiscards[p.id] : 0;
+      const isBurstPending = burstNeed > 0;
+      const burstBadge = isBurstPending ? `<span class="badge-burst">💥 -${burstNeed}</span>` : '';
+
       return `
-        <div class="player-card ${isActive ? 'active-turn' : ''}" style="border-left-color:${p.color.hex}">
+        <div class="player-card ${isBurstPending ? 'burst-pending' : (isActive ? 'active-turn' : '')}" style="border-left-color:${p.color.hex}">
           <div class="player-top">
-            <span>${escapeHtml(p.name)}${isSelf ? ' ⭐️' : ''}${p.isBot ? ' 🤖' : ''} ${badges}</span>
+            <span>${escapeHtml(p.name)}${isSelf ? ' ⭐️' : ''}${p.isBot ? ' 🤖' : ''} ${badges}${burstBadge}</span>
             <button type="button" class="player-vp ${isVpOpen ? 'vp-open' : ''}" onclick="window._toggleVpBreakdown('${p.id}')">🏆 ${isSelf || g.phase === 'finished' ? p.totalVP : p.publicVP} ${t('vpUnit')}${p.winProbPct !== null && p.winProbPct !== undefined ? ` <small style="opacity:0.85">(${p.winProbPct}%)</small>` : ''}</button>
           </div>
           ${vpBreakHtml}
