@@ -104,11 +104,11 @@ function captureInitialCityTerrains(game) {
 function mutateCkWeights(base, scale = 0.24) {
   const w = { ...base };
   const intKeys = {
-    bankTradeThreshold: [4, 8],
-    ckBarbarianAlertPos: [1, 6],
-    ckKnightDefenseTarget: [1, 4],
-    ckWallHandThreshold: [4, 8],
-    ckPromoteTarget: [1, 5],
+    bankTradeThreshold: [4, 7],
+    ckBarbarianAlertPos: [2, 5],
+    ckKnightDefenseTarget: [1, 2],
+    ckWallHandThreshold: [6, 9],
+    ckPromoteTarget: [1, 3],
   };
   for (const k of Object.keys(w)) {
     if (intKeys[k]) {

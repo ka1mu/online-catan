@@ -89,6 +89,7 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
   const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const isSetup = game.phase === 'setup_settlement';
   const isCkSecondCity = isCk && isSetup && game.setupStep >= game.players.length;
+  const isExistingOwn = !!(playerId && v.owner === playerId);
   const newNumbers = new Set();
   const vertexPipsByRes = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
 
@@ -114,23 +115,20 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
       terrains.add(h.terrain);
       if (vertexPipsByRes[h.terrain] !== undefined) vertexPipsByRes[h.terrain] += pips;
 
-      if (playerId && !ownedTerrains.has(h.terrain)) {
-        // 未所持資源を補完する価値（特に2つ目以降の配置で自給率を高める）
-        score += weights.diversityWeight * (isSetup ? 1.5 : 1.0);
+      if (playerId && !isExistingOwn && !ownedTerrains.has(h.terrain)) {
+        score += weights.diversityWeight * 0.9;
       }
-      // 出目バリエーション評価：重複数字を避け、異なる数字に広く分散させる
-      if (!ownedNumbers.has(h.number) && !newNumbers.has(h.number)) {
+      // 出目バリエーション評価：ピップ重みに比例した穏やかな分散ボーナス（高ピップを壊さない）
+      if (!isExistingOwn && !ownedNumbers.has(h.number) && !newNumbers.has(h.number)) {
         newNumbers.add(h.number);
-        score += (isSetup ? 0.35 : 0.18) * pips;
-      } else if (isSetup && ownedNumbers.has(h.number)) {
-        score -= 0.7;
+        score += (isSetup ? 0.12 : 0.06) * pips * weights.pipWeight;
       }
     }
   }
   score += terrains.size * weights.diversityWeight;
 
-  // 全5資源コンプリート＆初期配置シナジーボーナス
-  if (playerId) {
+  // 全5資源コンプリートボーナス（新規配置のみ・ピップ重みに比例させて高ピップと両立）
+  if (playerId && !isExistingOwn) {
     const combined = new Set([...ownedTerrains, ...terrains]);
     const hasGold = combined.has('gold');
     const stdCount = ['wood', 'brick', 'sheep', 'wheat', 'ore'].filter((r) => combined.has(r)).length;
@@ -138,24 +136,22 @@ function vertexScore(game, vid, weights = LEARNED.weights, playerId = null) {
     const prevStdCount = ['wood', 'brick', 'sheep', 'wheat', 'ore'].filter((r) => ownedTerrains.has(r)).length;
     const prevEffective = Math.min(5, prevStdCount + (ownedTerrains.has('gold') ? 1 : 0));
     if (effectiveTypes === 5 && prevEffective < 5) {
-      // 全5種類が揃う瞬間は超強力（自給自足で展開力が劇的に上がる）
-      score += isSetup ? 8.5 : 5.0;
-    } else if (isSetup && effectiveTypes === 4 && prevEffective < 4) {
-      score += 3.2;
+      const newlyAdded = ['wood', 'brick', 'sheep', 'wheat', 'ore'].filter((r) => !ownedTerrains.has(r) && vertexPipsByRes[r] > 0);
+      const minNewPips = newlyAdded.length > 0 ? Math.min(...newlyAdded.map((r) => vertexPipsByRes[r])) : 3;
+      score += (isSetup ? (1.2 + Math.min(1.5, minNewPips * 0.35)) : 1.5) * weights.pipWeight;
     }
-    // 騎士カタン2つ目初期配置：羊＋鉄＋麦が揃えば初回蛮族前に自力で騎士雇用＆活性化できる！
     if (isCkSecondCity && combined.has('sheep') && combined.has('ore') && combined.has('wheat')) {
-      score += 3.2;
+      score += 1.0 * weights.pipWeight;
     }
   }
 
-  // 港評価（専門港はその資源の生産力が高いほど高評価）
+  // 港評価（専門港はその資源の生産力に応じて穏やかに加点）
   if (v.harbor) {
     if (v.harbor.type === 'any') {
-      score += weights.harborWeight * 1.15;
+      score += weights.harborWeight;
     } else {
       const symPips = (ownedPipsByRes[v.harbor.type] || 0) + (vertexPipsByRes[v.harbor.type] || 0);
-      score += weights.harborWeight * 0.4 + symPips * 0.45;
+      score += weights.harborWeight * (0.6 + Math.min(1.2, symPips * 0.12));
     }
   }
   // 航海者版：新島ボーナス(+2VP)対象は超優先、初期配置では海へ出られる沿岸拠点を評価
