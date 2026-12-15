@@ -1985,6 +1985,8 @@ class CatanGame {
     this.phase = 'pre_roll';
     this.devCardPlayedThisTurn = false;
     this.addLog(`➡️ ${this.currentPlayer().name} のターンです。`);
+    // 公式ルール：他人のターン中に規定勝利点へ到達していた場合、自分のターン開始時に即勝利！
+    this.checkVictory();
   }
 
   // ---------------------------------------------------------------------------

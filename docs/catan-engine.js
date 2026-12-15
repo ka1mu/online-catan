@@ -9060,6 +9060,8 @@ class CatanGame {
     this.phase = 'pre_roll';
     this.devCardPlayedThisTurn = false;
     this.addLog(`➡️ ${this.currentPlayer().name} のターンです。`);
+    // 公式ルール：他人のターン中に規定勝利点へ到達していた場合、自分のターン開始時に即勝利！
+    this.checkVictory();
   }
 
   // ---------------------------------------------------------------------------
@@ -10979,7 +10981,7 @@ function buildSmartProgressOptions(game, cur, pc) {
 }
 
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
-function tryGoalBankTrade(game, cur, w) {
+function tryGoalBankTrade(game, cur, w, urgentBarbOnly = false) {
   const ratios = game.getTradeRatios(cur.id);
   const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
   const handTotal = game.getPlayerHandCount(cur);
@@ -11002,20 +11004,42 @@ function tryGoalBankTrade(game, cur, w) {
   const targets = [];
   const validCities = game.getValidCities(cur.id);
   const validSettles = game.getValidSettlements(cur.id);
-  if (validCities.length > 0) targets.push(BUILD_COSTS.city);
-  if (validSettles.length > 0) targets.push(BUILD_COSTS.settlement);
-  if (!isCk && game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
-  if (isCk && myCitiesCount > 0 && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit - 1) {
-    targets.push({ brick: 2 });
-  }
-  if (game.isSeafarers && cur.shipsLeft > 0) {
-    const validShips = game.getValidShips(cur.id);
-    if (validShips.length > 0 && validShips.some((eid) => scoreShipEdge(game, cur, eid) >= 35)) {
-      targets.push(BUILD_COSTS.ship);
+  // 騎士カタン：蛮族襲来が近く、自分の活性騎士が不足している場合は騎士活性化(麦)・雇用(羊+鉄)を最優先で銀行貿易！
+  if (isCk) {
+    const myHasVulnCityT = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis);
+    const totalCitiesT = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
+    const totalActiveT = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
+    const myActiveStrT = game._getActiveKnightStrength(cur.id);
+    const minActiveStrT = Math.min(...game.players.map((pl) => game._getActiveKnightStrength(pl.id)));
+    const barbUrgentT = myHasVulnCityT && (
+      (game.ck.barbarianPos >= 2 && myActiveStrT === 0) ||
+      (game.ck.barbarianPos >= 3 && (totalActiveT < totalCitiesT || myActiveStrT <= minActiveStrT))
+    );
+    if (barbUrgentT) {
+      const hasInactiveK = game.board.vertices.some((v) => v.knight && v.knight.owner === cur.id && !v.knight.active);
+      if (hasInactiveK) {
+        targets.push({ wheat: 1 });
+      } else if ((cur.knightsLeft?.[1] || 0) > 0 && game.getValidFreeKnightSpots(cur.id).length > 0) {
+        targets.push({ sheep: 1, ore: 1 });
+      }
     }
   }
-  if (game.getValidRoads(cur.id).length > 0 && (validSettles.length === 0 || (cur.longestRoadLength || 0) >= 4)) {
-    targets.push(BUILD_COSTS.road);
+  if (!urgentBarbOnly) {
+    if (validCities.length > 0) targets.push(BUILD_COSTS.city);
+    if (validSettles.length > 0) targets.push(BUILD_COSTS.settlement);
+    if (!isCk && game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
+    if (isCk && myCitiesCount > 0 && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit) {
+      targets.push({ brick: 2 });
+    }
+    if (game.isSeafarers && cur.shipsLeft > 0) {
+      const validShips = game.getValidShips(cur.id);
+      if (validShips.length > 0 && validShips.some((eid) => scoreShipEdge(game, cur, eid) >= 35)) {
+        targets.push(BUILD_COSTS.ship);
+      }
+    }
+    if (game.getValidRoads(cur.id).length > 0 && (validSettles.length === 0 || (cur.longestRoadLength || 0) >= 4)) {
+      targets.push(BUILD_COSTS.road);
+    }
   }
 
   for (const cost of targets) {
@@ -11036,7 +11060,7 @@ function tryGoalBankTrade(game, cur, w) {
   }
 
   // 7バースト回避のための余剰トレード（資源＋交易品の合計が上限超過／閾値以上なら圧縮！）
-  if (handTotal > handLimit || totalCards(cur.resources) >= w.bankTradeThreshold) {
+  if (!urgentBarbOnly && (handTotal > handLimit || totalCards(cur.resources) >= w.bankTradeThreshold)) {
     const sortedGive = tradableGiveKeys
       .filter((give) => {
         const have = game._getCardCount(cur, give);
@@ -11513,21 +11537,32 @@ function stepBot(game, weightsByPlayerId = null) {
 
     // 騎士カタン（Cities & Knights）専用アクション
     if ((game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers')) {
-      // 0. 緊急蛮族防衛：襲来が近い(barbarianPos >= 3、または自分の活性騎士0でbarbarianPos >= 2)ときに全体防衛不足または自分が最低戦力なら最優先で騎士を活性化・雇用！
+      // 0. 緊急蛮族防衛：初回の蛮族襲来で初期都市を失うのは致命的！
+      //    barbarianPos >= 1 で騎士0体、barbarianPos >= 2 で活性戦力0、または barbarianPos >= 3 で全体防衛不足/最低戦力なら最優先で騎士を活性化・雇用・昇格！
       const totalCities = game.board.vertices.filter((v) => v.owner && v.building === 'city').length;
       const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
       const myActiveStr = game._getActiveKnightStrength(cur.id);
+      const myTotalKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner === cur.id).length;
       const minActiveStr = Math.min(...game.players.map((pl) => game._getActiveKnightStrength(pl.id)));
       const myHasVulnCity = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis);
       const barbarianUrgent = myHasVulnCity && (
         (game.ck.barbarianPos >= 3 && (totalActive < totalCities || myActiveStr <= minActiveStr)) ||
-        (game.ck.barbarianPos >= 2 && myActiveStr === 0)
+        (game.ck.barbarianPos >= 2 && myActiveStr === 0) ||
+        (game.ck.barbarianPos >= 1 && myTotalKnights === 0)
       );
       if (barbarianUrgent) {
         const actUrgent = game.getValidActivateKnights(cur.id);
         if (actUrgent.length > 0) { game.activateKnight(cur.id, actUrgent[0]); return true; }
         const hireUrgent = game.getValidKnightSpots(cur.id);
         if (hireUrgent.length > 0) { game.buildKnight(cur.id, hireUrgent[0]); return true; }
+        if (game.ck.barbarianPos >= 4 && totalActive < totalCities) {
+          const promUrgent = game.getValidPromoteKnights(cur.id);
+          if (promUrgent.length > 0) { game.promoteKnight(cur.id, promUrgent[0]); return true; }
+        }
+        // 資源が足りず騎士を用意できない場合は、他の建設に資源を使う前に銀行貿易で確保を試みる
+        if (game.ck.barbarianPos >= 2 && (myActiveStr === 0 || (game.ck.barbarianPos >= 4 && myActiveStr <= minActiveStr && totalActive < totalCities))) {
+          if (tryGoalBankTrade(game, cur, w, true)) return true;
+        }
       }
 
       // 0.5. 都市0個リカバリー：蛮族で都市を失って0個になった場合は交易品が止まるため、都市建設を最優先！
@@ -11614,11 +11649,24 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2.5 都市化（開拓地→都市）は交易品産出の要なので、騎士雇用や街道より優先！
+      // 2.5 都市化（開拓地→都市）は交易品産出の要なので、非緊急の騎士や街道より優先！
       const ckCitiesNow = game.getValidCities(cur.id);
       if (ckCitiesNow.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
         ckCitiesNow.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
         game.buildCity(cur.id, ckCitiesNow[0]);
+        return true;
+      }
+      // 2.6 開拓地建設：置ける場所と資源があるなら非緊急の騎士昇格/城壁/温存より優先して即建設！
+      //     （ただし蛮族襲来が迫っていて自分の活性騎士が0のときは防衛優先）
+      const ckSettlesNow = game.getValidSettlements(cur.id);
+      if (ckSettlesNow.length > 0 && hasResources(cur.resources, BUILD_COSTS.settlement) && !(myHasVulnCity && myActiveStr === 0 && game.ck.barbarianPos >= 3)) {
+        const discSetCk = new Set(cur.discoveredIslands || []);
+        ckSettlesNow.sort((a, b) => {
+          const newA = (game.isSeafarers && (game.board.vertices[a]?.islandIds || []).some((id) => id >= 0 && !discSetCk.has(id))) ? 100 : 0;
+          const newB = (game.isSeafarers && (game.board.vertices[b]?.islandIds || []).some((id) => id >= 0 && !discSetCk.has(id))) ? 100 : 0;
+          return (newB + vertexScore(game, b, w, cur.id)) - (newA + vertexScore(game, a, w, cur.id));
+        });
+        game.buildSettlement(cur.id, ckSettlesNow[0]);
         return true;
       }
       // 3. 蛮族防衛＆盗賊対策：騎士の活性化・昇格・雇用・移動（都市0個で再建中なら新規雇用は控えめに）
@@ -11655,9 +11703,11 @@ function stepBot(game, weightsByPlayerId = null) {
           return true;
         }
       }
-      // 4. 手札が多いなら城壁建設（バースト上限+2）
+      // 4. 手札が多いなら城壁建設（バースト上限+2。ただし開拓地予定地がなく街道を伸ばしたい序盤は煉瓦を温存）
       const wallV = game.getValidCityWalls(cur.id);
-      if (wallV.length > 0 && game.getPlayerHandCount(cur) >= (w.ckWallHandThreshold || 6)) {
+      const handNowCk = game.getPlayerHandCount(cur);
+      const wallLimitCk = 7 + (cur.cityWalls || 0) * 2;
+      if (wallV.length > 0 && handNowCk >= Math.max(w.ckWallHandThreshold || 6, wallLimitCk - 1)) {
         game.buildCityWall(cur.id, wallV[0]);
         return true;
       }
@@ -11879,13 +11929,22 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     }
 
-    // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/発展カードが建つ時）
+    // ボット同士のプレイヤー間交換（1ターン最大1回、あと1枚で都市/開拓地/蛮族防衛騎士/発展カードが建つ時）
     const tradeTurnKey = `${game.turnNumber}:${cur.id}`;
     if (!game.activeTrade && game._lastBotTradeTurn !== tradeTurnKey) {
       const goals = [];
+      if (isCkMain) {
+        const myHasVulnCityP = game.board.vertices.some((v) => v.owner === cur.id && v.building === 'city' && !v.metropolis);
+        const myActiveStrP = game._getActiveKnightStrength(cur.id);
+        if (myHasVulnCityP && myActiveStrP === 0 && game.ck.barbarianPos >= 2) {
+          const hasInactiveKP = game.board.vertices.some((v) => v.knight && v.knight.owner === cur.id && !v.knight.active);
+          if (hasInactiveKP) goals.push({ wheat: 1 });
+          else if ((cur.knightsLeft?.[1] || 0) > 0 && game.getValidFreeKnightSpots(cur.id).length > 0) goals.push({ sheep: 1, ore: 1 });
+        }
+      }
       if (cities.length > 0) goals.push(BUILD_COSTS.city);
       if (settlements.length > 0) goals.push(BUILD_COSTS.settlement);
-      if (game.devDeck.length > 0) goals.push(BUILD_COSTS.devCard);
+      if (!isCkMain && game.devDeck.length > 0) goals.push(BUILD_COSTS.devCard);
       for (const cost of goals) {
         const missing = RESOURCES.filter((r) => cur.resources[r] < (cost[r] || 0));
         if (missing.length === 1) {
