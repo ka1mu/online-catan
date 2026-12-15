@@ -3440,13 +3440,23 @@ class CatanGame {
       luckStats: {
         totalRolls: this.totalRolls,
         diceCounts: this.diceCounts,
-        rollHistory: this.rollHistory.slice(-20),
+        rollHistory: this.rollHistory.slice(-15),
         turningPoints: [...this.turningPoints]
           .sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct))
           .slice(0, 8),
-        winProbHistory: (isFinished || this.showWinProbInGame) ? this.winProbHistory : [],
+        winProbHistory: (() => {
+          if (!isFinished && !this.showWinProbInGame) return [];
+          const src = this.winProbHistory || [];
+          // 通信パケット肥大化によるリアルタイム欠落を防ぐため、60点超は間引き（先頭・末尾は必ず保持）
+          if (src.length <= 60) return src;
+          const out = [src[0]];
+          const step = (src.length - 1) / 58;
+          for (let i = 1; i < 58; i++) out.push(src[Math.round(i * step)]);
+          out.push(src[src.length - 1]);
+          return out;
+        })(),
       },
-      reviewMoments: (isFinished || this.showWinProbInGame) ? this.reviewMoments : [],
+      reviewMoments: isFinished ? this.reviewMoments : [],
       learnedValueWeights: VALUE_WEIGHTS,
       liveAssist: (
         (this.phase === 'discard' && this.pendingDiscards[viewerId] > 0) ||

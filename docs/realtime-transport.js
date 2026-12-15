@@ -336,6 +336,7 @@
           connected: true,
         })),
       };
+      let guestIdx = 0;
       for (const p of room.players) {
         if (p.isBot) continue;
         const packet = {
@@ -347,7 +348,10 @@
         if (p.id === myId) {
           try { fire('room_update', packet); } catch (e) { console.error('[UI]', e); }
         } else {
-          sendBroadcast('room_update', packet);
+          const delay = guestIdx * 45;
+          guestIdx += 1;
+          if (delay === 0) sendBroadcast('room_update', packet);
+          else setTimeout(() => sendBroadcast('room_update', packet), delay);
         }
       }
     }
@@ -470,9 +474,13 @@
             if (data.reconnectPlayerId) {
               const ex = room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot);
               if (ex) {
-                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true, snapshot: buildPacketForPlayer(room, ex.id) };
+                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true };
                 sendBroadcast('rpc_res', { reqId, res });
-                setTimeout(hostBroadcastState, 180);
+                setTimeout(() => {
+                  const pkt = buildPacketForPlayer(room, ex.id);
+                  if (pkt) sendBroadcast('room_update', pkt);
+                }, 80);
+                setTimeout(hostBroadcastState, 420);
                 scheduleBot();
                 return;
               }
@@ -482,9 +490,13 @@
             // 同じ名前の既存非Botプレイヤーがいれば、ロビーでも試合中でも元の席へ再入室を許可！
             const sameName = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId);
             if (sameName) {
-              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true, snapshot: buildPacketForPlayer(room, sameName.id) };
+              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true };
               sendBroadcast('rpc_res', { reqId, res });
-              setTimeout(hostBroadcastState, 180);
+              setTimeout(() => {
+                const pkt = buildPacketForPlayer(room, sameName.id);
+                if (pkt) sendBroadcast('room_update', pkt);
+              }, 80);
+              setTimeout(hostBroadcastState, 420);
               scheduleBot();
               return;
             }
@@ -492,9 +504,9 @@
             if (room.players.length >= 4) throw new Error('この部屋は満員（4人）です');
             const newId = makeId();
             room.players.push({ id: newId, name: cleanName, isBot: false });
-            res = { ok: true, code: room.code, playerId: newId, snapshot: buildPacketForPlayer(room, newId) };
+            res = { ok: true, code: room.code, playerId: newId };
             sendBroadcast('rpc_res', { reqId, res });
-            setTimeout(hostBroadcastState, 180);
+            setTimeout(hostBroadcastState, 120);
             return;
           } else if (event === 'sync_state') {
             res = { ok: true, snapshot: buildPacketForPlayer(room, senderId) };

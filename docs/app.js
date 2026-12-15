@@ -11,20 +11,20 @@
   const isCkGame = (g) => !!(g && (g.isCk || g.mode === 'ck' || g.mode === 'ck_seafarers'));
   const isSfGame = (g) => !!(g && (g.isSeafarers || g.mode === 'seafarers' || g.mode === 'ck_seafarers'));
   const RES_META = {
-    wood:   { name: '木材', short: '木', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
-    brick:  { name: 'レンガ', short: '煉', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
-    sheep:  { name: '羊毛', short: '羊', icon: '🐑', color: '#52b788', hexFill: '#7bc47f' },
-    wheat:  { name: '小麦', short: '麦', icon: '🌾', color: '#d4a017', hexFill: '#e9c46a' },
-    ore:    { name: '鉄鉱石', short: '鉄', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
+    wood: { name: '木材', short: '木', icon: '🌲', color: '#2d6a4f', hexFill: '#2f6f4e' },
+    brick: { name: 'レンガ', short: '煉', icon: '🧱', color: '#b5443a', hexFill: '#c45b42' },
+    sheep: { name: '羊毛', short: '羊', icon: '🐑', color: '#52b788', hexFill: '#7bc47f' },
+    wheat: { name: '小麦', short: '麦', icon: '🌾', color: '#d4a017', hexFill: '#e9c46a' },
+    ore: { name: '鉄鉱石', short: '鉄', icon: '⛰️', color: '#64748b', hexFill: '#7a8796' },
     desert: { name: '砂漠', short: '砂', icon: '🏜️', color: '#c2a878', hexFill: '#d9c398' },
-    sea:    { name: '海', short: '海', icon: '🌊', color: '#0369a1', hexFill: '#0c4a6e' },
-    gold:   { name: '黄金の川', short: '金', icon: '🪙', color: '#b45309', hexFill: '#d97706' },
-    fog:    { name: '霧の島', short: '霧', icon: '🌫️', color: '#475569', hexFill: '#64748b' },
+    sea: { name: '海', short: '海', icon: '🌊', color: '#0369a1', hexFill: '#0c4a6e' },
+    gold: { name: '黄金の川', short: '金', icon: '🪙', color: '#b45309', hexFill: '#d97706' },
+    fog: { name: '霧の島', short: '霧', icon: '🌫️', color: '#475569', hexFill: '#64748b' },
   };
   const COMM_META = {
     cloth: { name: '布', short: '布', icon: '🧣', color: '#ca8a04' },
     paper: { name: '紙', short: '紙', icon: '📜', color: '#059669' },
-    coin:  { name: '貨幣', short: '貨', icon: '🪙', color: '#52657a' },
+    coin: { name: '貨幣', short: '貨', icon: '🪙', color: '#52657a' },
   };
   const cardMeta = (k) => {
     const base = RES_META[k] || COMM_META[k] || { name: k, short: k, icon: '🃏', color: '#475569' };
@@ -54,16 +54,16 @@
   const activeCardKeys = () => (isCkGame(state.game) ? [...RESOURCES, ...COMMODITIES] : RESOURCES);
   const CK_EVENT_ICONS = {
     barbarian: { icon: '⛵', label: '蛮族前進！', bg: '#1e293b' },
-    trade:     { icon: '🟡', label: '商業（布）', bg: '#854d0e' },
-    science:   { icon: '🟢', label: '科学（紙）', bg: '#065f46' },
-    politics:  { icon: '🔵', label: '政治（貨幣）', bg: '#1e3a8a' },
+    trade: { icon: '🟡', label: '商業（布）', bg: '#854d0e' },
+    science: { icon: '🟢', label: '科学（紙）', bg: '#065f46' },
+    politics: { icon: '🔵', label: '政治（貨幣）', bg: '#1e3a8a' },
   };
   const CK_TRACK_UI = [
-    { key: 'trade',    name: '商業', icon: '🟡', comm: 'cloth', lv3: '交易品2:1交換' },
-    { key: 'science',  name: '科学', icon: '🟢', comm: 'paper', lv3: '水道橋（出目外れで+1資源）' },
-    { key: 'politics', name: '政治', icon: '🔵', comm: 'coin',  lv3: '強騎士(Lv3)解禁' },
+    { key: 'trade', name: '商業', icon: '🟡', comm: 'cloth', lv3: '交易品2:1交換' },
+    { key: 'science', name: '科学', icon: '🟢', comm: 'paper', lv3: '水道橋（出目外れで+1資源）' },
+    { key: 'politics', name: '政治', icon: '🔵', comm: 'coin', lv3: '強騎士(Lv3)解禁' },
   ];
-  const DICE_PIPS = { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:5, 9:4, 10:3, 11:2, 12:1 };
+  const DICE_PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
 
   let state = {
     lobby: null,
@@ -368,7 +368,7 @@
           diceLandTimer = null;
           state.diceRolling = false;
           if (state.game) {
-            try { renderAll(); } catch (_) {}
+            try { renderAll(); } catch (_) { }
             checkAutoModals();
           }
         }, 550);
@@ -460,8 +460,8 @@
       const statusTxt = r.finished
         ? L('🏆終了', '🏆Ended', '🏆Fin')
         : (r.started
-            ? L(`🎲対戦中 T${r.turnNumber || 1}`, `🎲Playing T${r.turnNumber || 1}`, `🎲En juego T${r.turnNumber || 1}`)
-            : L('🟢募集中', '🟢Waiting', '🟢Esperando'));
+          ? L(`🎲対戦中 T${r.turnNumber || 1}`, `🎲Playing T${r.turnNumber || 1}`, `🎲En juego T${r.turnNumber || 1}`)
+          : L('🟢募集中', '🟢Waiting', '🟢Esperando'));
       const pList = (r.players || []).map((p) => `${escapeHtml(p.name)}${p.isBot ? '🤖' : ''}`).join(', ');
       const btnCls = hasSavedSeat ? 'btn-amber' : 'btn-emerald';
       const btnTxt = hasSavedSeat
@@ -554,7 +554,7 @@
         }
         state.activeRooms = [...merged.values()];
         renderActiveRoomsList();
-      } catch {}
+      } catch { }
     }
   };
 
@@ -605,7 +605,7 @@
       if (urlCode && /^\d{6}$/.test(urlCode) && $('input-code')) {
         $('input-code').value = urlCode;
       }
-    } catch {}
+    } catch { }
   })();
 
   $('btn-copy-code').addEventListener('click', () => {
@@ -832,7 +832,7 @@
   }
 
   function executeLeaveRoom() {
-    try { socket.emit('leave_room', {}, () => {}); } catch {}
+    try { socket.emit('leave_room', {}, () => { }); } catch { }
     sessionStorage.removeItem('catan_code');
     sessionStorage.removeItem('catan_pid');
     resetMatchUiState();
@@ -1546,8 +1546,8 @@
               <g transform="translate(${v.x},${v.y})" pointer-events="none">
                 <circle r="19" fill="rgba(52,211,153,0.32)" stroke="#34d399" stroke-width="3" stroke-dasharray="4 3" />
                 ${isInitialCity
-                  ? `<polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" opacity="0.88" />`
-                  : `<polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" opacity="0.88" />`}
+                ? `<polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.6" opacity="0.88" />`
+                : `<polygon points="0,-13 12,-3 12,11 -12,11 -12,-3" fill="${myPl.color.hex}" stroke="${strokeCol}" stroke-width="2.4" opacity="0.88" />`}
               </g>`;
           }
         } else if (state.pendingConfirm.type === 'setup_road' && g.phase === 'setup_road') {
@@ -1954,33 +1954,33 @@
         </span>`;
       const resChipsHtml = p.resources
         ? RESOURCES.map((r) => {
-            const c = p.resources[r] || 0;
-            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${rName(r)}"><span>${RES_META[r].icon}${rShort(r)}</span><span class="cnt">${c}</span></span>`;
-          }).join('')
+          const c = p.resources[r] || 0;
+          return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${RES_META[r].color}" title="${rName(r)}"><span>${RES_META[r].icon}${rShort(r)}</span><span class="cnt">${c}</span></span>`;
+        }).join('')
         : '';
       const commChipsHtml = isCkGame(g) && p.commodities
         ? COMMODITIES.map((cm) => {
-            const c = p.commodities[cm] || 0;
-            const m = cardMeta(cm);
-            return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${m.color}" title="${m.name}"><span>${m.icon}${m.short}</span><span class="cnt">${c}</span></span>`;
-          }).join('')
+          const c = p.commodities[cm] || 0;
+          const m = cardMeta(cm);
+          return `<span class="res-chip res-chip-sm ${c === 0 ? 'zero' : ''}" style="background:${m.color}" title="${m.name}"><span>${m.icon}${m.short}</span><span class="cnt">${c}</span></span>`;
+        }).join('')
         : '';
 
       const isMyTurnNow = g.currentPlayerId === state.me.id;
       const myUnplayedDevs = isSelf ? (p.devCards || []).filter((c) => !c.played) : [];
       const myDevHtml = isSelf && myUnplayedDevs.length > 0
         ? `<div class="player-dev-row">${myUnplayedDevs.map((c) => {
-            const canUse = isMyTurnNow && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
-            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._openDevCardDetail(${c.id})">${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}</button>`;
-          }).join('')}</div>`
+          const canUse = isMyTurnNow && (g.phase === 'pre_roll' || g.phase === 'main') && c.canPlay;
+          return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._openDevCardDetail(${c.id})">${c.meta.icon}${c.meta.name}${canUse ? '★' : ''}</button>`;
+        }).join('')}</div>`
         : '';
       const myProgHtml = isCkGame(g) && isSelf && (p.progressCards || []).length > 0
         ? `<div class="player-dev-row">${p.progressCards.map((c) => {
-            const canUse = isMyTurnNow && (c.type === 'alchemist' ? g.phase === 'pre_roll' : g.phase === 'main');
-            const trIcon = c.track === 'trade' ? '🟡' : (c.track === 'science' ? '🟢' : '🔵');
-            const info = ckCardInfo(c);
-            return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(info.desc)}">${trIcon}${info.icon}${escapeHtml(info.name)}${canUse ? '★' : ''}</button>`;
-          }).join('')}</div>`
+          const canUse = isMyTurnNow && (c.type === 'alchemist' ? g.phase === 'pre_roll' : g.phase === 'main');
+          const trIcon = c.track === 'trade' ? '🟡' : (c.track === 'science' ? '🟢' : '🔵');
+          const info = ckCardInfo(c);
+          return `<button type="button" class="dev-pill ${canUse ? 'playable' : ''}" onclick="window._playProgressCard(${c.id})" title="${escapeHtml(info.desc)}">${trIcon}${info.icon}${escapeHtml(info.name)}${canUse ? '★' : ''}</button>`;
+        }).join('')}</div>`
         : '';
 
       const pByTr = p.progressCardsByTrack || { trade: 0, science: 0, politics: 0 };
@@ -3287,14 +3287,14 @@
       const tabsHtml = targetIds.length > 1
         ? `<div class="steal-target-tabs">
             ${targetIds.map((tid) => {
-              const p = g.players.find((pl) => pl.id === tid);
-              const aiPct = stealAssistMap.get(tid);
-              return `<button class="btn btn-sm ${tid === selectedTargetId ? 'btn-primary' : 'btn-outline'}"
+          const p = g.players.find((pl) => pl.id === tid);
+          const aiPct = stealAssistMap.get(tid);
+          return `<button class="btn btn-sm ${tid === selectedTargetId ? 'btn-primary' : 'btn-outline'}"
                 ${pickedIdx >= 0 ? 'disabled' : ''}
                 onclick="window._selectStealTarget('${tid}')">
                 👤 ${escapeHtml(p.name)}（${p.resourceCount}枚）${aiPct ? ` <strong style="color:#6ee7b7">🤖${aiPct}%</strong>` : ''}
               </button>`;
-            }).join('')}
+        }).join('')}
           </div>`
         : `<p class="muted" style="margin-bottom:6px">対象：<strong>${escapeHtml(target?.name || '')}</strong>（手札 ${target?.resourceCount || 0}枚）</p>`;
 
@@ -4807,10 +4807,10 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         const tableRows = filtered.length === 0
           ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:16px">${L('完走した戦績データがまだありません', 'No finished match stats yet', 'Aún no hay estadísticas terminadas')}</td></tr>`
           : filtered.map((s, idx) => {
-              const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
-              const lk = Number(s.avg_luck) || 0;
-              const lkStr = `${lk >= 0 ? '+' : ''}${lk}`;
-              return `
+            const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+            const lk = Number(s.avg_luck) || 0;
+            const lkStr = `${lk >= 0 ? '+' : ''}${lk}`;
+            return `
                 <tr style="border-bottom:1px solid rgba(148,163,184,0.16)">
                   <td style="padding:6px 4px;white-space:nowrap">${medal} ${s.is_bot ? '🤖' : '👤'}<strong>${escapeHtml(s.player_name)}</strong></td>
                   <td style="padding:6px 4px;text-align:right">${s.games}</td>
@@ -4819,7 +4819,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
                   <td style="padding:6px 4px;text-align:right">${s.avg_vp}<small class="muted">(${s.max_vp})</small></td>
                   <td style="padding:6px 4px;text-align:right;color:${lk >= 0 ? '#6ee7b7' : '#fca5a5'}">${lkStr}</td>
                 </tr>`;
-            }).join('');
+          }).join('');
         bodyHtml = `
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
             <input id="wh-search-input" name="wh-search" type="text" placeholder="${L('🔍 プレイヤー名で検索...', '🔍 Search player name...', '🔍 Buscar jugador...')}" value="${escapeHtml(searchQuery)}" oninput="window._whSearch(this.value)" style="flex:1;min-width:140px;padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.7);color:#f8fafc;font-size:0.8rem" />
@@ -4903,24 +4903,24 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
         const listHtml = filteredRows.length === 0
           ? `<p class="muted" style="font-size:0.84rem;text-align:center;padding:14px 0">${L('まだ記録された試合がありません', 'No matches recorded yet', 'Aún no hay partidas registradas')}</p>`
           : filteredRows.slice(0, 60).map((r) => {
-              const modeTag = r.mode === 'ck_seafarers'
-                ? L('⚔️⛵騎士×航海', '⚔️⛵C&K×SF', '⚔️⛵C&C×Nav')
-                : (r.mode === 'seafarers' ? L('⛵航海者', '⛵Seafarers', '⛵Navegantes') : (r.mode === 'ck' ? L('⚔️騎士', '⚔️C&K', '⚔️C&C') : L('🏝️通常', '🏝️Standard', '🏝️Estándar')));
-              const startedMs = new Date(r.started_at || r.created_at || 0).getTime();
-              const isRecentLive = r.status !== 'finished' && startedMs > 0 && (Date.now() - startedMs) < 3 * 3600 * 1000;
-              const cleanRoomCode = String(r.room_code || '').replace(/\D/g, '').slice(0, 6);
-              const rejoinBtn = isRecentLive && cleanRoomCode.length === 6
-                ? ` <button type="button" class="btn btn-sm btn-emerald" style="padding:1px 7px;font-size:0.72rem;margin-left:6px" onclick="window._quickJoinRoom('${cleanRoomCode}')">${L('🔑 再入室', '🔑 Rejoin', '🔑 Entrar')} #${cleanRoomCode}</button>`
-                : '';
-              const statusTag = r.status === 'finished'
-                ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
-                : (isRecentLive
-                    ? `<span style="color:#34d399;font-weight:800">${L('🟢 対戦中', '🟢 In Progress', '🟢 En curso')}</span>${rejoinBtn}`
-                    : `<span style="color:#94a3b8">${L('⏸️ 未完了', '⏸️ Unfinished', '⏸️ Sin terminar')}</span>`);
-              const pls = Array.isArray(r.players)
-                ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join(' · ')
-                : '';
-              return `
+            const modeTag = r.mode === 'ck_seafarers'
+              ? L('⚔️⛵騎士×航海', '⚔️⛵C&K×SF', '⚔️⛵C&C×Nav')
+              : (r.mode === 'seafarers' ? L('⛵航海者', '⛵Seafarers', '⛵Navegantes') : (r.mode === 'ck' ? L('⚔️騎士', '⚔️C&K', '⚔️C&C') : L('🏝️通常', '🏝️Standard', '🏝️Estándar')));
+            const startedMs = new Date(r.started_at || r.created_at || 0).getTime();
+            const isRecentLive = r.status !== 'finished' && startedMs > 0 && (Date.now() - startedMs) < 3 * 3600 * 1000;
+            const cleanRoomCode = String(r.room_code || '').replace(/\D/g, '').slice(0, 6);
+            const rejoinBtn = isRecentLive && cleanRoomCode.length === 6
+              ? ` <button type="button" class="btn btn-sm btn-emerald" style="padding:1px 7px;font-size:0.72rem;margin-left:6px" onclick="window._quickJoinRoom('${cleanRoomCode}')">${L('🔑 再入室', '🔑 Rejoin', '🔑 Entrar')} #${cleanRoomCode}</button>`
+              : '';
+            const statusTag = r.status === 'finished'
+              ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
+              : (isRecentLive
+                ? `<span style="color:#34d399;font-weight:800">${L('🟢 対戦中', '🟢 In Progress', '🟢 En curso')}</span>${rejoinBtn}`
+                : `<span style="color:#94a3b8">${L('⏸️ 未完了', '⏸️ Unfinished', '⏸️ Sin terminar')}</span>`);
+            const pls = Array.isArray(r.players)
+              ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join(' · ')
+              : '';
+            return `
                 <div style="border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:rgba(15,23,42,0.55);font-size:0.8rem">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
                     <span><strong>${modeTag}</strong> ${langFlag(r.host_lang)} <span class="muted">${escapeHtml(r.host_timezone || 'Unknown')}</span></span>
@@ -4929,7 +4929,7 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
                   <div style="margin-bottom:3px">${statusTag}</div>
                   <div class="muted" style="font-size:0.76rem">👥 ${pls}</div>
                 </div>`;
-            }).join('');
+          }).join('');
         bodyHtml = `
           <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
             <button class="btn btn-sm ${modeFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="window._whMode('all')">${L('すべて', 'All', 'Todos')}</button>
