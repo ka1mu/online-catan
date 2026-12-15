@@ -183,6 +183,8 @@
     let isHost = false;
     let myId = null;
     let room = null;
+    let suspendedHostRoom = null;
+    let guestSyncTimer = null;
     let pendingCbs = new Map();
     let reqSeq = 1;
 
@@ -209,24 +211,31 @@
     }
 
     function syncDirRooms() {
-      if (!dirChannel) return;
-      try {
-        const state = dirChannel.presenceState() || {};
-        const byCode = new Map();
-        for (const entries of Object.values(state)) {
-          for (const item of entries || []) {
-            if (item && item.code) byCode.set(item.code, item);
+      const byCode = new Map();
+      if (dirChannel) {
+        try {
+          const state = dirChannel.presenceState() || {};
+          for (const entries of Object.values(state)) {
+            for (const item of entries || []) {
+              if (item && item.code) byCode.set(item.code, item);
+            }
           }
-        }
-        latestRoomsList = [...byCode.values()];
-        fire('rooms_list', latestRoomsList);
-      } catch {}
+        } catch {}
+      }
+      const localHostRoom = (isHost && room) ? room : suspendedHostRoom;
+      if (localHostRoom) {
+        const s = buildRoomSummary(localHostRoom);
+        if (s) byCode.set(s.code, s);
+      }
+      latestRoomsList = [...byCode.values()];
+      fire('rooms_list', latestRoomsList);
     }
 
     function trackHostRoomInDir() {
       if (!dirChannel || !dirSubscribed) return;
-      if (isHost && room) {
-        const summary = buildRoomSummary(room);
+      const activeRoom = (isHost && room) ? room : suspendedHostRoom;
+      if (activeRoom) {
+        const summary = buildRoomSummary(activeRoom);
         if (summary) dirChannel.track(summary).catch(() => {});
       } else {
         dirChannel.untrack().catch(() => {});
@@ -253,6 +262,53 @@
     function sendBroadcast(event, payload) {
       if (!channel) return;
       channel.send({ type: 'broadcast', event, payload }).catch(() => {});
+    }
+
+    function buildPacketForPlayer(r, targetPid) {
+      if (!r) return null;
+      const p = r.players.find((pl) => pl.id === targetPid);
+      if (!p) return null;
+      const lobbyPayload = {
+        code: r.code,
+        hostId: r.hostId,
+        started: !!r.game,
+        showWinProbInGame: !!r.showWinProbInGame,
+        showLuckInGame: r.showLuckInGame !== false,
+        allowAiAssist: !!r.allowAiAssist,
+        allowActionEval: !!r.allowActionEval,
+        centerDesert: !!r.centerDesert,
+        gameMode: r.gameMode || 'standard',
+        seafarersScenario: r.seafarersScenario || 'new_shores',
+        previewBoard: r.game ? null : r.previewBoard,
+        players: r.players.map((pl) => ({
+          id: pl.id,
+          name: pl.name,
+          isBot: pl.isBot,
+          connected: true,
+        })),
+      };
+      return {
+        targetPlayerId: p.id,
+        lobby: lobbyPayload,
+        me: { id: p.id, name: p.name },
+        game: r.game ? r.game.getPublicState(p.id) : null,
+      };
+    }
+
+    function startGuestSyncLoop() {
+      if (guestSyncTimer) clearInterval(guestSyncTimer);
+      guestSyncTimer = setInterval(() => {
+        if (isHost || !channel || !myId) return;
+        sendRpcToHost('sync_state', {}, (res) => {
+          if (res?.ok && res.snapshot) {
+            try { fire('room_update', res.snapshot); } catch (_) {}
+          }
+        });
+      }, 4000);
+    }
+
+    function stopGuestSyncLoop() {
+      if (guestSyncTimer) { clearInterval(guestSyncTimer); guestSyncTimer = null; }
     }
 
     function hostBroadcastState() {
@@ -412,10 +468,10 @@
             if (data.reconnectPlayerId) {
               const ex = room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot);
               if (ex) {
-                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true };
+                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true, snapshot: buildPacketForPlayer(room, ex.id) };
                 sendBroadcast('rpc_res', { reqId, res });
-                setTimeout(hostBroadcastState, 160);
-                setTimeout(hostBroadcastState, 520);
+                setTimeout(hostBroadcastState, 180);
+                scheduleBot();
                 return;
               }
             }
@@ -424,21 +480,23 @@
             // 同じ名前の既存非Botプレイヤーがいれば、ロビーでも試合中でも元の席へ再入室を許可！
             const sameName = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId);
             if (sameName) {
-              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true };
+              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true, snapshot: buildPacketForPlayer(room, sameName.id) };
               sendBroadcast('rpc_res', { reqId, res });
-              setTimeout(hostBroadcastState, 160);
-              setTimeout(hostBroadcastState, 520);
+              setTimeout(hostBroadcastState, 180);
+              scheduleBot();
               return;
             }
             if (room.game) throw new Error('この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室できます）');
             if (room.players.length >= 4) throw new Error('この部屋は満員（4人）です');
             const newId = makeId();
             room.players.push({ id: newId, name: cleanName, isBot: false });
-            res = { ok: true, code: room.code, playerId: newId };
+            res = { ok: true, code: room.code, playerId: newId, snapshot: buildPacketForPlayer(room, newId) };
             sendBroadcast('rpc_res', { reqId, res });
-            setTimeout(hostBroadcastState, 160);
-            setTimeout(hostBroadcastState, 520);
+            setTimeout(hostBroadcastState, 180);
             return;
+          } else if (event === 'sync_state') {
+            res = { ok: true, snapshot: buildPacketForPlayer(room, senderId) };
+            scheduleBot();
           } else if (event === 'leave_room') {
             if (!room.game) {
               room.players = room.players.filter((p) => p.id !== senderId);
@@ -491,6 +549,8 @@
         if (ev === 'create_room') {
           const cleanName = String(data?.name || '').trim().slice(0, 16);
           if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
+          stopGuestSyncLoop();
+          suspendedHostRoom = null;
           const code = makeCode();
           myId = makeId();
           isHost = true;
@@ -517,12 +577,32 @@
         if (ev === 'join_room') {
           const cleanCode = String(data?.code || '').replace(/\D/g, '').slice(0, 6);
           if (cleanCode.length !== 6) return cb?.({ ok: false, error: '部屋コードは6桁の数字で入力してください' });
+          // ホストが一度抜けた直後に自分の部屋へ再入室する場合は、退避していたルームを即復元！
+          if (suspendedHostRoom && suspendedHostRoom.code === cleanCode) {
+            stopGuestSyncLoop();
+            room = suspendedHostRoom;
+            suspendedHostRoom = null;
+            isHost = true;
+            myId = room.hostId;
+            connectChannel(cleanCode, () => {});
+            cb?.({ ok: true, code: cleanCode, playerId: myId, rejoined: true });
+            hostBroadcastState();
+            scheduleBot();
+            return;
+          }
           isHost = false;
           room = null;
+          stopGuestSyncLoop();
           connectChannel(cleanCode, (ok) => {
             if (!ok) return cb?.({ ok: false, error: 'リアルタイム通信に接続できませんでした' });
             sendRpcToHost('join_room', data, (res) => {
-              if (res?.ok) myId = res.playerId;
+              if (res?.ok) {
+                myId = res.playerId;
+                if (res.snapshot) {
+                  try { fire('room_update', res.snapshot); } catch (_) {}
+                }
+                startGuestSyncLoop();
+              }
               cb?.(res);
             });
           });
@@ -536,11 +616,15 @@
         }
 
         if (ev === 'leave_room') {
+          stopGuestSyncLoop();
           if (isHost) {
             if (room && room.botTimer) { clearTimeout(room.botTimer); room.botTimer = null; }
+            // 試合中のルームは退避しておき、ホームの開催中一覧からそのまま再入室・やり直しできるようにする
+            suspendedHostRoom = (room && room.game) ? room : null;
             isHost = false;
             room = null;
             trackHostRoomInDir();
+            syncDirRooms();
           } else if (channel && myId) {
             sendBroadcast('rpc_req', { reqId: 'leave_' + Date.now(), event: 'leave_room', data: {}, senderId: myId });
           }

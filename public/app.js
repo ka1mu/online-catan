@@ -776,14 +776,33 @@
   if ($('btn-open-settings')) $('btn-open-settings').addEventListener('click', openSettingsModal);
   $('btn-open-rules').addEventListener('click', openRulesModal);
 
+  function resetMatchUiState() {
+    clearInterval(diceAnimTimer); diceAnimTimer = null;
+    clearTimeout(diceLandTimer); diceLandTimer = null;
+    clearTimeout(diceHideTimer); diceHideTimer = null;
+    const overlay = $('dice-overlay');
+    if (overlay) overlay.classList.add('hidden');
+    state.finishedShown = false;
+    state.diceRolling = false;
+    state.stealAnimating = false;
+    state.lastAnimatedRollSeq = 0;
+    state.diceLandedSeq = 0;
+    state.lastAnimatedEventSeq = 0;
+    state.lastSeenChatLogId = 0;
+    state.lastSeenTradeId = 0;
+    state.lastMyTurnKey = '';
+    state.pendingConfirm = null;
+    state.buildMode = null;
+  }
+
   function executeLeaveRoom() {
     try { socket.emit('leave_room', {}, () => {}); } catch {}
     sessionStorage.removeItem('catan_code');
     sessionStorage.removeItem('catan_pid');
+    resetMatchUiState();
     state.lobby = null;
     state.me = null;
     state.game = null;
-    state.buildMode = null;
     closeModal();
     showScreen('home');
     if (typeof window._refreshActiveRooms === 'function') window._refreshActiveRooms();
@@ -923,14 +942,22 @@
       }
 
       // 新しいサイコロロール発生時：転がり終わるまで手札・資源・盤面の更新を保留（ネタバレ完全防止）
-      if (state.game.lastDice && state.game.lastDice.seq > state.lastAnimatedRollSeq) {
+      // ただし「すでに自分のサイコロ番（pre_roll / order_roll）」に到達している場合は、
+      // 前の人のダイスアニメで自分のサイコロボタンが押せなくなるバグを防ぐため即座に解放する！
+      const myRollNow = state.game.currentPlayerId === state.me.id && (state.game.phase === 'pre_roll' || state.game.phase === 'order_roll');
+      if (myRollNow) {
+        if (diceAnimTimer) { clearInterval(diceAnimTimer); diceAnimTimer = null; }
+        if (diceLandTimer) { clearTimeout(diceLandTimer); diceLandTimer = null; }
+        state.diceRolling = false;
+        if (state.game.lastDice) {
+          state.lastAnimatedRollSeq = Math.max(state.lastAnimatedRollSeq, state.game.lastDice.seq);
+          state.diceLandedSeq = Math.max(state.diceLandedSeq, state.game.lastDice.seq);
+        }
+      } else if (state.game.lastDice && state.game.lastDice.seq > state.lastAnimatedRollSeq) {
         triggerDiceEffect(state.game.lastDice);
         return;
-      }
-      if (state.game.lastDice && state.game.lastDice.seq > state.diceLandedSeq) {
-        // 自分のサイコロ番(pre_roll / order_roll)が既に来ている、またはタイマーが途切れていれば即解放！
-        const myRollNow = state.game.currentPlayerId === state.me.id && (state.game.phase === 'pre_roll' || state.game.phase === 'order_roll');
-        if (!diceAnimTimer || myRollNow) {
+      } else if (state.game.lastDice && state.game.lastDice.seq > state.diceLandedSeq) {
+        if (!diceAnimTimer) {
           state.diceLandedSeq = state.game.lastDice.seq;
           state.diceRolling = false;
         } else {

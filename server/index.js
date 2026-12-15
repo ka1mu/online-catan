@@ -180,8 +180,9 @@ io.on('connection', (socket) => {
         currentRoomCode = cleanCode;
         currentPlayerId = existing.id;
         socket.join(cleanCode);
-        cb?.({ ok: true, code: cleanCode, playerId: existing.id });
+        cb?.({ ok: true, code: cleanCode, playerId: existing.id, rejoined: true });
         broadcastRoom(room);
+        scheduleBotIfNeeded(room);
         return;
       }
     }
