@@ -245,12 +245,20 @@ function buildSmartProgressOptions(game, cur, pc) {
   } else if (pc.type === 'deserter') {
     const enemyKnights = game.board.vertices.filter((v) => v.knight && v.knight.owner !== cur.id);
     if (enemyKnights.length === 0) return null;
-    enemyKnights.sort((a, b) => {
-      const scA = a.knight.level * 3 + (a.knight.active ? 2 : 0) + game.calcVP(a.knight.owner, false);
-      const scB = b.knight.level * 3 + (b.knight.active ? 2 : 0) + game.calcVP(b.knight.owner, false);
-      return scB - scA;
-    });
-    opts.vertexId = enemyKnights[0].id;
+    // 相手が差し出す騎士を選ぶため、最も弱い騎士でも高Lv・高VPの相手を優先して指名する
+    const byOwner = new Map();
+    for (const v of enemyKnights) {
+      const oid = v.knight.owner;
+      if (!byOwner.has(oid)) byOwner.set(oid, []);
+      byOwner.get(oid).push(v);
+    }
+    const ranked = [...byOwner.entries()].map(([oid, ks]) => {
+      ks.sort((a, b) => a.knight.level - b.knight.level || (a.knight.active ? 1 : 0) - (b.knight.active ? 1 : 0));
+      const weakest = ks[0];
+      const sc = weakest.knight.level * 4 + (weakest.knight.active ? 2 : 0) + game.calcVP(oid, false) * 0.8 + (ks.length === 1 ? 1.5 : 0);
+      return { oid, sc };
+    }).sort((a, b) => b.sc - a.sc);
+    opts.targetId = ranked[0].oid;
   } else if (pc.type === 'diplomat') {
     const openRoads = game.getOpenRoads().filter((eid) => game.board.edges[eid].owner !== cur.id);
     if (openRoads.length === 0) return null;
@@ -513,7 +521,22 @@ function evaluateWinWinTrade(game, proposer, partner, give, want, observerId = n
 function stepBot(game, weightsByPlayerId = null) {
   if (game.phase === 'finished') return false;
 
-  // 1. 騎士カタン：蛮族都市選択・進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  // 1. 騎士カタン：投降兵の騎士選択・蛮族都市選択・進歩カード上限超過(5枚以上)の破棄・水道橋選択・7バースト破棄
+  if (game.phase === 'ck_deserter_choose') {
+    const victimId = game.ck?.deserterTargetId;
+    const victim = victimId ? game.getPlayer(victimId) : null;
+    if (victim && victim.isBot) {
+      const vKnights = game.board.vertices
+        .filter((v) => v.knight && v.knight.owner === victim.id)
+        .sort((a, b) => a.knight.level - b.knight.level || (a.knight.active ? 1 : 0) - (b.knight.active ? 1 : 0));
+      if (vKnights.length > 0) {
+        game.chooseDeserterKnight(victim.id, vKnights[0].id);
+        return true;
+      }
+    }
+    return false;
+  }
+
   if (game.phase === 'ck_barbarian_city') {
     for (const pid of [...(game.ck?.pendingBarbarianCity || [])]) {
       const p = game.getPlayer(pid);

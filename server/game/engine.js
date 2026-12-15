@@ -162,6 +162,7 @@ class CatanGame {
       pendingBarbarianCity: [], // 蛮族襲来で格下げする都市を自分で選ぶ待ちプレイヤーID一覧
       postBarbarianCityPhase: null, // 蛮族都市選択完了後に復帰するフェーズ
       spyTargetId: null,       // スパイで対象プレイヤーを指定した後の奪取待ち相手ID
+      deserterTargetId: null,  // 投降兵で奪われる側が差し出す騎士を選ぶ待ちプレイヤーID
       metropolis: { trade: null, science: null, politics: null }, // { ownerId, vertexId, level }
       progressDecks: {
         trade: shuffle(CK_PROGRESS_DECKS.trade),
@@ -1969,6 +1970,7 @@ class CatanGame {
       this.ck.bishopActive = false;
       this.ck.freeKnightLevel = 0;
       this.ck.freeKnightActive = false;
+      this.ck.deserterTargetId = null;
       this.ck.pendingAqueduct = [];
     }
     if (this.isSeafarers && this.sf) {
@@ -3170,26 +3172,30 @@ class CatanGame {
     } else if (card.type === 'deserter') {
       const enemyKnights = this.board.vertices.filter((v) => v.knight && v.knight.owner !== p.id);
       if (enemyKnights.length === 0) throw new Error('盤面に他プレイヤーの騎士がいません');
-      const targetV = enemyKnights.find((v) => v.id === Number(payload.vertexId)) || enemyKnights[0];
-      const op = this.getPlayer(targetV.knight.owner);
-      const kLv = targetV.knight.level;
-      const kAct = !!targetV.knight.active;
-      this._pushUndo(p.id, meta.name);
+      // 公式ルール：カード使用者は「相手プレイヤー」を選び、選ばれた相手自身が取り除く騎士を選ぶ
+      let targetId = payload.targetId || null;
+      if (!targetId && payload.vertexId !== undefined) {
+        const tv = enemyKnights.find((v) => v.id === Number(payload.vertexId));
+        if (tv) targetId = tv.knight.owner;
+      }
+      const target = this.players.find((op) => op.id === targetId && op.id !== p.id && enemyKnights.some((v) => v.knight.owner === op.id))
+        || this.getPlayer(enemyKnights[0].knight.owner);
+      const targetKnights = enemyKnights.filter((v) => v.knight.owner === target.id);
       this._consumeProgressCard(p, idx);
-      if (op) op.knightsLeft[kLv] = (op.knightsLeft[kLv] || 0) + 1;
-      targetV.knight = null;
-      this.addLog(`🏳️ ${p.name} が【投降兵】で ${op?.name || ''} の Lv${kLv} 騎士を投降させた！`);
-      this._emitEvent('progress', '🏳️', '投降兵 発動！', `${op?.name || ''} の Lv${kLv} 騎士が投降！`, 'red');
+      this._clearUndo();
 
-      // 自分の無料配置先＆騎士コマがあれば無料配置フェーズへ（活性状態も引き継ぎ）
-      const spots = this.getValidFreeKnightSpots(p.id);
-      let availLv = kLv;
-      while (availLv > 1 && (p.knightsLeft[availLv] || 0) <= 0) availLv -= 1;
-      if (spots.length > 0 && (p.knightsLeft[availLv] || 0) > 0) {
-        this.ck.freeKnightLevel = availLv;
-        this.ck.freeKnightActive = kAct;
-        this.phase = 'ck_place_knight';
-        this.addLog(`⚔️ ${p.name} は投降兵で得た Lv${availLv} 騎士を盤面に無料配置してください。`);
+      if (targetKnights.length === 1) {
+        this._resolveDeserterKnight(p, target, targetKnights[0]);
+      } else if (target.isBot) {
+        // 奪われる側（Bot）は一番弱い・非活性の騎士を優先して差し出す
+        targetKnights.sort((a, b) => (a.knight.level - b.knight.level) || (Number(a.knight.active) - Number(b.knight.active)));
+        this._resolveDeserterKnight(p, target, targetKnights[0]);
+      } else {
+        // 奪われる側（人間）が2体以上持っている場合は、奪われる側が自分で騎士を選択！
+        this.ck.deserterTargetId = target.id;
+        this.phase = 'ck_deserter_choose';
+        this.addLog(`🏳️ ${p.name} が ${target.name} に【投降兵】を発動！${target.name} は投降させる自分の騎士を選んでください。`);
+        this._emitEvent('progress', '🏳️', '投降兵 発動！', `${target.name} が差し出す騎士を選択中…`, 'red');
       }
     } else if (card.type === 'warlord') {
       const inactive = this.board.vertices.filter((v) => v.knight && v.knight.owner === p.id && !v.knight.active);
@@ -3203,6 +3209,48 @@ class CatanGame {
       this.addLog(`⚔️ ${p.name} が【将軍】を発動！自分の騎士 ${inactive.length}体 すべてを無料活性化！`);
       this._emitEvent('progress', '⚔️', '将軍 発動！', `${p.name} の騎士 ${inactive.length}体 が一斉活性化！`, 'blue');
     }
+    this.checkVictory();
+  }
+
+  _resolveDeserterKnight(actor, victim, targetV) {
+    const kLv = targetV.knight.level;
+    const kAct = !!targetV.knight.active;
+    if (victim) victim.knightsLeft[kLv] = (victim.knightsLeft[kLv] || 0) + 1;
+    targetV.knight = null;
+    this.addLog(`🏳️ ${victim?.name || ''} の Lv${kLv} 騎士（${kAct ? '活性' : '非活性'}）が ${actor.name} へ投降！`);
+    this._emitEvent('progress', '🏳️', '投降兵 発動！', `${victim?.name || ''} の Lv${kLv} 騎士が投降！`, 'red');
+
+    // 公式ルール：同じ強さ・同じ活性状態の自分の騎士を無料配置（同Lvのコマが在庫0なら1段階下）
+    const spots = this.getValidFreeKnightSpots(actor.id);
+    let availLv = kLv;
+    while (availLv > 1 && (actor.knightsLeft[availLv] || 0) <= 0) availLv -= 1;
+    if (spots.length > 0 && (actor.knightsLeft[availLv] || 0) > 0) {
+      this.ck.freeKnightLevel = availLv;
+      this.ck.freeKnightActive = kAct;
+      this.phase = 'ck_place_knight';
+      const fallbackNote = availLv < kLv ? `（※Lv${kLv}コマ残り0のためLv${availLv}で配置）` : '';
+      this.addLog(`⚔️ ${actor.name} は投降兵で得た Lv${availLv} 騎士（${kAct ? '活性' : '非活性'}）を盤面に無料配置してください${fallbackNote}。`);
+    } else {
+      this.phase = 'main';
+      this.addLog(`⚠️ ${actor.name} は配置可能な空き頂点または騎士コマがないため無料配置をスキップしました。`);
+    }
+  }
+
+  chooseDeserterKnight(playerId, vertexId) {
+    if (!this.isCk || this.phase !== 'ck_deserter_choose') {
+      throw new Error('今は投降兵の騎士選択フェーズではありません');
+    }
+    if (this.ck.deserterTargetId !== playerId) {
+      throw new Error('対象プレイヤーのみ選択できます');
+    }
+    const v = this.board.vertices[Number(vertexId)];
+    if (!v || !v.knight || v.knight.owner !== playerId) {
+      throw new Error('盤面にある自分の騎士を選んでください');
+    }
+    const victim = this.getPlayer(playerId);
+    const actor = this.currentPlayer();
+    this.ck.deserterTargetId = null;
+    this._resolveDeserterKnight(actor, victim, v);
     this.checkVictory();
   }
 
@@ -3341,10 +3389,12 @@ class CatanGame {
         validSmithKnights: isViewerTurn ? this.getValidSmithKnights(viewerId) : [],
         bishopActive: this.ck.bishopActive,
         freeKnightLevel: this.ck.freeKnightLevel,
+        freeKnightActive: !!this.ck.freeKnightActive,
         pendingAqueduct: this.ck.pendingAqueduct || [],
         pendingProgressDiscard: this.ck.pendingProgressDiscard || [],
         pendingBarbarianCity: this.ck.pendingBarbarianCity || [],
         spyTargetId: this.ck.spyTargetId || null,
+        deserterTargetId: this.ck.deserterTargetId || null,
         metropolis: this.ck.metropolis,
         totalCities: totalCitiesOnBoard,
         totalActiveKnights: totalActiveKnightsOnBoard,

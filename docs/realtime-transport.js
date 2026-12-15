@@ -298,6 +298,7 @@
         case 'build_city_wall': g.buildCityWall(pid, payload.vertexId); break;
         case 'play_progress_card': g.playProgressCard(pid, payload.cardId, payload.options || payload.payload || {}); break;
         case 'place_free_knight': g.placeFreeKnight(pid, payload.vertexId); break;
+        case 'choose_deserter_knight': g.chooseDeserterKnight(pid, payload.vertexId); break;
         case 'move_knight': g.moveKnight(pid, payload.fromVertexId, payload.toVertexId); break;
         case 'choose_aqueduct': g.chooseAqueductResource(pid, payload.resource); break;
         case 'discard_progress_card': g.discardProgressCard(pid, payload.cardId); break;

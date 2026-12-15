@@ -1108,6 +1108,9 @@
       const need = g.pendingDiscards[state.me.id];
       return need ? t('statusDiscard', { n: need }) : t('statusDiscardWait');
     }
+    if (g.phase === 'ck_deserter_choose') {
+      return g.ck?.deserterTargetId === state.me.id ? t('ckDeserterChooseStatus') : t('ckDeserterChooseWait');
+    }
     if (g.phase === 'ck_barbarian_city') {
       const waitMe = (g.ck?.pendingBarbarianCity || []).includes(state.me.id);
       return waitMe ? t('ckBarbCityStatus') : t('ckBarbCityWait');
@@ -1128,7 +1131,10 @@
       if (g.phase === 'robber_move') return g.ck?.bishopActive ? t('ckBishopStatus') : t('statusRobberMove');
       if (g.phase === 'robber_steal') return t('statusRobberSteal');
       if (g.phase === 'road_building') return t('statusRoadBuild', { n: g.freeRoadsToPlace });
-      if (g.phase === 'ck_place_knight') return t('ckPlaceKnightStatus', { lv: g.ck?.freeKnightLevel || 1 });
+      if (g.phase === 'ck_place_knight') {
+        const st = g.ck?.freeKnightActive ? '⚡' : '💤';
+        return `${t('ckPlaceKnightStatus', { lv: g.ck?.freeKnightLevel || 1 })} (${st})`;
+      }
       if (g.phase === 'ck_place_metropolis') return '🏛️ メトロポリスにする都市を盤面上でタップしてください';
       if (g.phase === 'ck_spy_steal') return '🕵️ スパイ：奪う進歩カードを1枚選んでください';
       return t('yourTurn');
@@ -2655,7 +2661,7 @@
           <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
             <h4 style="margin-bottom:4px">🔵 Politics Progress Cards (18)</h4>
             <div>⛪ <strong>Bishop (2)</strong>: Move the robber and steal 1 random card from <strong>every</strong> adjacent opponent.</div>
-            <div>🏳️ <strong>Deserter (2)</strong>: Remove an opponent's knight and place your own of matching strength/state for free.</div>
+            <div>🏳️ <strong>Deserter (2)</strong>: Choose an opponent; they pick 1 of their knights to remove, and you place your own of matching strength/state for free.</div>
             <div>🤝 <strong>Diplomat (2)</strong>: Remove an open road (if it's yours, relocate it anywhere for free!).</div>
             <div>🗡️ <strong>Intrigue (2)</strong>: Displace an opponent's knight touching your road (removed if no escape).</div>
             <div>💣 <strong>Saboteur (2)</strong>: All opponents with ≥ your VP must discard half their hand.</div>
@@ -2695,7 +2701,7 @@
           <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
             <h4 style="margin-bottom:4px">🔵 Cartas de Política (18)</h4>
             <div>⛪ <strong>Obispo (2)</strong>: Mueve al ladrón y roba 1 carta al azar a <strong>cada</strong> rival adyacente.</div>
-            <div>🏳️ <strong>Desertor (2)</strong>: Retira un caballero rival y coloca uno tuyo del mismo nivel/estado gratis.</div>
+            <div>🏳️ <strong>Desertor (2)</strong>: Elige a un rival; él elige 1 caballero suyo para retirar y tú colocas uno del mismo nivel/estado gratis.</div>
             <div>🤝 <strong>Diplomático (2)</strong>: Retira una carretera abierta (¡si es tuya, recolócala gratis!).</div>
             <div>🗡️ <strong>Intriga (2)</strong>: Desplaza un caballero rival unido a tu carretera (se retira si no tiene salida).</div>
             <div>💣 <strong>Saboteador (2)</strong>: Rivales con ≥ tus PV descartan la mitad de su mano.</div>
@@ -2735,7 +2741,7 @@
         <div class="luck-section" style="font-size:0.81rem;line-height:1.6">
           <h4 style="margin-bottom:4px">🔵 政治（Politics）の進歩カード（全18枚）</h4>
           <div>⛪ <strong>司教（2枚）</strong>：盗賊を移動し、隣接する<strong>他プレイヤー全員</strong>からランダムに1枚ずつ奪う。</div>
-          <div>🏳️ <strong>投降兵（2枚）</strong>：他プレイヤーの騎士1体を除去し、同じ強さ・活性状態の自分の騎士を無料配置。</div>
+          <div>🏳️ <strong>投降兵（2枚）</strong>：他プレイヤー1人を指名し、相手が選んだ騎士1体を除去。同じ強さ・活性状態の自分の騎士を無料配置（同Lvの駒在庫がない場合は下位Lv）。</div>
           <div>🤝 <strong>外交官（2枚）</strong>：端の街道を1本選んで除去（自分の街道なら無料で別の場所に置き直し可能！）。</div>
           <div>🗡️ <strong>陰謀（2枚）</strong>：自分の街道に接する相手の騎士1体を強制移動（移動先がなければ除去）。</div>
           <div>💣 <strong>妨害（2枚）</strong>：自分よりVPが同点以上の他プレイヤー全員の手札を半分捨てさせる。</div>
@@ -2780,6 +2786,7 @@
     const discardNeed = g.pendingDiscards?.[state.me.id] || 0;
     if (state.modalType === 'discard' && !(g.phase === 'discard' && discardNeed > 0)) closeModal('discard');
     if (state.modalType === 'barbarian_city' && !(g.phase === 'ck_barbarian_city' && (g.ck?.pendingBarbarianCity || []).includes(state.me.id))) closeModal('barbarian_city');
+    if (state.modalType === 'deserter_choose' && !(g.phase === 'ck_deserter_choose' && g.ck?.deserterTargetId === state.me.id)) closeModal('deserter_choose');
     if (state.modalType === 'spy_steal' && !(g.phase === 'ck_spy_steal' && isMyTurn)) closeModal('spy_steal');
     if (state.modalType === 'progress_discard' && !(g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id))) closeModal('progress_discard');
     if (state.modalType === 'sf_gold' && !(g.phase === 'sf_gold' && (g.sf?.pendingGold?.[state.me.id] || 0) > 0)) closeModal('sf_gold');
@@ -2791,6 +2798,14 @@
       if (state.diceRolling) return;
       if (state.modalType !== 'discard') openDiscardModal(discardNeed);
       return;
+    }
+
+    // 1.25. 騎士カタン：投降兵（指名された側が除去する自分の騎士を選択）
+    if (g.phase === 'ck_deserter_choose' && g.ck?.deserterTargetId === state.me.id) {
+      if (state.modalType !== 'deserter_choose') openDeserterChooseModal();
+      return;
+    } else if (state.modalType === 'deserter_choose') {
+      closeModal('deserter_choose');
     }
 
     // 1.3. 騎士カタン：蛮族襲来で破壊する都市を自分で選択
@@ -2974,6 +2989,35 @@
   }
   window._chooseBarbarianCity = (vertexId) => {
     sendAction({ type: 'choose_barbarian_city', vertexId }, () => closeModal('barbarian_city'));
+  };
+  function openDeserterChooseModal() {
+    const g = state.game;
+    const myKnights = (g?.board?.vertices || [])
+      .filter((v) => v.knight && v.knight.owner === state.me.id)
+      .sort((a, b) => a.knight.level - b.knight.level || (a.knight.active ? 1 : 0) - (b.knight.active ? 1 : 0));
+    const btns = myKnights.map((v, i) => {
+      const hexTxt = v.hexIds.map((hid) => {
+        const h = g.board.hexes[hid];
+        return h && h.number ? `${RES_META[h.terrain].icon}${h.number}` : '';
+      }).filter(Boolean).join(' ');
+      const st = v.knight.active
+        ? L('⚡活性', '⚡Active', '⚡Activo')
+        : L('💤非活性', '💤Inactive', '💤Inactivo');
+      return `<button class="btn btn-sm btn-danger" style="text-align:left;padding:8px 10px" onclick="window._chooseDeserterKnight(${v.id})">
+        🏳️ #${i + 1} Lv${v.knight.level} (${st}) ${hexTxt ? `— ${hexTxt}` : ''}
+      </button>`;
+    }).join('');
+    openModal('deserter_choose', `
+      <h3>${t('ckDeserterChooseTitle')}</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:10px">${t('ckDeserterChooseDesc')}</p>
+      <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
+      <div class="modal-actions">
+        <button class="btn btn-outline btn-sm" onclick="window._togglePeekBoard()">${t('seeBoardBtn')}</button>
+      </div>
+    `);
+  }
+  window._chooseDeserterKnight = (vertexId) => {
+    sendAction({ type: 'choose_deserter_knight', vertexId }, () => closeModal('deserter_choose'));
   };
   window._togglePeekBoard = () => {
     const ov = $('modal-overlay');
@@ -4358,22 +4402,31 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
     if (card.type === 'deserter') {
       const enemyKnights = g.board.vertices.filter((v) => v.knight && v.knight.owner !== meP.id);
       if (enemyKnights.length === 0) {
-        showProgInfo('盤面に他プレイヤーの騎士がいません');
+        showProgInfo(L('盤面に他プレイヤーの騎士がいません', 'No opponent knights on the board', 'No hay caballeros rivales en el tablero'));
         return;
       }
+      const byOwner = new Map();
+      for (const v of enemyKnights) {
+        const oid = v.knight.owner;
+        if (!byOwner.has(oid)) byOwner.set(oid, []);
+        byOwner.get(oid).push(v.knight);
+      }
       const playerMap = new Map(g.players.map((pl) => [pl.id, pl]));
-      const btns = enemyKnights.map((v) => {
-        const owner = playerMap.get(v.knight.owner);
-        const st = v.knight.active ? '⚡活性' : '💤非活性';
-        return `<button class="btn btn-sm btn-danger" onclick="window._confirmProgressCard(${cardId}, {vertexId:${v.id}})">
-          🏳️ ${escapeHtml(owner?.name || '')} の Lv${v.knight.level}騎士（${st}）
+      const btns = [...byOwner.entries()].map(([oid, ks]) => {
+        const owner = playerMap.get(oid);
+        const summary = ks
+          .sort((a, b) => b.level - a.level)
+          .map((k) => `Lv${k.level}${k.active ? '⚡' : '💤'}`)
+          .join(', ');
+        return `<button class="btn btn-sm btn-danger" style="text-align:left;padding:8px 10px" onclick="window._confirmProgressCard(${cardId}, {targetId:'${oid}'})">
+          🏳️ ${escapeHtml(owner?.name || '')}（${summary}）
         </button>`;
       }).join('');
       openModal('ck_prog', `
-        <h3>🏳️ ${escapeHtml(ckCardInfo(card).name)}（相手の騎士を除去＆無料配置）</h3>
-        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>投降させる相手の騎士を選んでください：</p>
+        <h3>🏳️ ${escapeHtml(ckCardInfo(card).name)}</h3>
+        <p class="muted" style="font-size:0.82rem;margin-bottom:10px">${escapeHtml(ckCardInfo(card).desc)}<br>${L('対象プレイヤーを選んでください（どの騎士を取り除くかは相手が選びます）：', 'Choose a target opponent (they will choose which of their knights to remove):', 'Elige un rival objetivo (él elegirá cuál de sus caballeros retirar):')}</p>
         <div style="display:flex;flex-direction:column;gap:6px">${btns}</div>
-        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">キャンセル</button></div>
+        <div class="modal-actions"><button class="btn btn-outline" onclick="window._closeModal()">${t('cancel')}</button></div>
       `);
       return;
     }
