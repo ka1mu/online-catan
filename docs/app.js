@@ -483,7 +483,9 @@
     }).join('');
   }
 
+  let joinInFlight = false;
   function joinRoomByCode(code, name) {
+    if (joinInFlight) return;
     const cleanName = String(name || '').trim();
     const cleanCode = String(code || '').replace(/\D/g, '');
     if (!cleanName) {
@@ -495,7 +497,13 @@
     }
     localStorage.setItem('catan_player_name', cleanName);
     const savedPidForRoom = localStorage.getItem(`catan_pid_${cleanCode}`) || undefined;
+    joinInFlight = true;
+    const joinBtn = $('btn-join-room');
+    if (joinBtn) joinBtn.disabled = true;
+    showToast(L(`部屋 #${cleanCode} に接続中...`, `Connecting to #${cleanCode}...`, `Conectando a #${cleanCode}...`), true);
     socket.emit('join_room', { code: cleanCode, name: cleanName, reconnectPlayerId: savedPidForRoom }, (res) => {
+      joinInFlight = false;
+      if (joinBtn) joinBtn.disabled = false;
       if (!res?.ok) return showToast(res?.error || L('参加に失敗しました', 'Failed to join room', 'Error al unirse'));
       sessionStorage.setItem('catan_code', res.code);
       sessionStorage.setItem('catan_pid', res.playerId);
@@ -505,6 +513,7 @@
   }
 
   window._quickJoinRoom = (code) => {
+    closeModal();
     const nameEl = $('input-name');
     const codeEl = $('input-code');
     if (codeEl) codeEl.value = code;
@@ -513,13 +522,40 @@
     joinRoomByCode(code, name);
   };
 
-  window._refreshActiveRooms = () => {
+  window._refreshActiveRooms = async () => {
+    const merged = new Map();
     socket.emit('list_rooms', {}, (res) => {
       if (res?.ok && Array.isArray(res.rooms)) {
-        state.activeRooms = res.rooms;
+        for (const r of res.rooms) if (r?.code) merged.set(String(r.code), r);
+        state.activeRooms = [...merged.values()];
         renderActiveRoomsList();
       }
     });
+    // Supabase上の直近3時間以内の進行中試合（旧バージョンホスト含む）も補完表示
+    if (window.CatanMatchLog?.fetchWorldMatches) {
+      try {
+        const res = await window.CatanMatchLog.fetchWorldMatches(30);
+        const now = Date.now();
+        for (const row of (res?.rows || [])) {
+          if (row.status !== 'started' || !row.room_code) continue;
+          const startedMs = new Date(row.started_at || row.created_at || 0).getTime();
+          if (!startedMs || now - startedMs > 3 * 3600 * 1000) continue;
+          const c = String(row.room_code).replace(/\D/g, '').slice(0, 6);
+          if (c.length !== 6 || merged.has(c)) continue;
+          merged.set(c, {
+            code: c,
+            hostName: row.host_name || 'Host',
+            gameMode: row.mode || 'standard',
+            started: true,
+            finished: false,
+            turnNumber: row.turn_number || 1,
+            players: Array.isArray(row.players) ? row.players : [],
+          });
+        }
+        state.activeRooms = [...merged.values()];
+        renderActiveRoomsList();
+      } catch {}
+    }
   };
 
   socket.on('rooms_list', (rooms) => {
@@ -4870,9 +4906,17 @@ ${bigMistakes || '（大きな悪手なし・AI最善手に近い安定したプ
               const modeTag = r.mode === 'ck_seafarers'
                 ? L('⚔️⛵騎士×航海', '⚔️⛵C&K×SF', '⚔️⛵C&C×Nav')
                 : (r.mode === 'seafarers' ? L('⛵航海者', '⛵Seafarers', '⛵Navegantes') : (r.mode === 'ck' ? L('⚔️騎士', '⚔️C&K', '⚔️C&C') : L('🏝️通常', '🏝️Standard', '🏝️Estándar')));
+              const startedMs = new Date(r.started_at || r.created_at || 0).getTime();
+              const isRecentLive = r.status !== 'finished' && startedMs > 0 && (Date.now() - startedMs) < 3 * 3600 * 1000;
+              const cleanRoomCode = String(r.room_code || '').replace(/\D/g, '').slice(0, 6);
+              const rejoinBtn = isRecentLive && cleanRoomCode.length === 6
+                ? ` <button type="button" class="btn btn-sm btn-emerald" style="padding:1px 7px;font-size:0.72rem;margin-left:6px" onclick="window._quickJoinRoom('${cleanRoomCode}')">${L('🔑 再入室', '🔑 Rejoin', '🔑 Entrar')} #${cleanRoomCode}</button>`
+                : '';
               const statusTag = r.status === 'finished'
                 ? `<span style="color:#34d399;font-weight:800">🏆 ${escapeHtml(r.winner_name || '?')} (${r.winner_vp ?? '-'}VP / ${r.turn_number || 0}T)</span>`
-                : `<span style="color:#fbbf24">${L('⏳ 対戦中 / 途中終了', '⏳ In progress / Unfinished', '⏳ En curso / Sin terminar')}</span>`;
+                : (isRecentLive
+                    ? `<span style="color:#34d399;font-weight:800">${L('🟢 対戦中', '🟢 In Progress', '🟢 En curso')}</span>${rejoinBtn}`
+                    : `<span style="color:#94a3b8">${L('⏸️ 未完了', '⏸️ Unfinished', '⏸️ Sin terminar')}</span>`);
               const pls = Array.isArray(r.players)
                 ? r.players.map((p) => `${p.isBot ? '🤖' : '👤'}${escapeHtml(p.name)}${p.vp !== undefined ? `(${p.vp}pt)` : ''}`).join(' · ')
                 : '';

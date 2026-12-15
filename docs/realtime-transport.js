@@ -432,25 +432,27 @@
       return { ok: true, ...extra };
     }
 
-    function connectChannel(code, onReady) {
+    async function connectChannel(code, onReady) {
       const sb = getSupabase();
       if (!sb) {
         onReady(false);
         return;
       }
       if (channel) {
-        sb.removeChannel(channel);
+        const oldCh = channel;
         channel = null;
+        try { await sb.removeChannel(oldCh); } catch {}
       }
-      channel = sb.channel('catan-room-' + code, { config: { broadcast: { self: false } } });
+      const ch = sb.channel('catan-room-' + code, { config: { broadcast: { self: false } } });
+      channel = ch;
 
-      channel.on('broadcast', { event: 'room_update' }, ({ payload }) => {
+      ch.on('broadcast', { event: 'room_update' }, ({ payload }) => {
         if (!isHost && payload && payload.targetPlayerId === myId) {
           fire('room_update', payload);
         }
       });
 
-      channel.on('broadcast', { event: 'rpc_res' }, ({ payload }) => {
+      ch.on('broadcast', { event: 'rpc_res' }, ({ payload }) => {
         if (!payload || !payload.reqId) return;
         const cb = pendingCbs.get(payload.reqId);
         if (cb) {
@@ -459,7 +461,7 @@
         }
       });
 
-      channel.on('broadcast', { event: 'rpc_req' }, ({ payload }) => {
+      ch.on('broadcast', { event: 'rpc_req' }, ({ payload }) => {
         if (!isHost || !room || !payload) return;
         const { reqId, event, data, senderId } = payload;
         let res = { ok: false, error: '不明なリクエスト' };
@@ -520,8 +522,17 @@
         sendBroadcast('rpc_res', { reqId, res });
       });
 
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') onReady(true);
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(subTimer);
+        onReady(ok);
+      };
+      const subTimer = setTimeout(() => finish(false), 6000);
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') finish(true);
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') finish(false);
       });
     }
 
