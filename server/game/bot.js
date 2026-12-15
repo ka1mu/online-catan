@@ -353,6 +353,7 @@ function buildSmartProgressOptions(game, cur, pc) {
   } else if (pc.type === 'medicine') {
     const cities = game.getValidCities(cur.id);
     if (cities.length === 0 || (cur.resources.ore || 0) < 2 || (cur.resources.wheat || 0) < 1) return null;
+    if (!isCitySafeFromBarbarians(game, cur)) return null;
     cities.sort((a, b) => vertexScore(game, b, LEARNED.ckWeights, cur.id) - vertexScore(game, a, LEARNED.ckWeights, cur.id));
     opts.vertexId = cities[0];
   } else if (pc.type === 'smith') {
@@ -373,6 +374,24 @@ function buildSmartProgressOptions(game, cur, pc) {
     if (targets.length === 0) return null;
   }
   return opts;
+}
+
+// 蛮族襲来寸前に都市化すると「総都市数 > 総活性戦力」になり自分の都市が破壊される（自爆）のを防ぐ判定
+function isCitySafeFromBarbarians(game, cur) {
+  const isCk = (game.isCk || game.mode === 'ck' || game.mode === 'ck_seafarers');
+  if (!isCk) return true;
+  if (game.calcVP(cur.id, true) + 1 >= (game.winningVP || 13)) return true;
+  const pos = game.ck?.barbarianPos || 0;
+  if (pos < 4) return true;
+  const totalCitiesAfter = game.board.vertices.filter((v) => v.owner && v.building === 'city').length + 1;
+  const totalActive = game.players.reduce((s, pl) => s + game._getActiveKnightStrength(pl.id), 0);
+  if (totalActive >= totalCitiesAfter) return true;
+  const myActive = game._getActiveKnightStrength(cur.id);
+  const vulnPlayers = game.players.filter((pl) =>
+    pl.id === cur.id || game.board.vertices.some((v) => v.owner === pl.id && v.building === 'city' && !v.metropolis)
+  );
+  const minVulnActive = Math.min(...vulnPlayers.map((pl) => game._getActiveKnightStrength(pl.id)));
+  return myActive > minVulnActive;
 }
 
 // 銀行/港トレードで即座に目標建設（都市→開拓地→発展カード）を達成できるかチェック
@@ -420,7 +439,7 @@ function tryGoalBankTrade(game, cur, w, urgentBarbOnly = false) {
     }
   }
   if (!urgentBarbOnly) {
-    if (validCities.length > 0) targets.push(BUILD_COSTS.city);
+    if (validCities.length > 0 && isCitySafeFromBarbarians(game, cur)) targets.push(BUILD_COSTS.city);
     if (validSettles.length > 0) targets.push(BUILD_COSTS.settlement);
     if (!isCk && game.devDeck.length > 0) targets.push(BUILD_COSTS.devCard);
     if (isCk && myCitiesCount > 0 && game.getValidCityWalls(cur.id, true).length > 0 && handTotal >= handLimit) {
@@ -960,9 +979,9 @@ function stepBot(game, weightsByPlayerId = null) {
         }
       }
 
-      // 0.5. 都市0個リカバリー：蛮族で都市を失って0個になった場合は交易品が止まるため、都市建設を最優先！
+      // 0.5. 都市0個リカバリー：蛮族で都市を失って0個になった場合は交易品が止まるため、安全なら都市建設を最優先！
       const myCitiesNow = game.board.vertices.filter((v) => v.owner === cur.id && v.building === 'city').length;
-      if (myCitiesNow === 0) {
+      if (myCitiesNow === 0 && isCitySafeFromBarbarians(game, cur)) {
         const recoverCities = game.getValidCities(cur.id);
         if (recoverCities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
           recoverCities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
@@ -1044,9 +1063,9 @@ function stepBot(game, weightsByPlayerId = null) {
           }
         }
       }
-      // 2.5 都市化（開拓地→都市）は交易品産出の要なので、非緊急の騎士や街道より優先！
+      // 2.5 都市化（開拓地→都市）は交易品産出の要なので、非緊急の騎士や街道より優先！（ただし蛮族襲来寸前の自爆都市化は回避）
       const ckCitiesNow = game.getValidCities(cur.id);
-      if (ckCitiesNow.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+      if (ckCitiesNow.length > 0 && hasResources(cur.resources, BUILD_COSTS.city) && isCitySafeFromBarbarians(game, cur)) {
         ckCitiesNow.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
         game.buildCity(cur.id, ckCitiesNow[0]);
         return true;
@@ -1157,8 +1176,8 @@ function stepBot(game, weightsByPlayerId = null) {
         }
       };
 
-      // 1. 都市化候補（上位2頂点）
-      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+      // 1. 都市化候補（上位2頂点：騎士カタンで蛮族襲来寸前の自爆都市化は回避）
+      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city) && isCitySafeFromBarbarians(game, cur)) {
         cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
         for (const vid of cities.slice(0, 2)) {
           const v = game.board.vertices[vid];
@@ -1283,7 +1302,7 @@ function stepBot(game, weightsByPlayerId = null) {
       }
     } else {
       const options = [];
-      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city)) {
+      if (cities.length > 0 && hasResources(cur.resources, BUILD_COSTS.city) && isCitySafeFromBarbarians(game, cur)) {
         cities.sort((a, b) => vertexScore(game, b, w, cur.id) - vertexScore(game, a, w, cur.id));
         options.push({ score: w.cityBonus, run: () => game.buildCity(cur.id, cities[0]) });
       }
