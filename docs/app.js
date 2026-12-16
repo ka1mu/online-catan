@@ -500,7 +500,7 @@
     joinInFlight = true;
     const joinBtn = $('btn-join-room');
     if (joinBtn) joinBtn.disabled = true;
-    showToast(L(`部屋 #${cleanCode} に接続中...`, `Connecting to #${cleanCode}...`, `Conectando a #${cleanCode}...`), true);
+    showToast(L(`部屋 #${cleanCode} に接続中...（試合中の再入室はホストの承諾待ち）`, `Connecting to #${cleanCode}... (host approval required if in progress)`, `Conectando a #${cleanCode}... (requiere aprobación del anfitrión)`), true);
     socket.emit('join_room', { code: cleanCode, name: cleanName, reconnectPlayerId: savedPidForRoom }, (res) => {
       joinInFlight = false;
       if (joinBtn) joinBtn.disabled = false;
@@ -586,7 +586,7 @@
     const savedCode = sessionStorage.getItem('catan_code');
     const savedPid = sessionStorage.getItem('catan_pid');
     if (savedCode && savedPid) {
-      socket.emit('join_room', { code: savedCode, reconnectPlayerId: savedPid }, (res) => {
+      socket.emit('join_room', { code: savedCode, reconnectPlayerId: savedPid, autoReconnect: true }, (res) => {
         if (!res?.ok) {
           sessionStorage.removeItem('catan_code');
           sessionStorage.removeItem('catan_pid');
@@ -2945,12 +2945,36 @@
     const discardNeed = g.pendingDiscards?.[state.me.id] || 0;
     if (state.modalType === 'discard' && !(g.phase === 'discard' && discardNeed > 0)) closeModal('discard');
     if (state.modalType === 'barbarian_city' && !(g.phase === 'ck_barbarian_city' && (g.ck?.pendingBarbarianCity || []).includes(state.me.id))) closeModal('barbarian_city');
+    if (state.modalType === 'rejoin_approval' && !(state.lobby?.hostId === state.me.id && (state.lobby?.pendingRejoins || []).length > 0)) closeModal('rejoin_approval');
     if (state.modalType === 'deserter_choose' && !(g.phase === 'ck_deserter_choose' && g.ck?.deserterTargetId === state.me.id)) closeModal('deserter_choose');
     if (state.modalType === 'spy_steal' && !(g.phase === 'ck_spy_steal' && isMyTurn)) closeModal('spy_steal');
     if (state.modalType === 'progress_discard' && !(g.phase === 'ck_discard_progress' && (g.ck?.pendingProgressDiscard || []).includes(state.me.id))) closeModal('progress_discard');
     if (state.modalType === 'sf_gold' && !(g.phase === 'sf_gold' && (g.sf?.pendingGold?.[state.me.id] || 0) > 0)) closeModal('sf_gold');
     if (state.modalType === 'aqueduct' && !(g.phase === 'ck_aqueduct' && (g.ck?.pendingAqueduct || []).includes(state.me.id))) closeModal('aqueduct');
     if (state.modalType === 'steal' && !state.stealAnimating && !(g.phase === 'robber_steal' && isMyTurn && g.stealTargets.length > 0)) closeModal('steal');
+
+    // 0. ホスト用：再入室リクエスト承認モーダル（試合中のなりすまし防止）
+    const pendingRejoins = (state.lobby?.hostId === state.me.id) ? (state.lobby?.pendingRejoins || []) : [];
+    if (pendingRejoins.length > 0) {
+      const req = pendingRejoins[0];
+      if (state.modalType !== 'rejoin_approval' || state.activeRejoinReqId !== req.reqId) {
+        state.activeRejoinReqId = req.reqId;
+        openModal('rejoin_approval', `
+          <h3>${L('🔑 再入室リクエスト', '🔑 Rejoin Request', '🔑 Solicitud de Reingreso')}</h3>
+          <p style="font-size:0.88rem;line-height:1.6;margin-bottom:12px">
+            <strong>${escapeHtml(req.requesterName)}</strong> ${L(`さんが「${escapeHtml(req.targetPlayerName)}」の席への再入室を申請しています。許可しますか？`, `wants to rejoin seat "${escapeHtml(req.targetPlayerName)}". Approve?`, `solicita volver al asiento "${escapeHtml(req.targetPlayerName)}". ¿Aprobar?`)}
+          </p>
+          <div class="modal-actions">
+            <button class="btn btn-danger" onclick="window._respondRejoin('${req.reqId}', false)">${L('❌ 拒否する', '❌ Reject', '❌ Rechazar')}</button>
+            <button class="btn btn-emerald" onclick="window._respondRejoin('${req.reqId}', true)">${L('✅ 許可する', '✅ Approve', '✅ Aprobar')}</button>
+          </div>
+        `);
+      }
+      return;
+    } else if (state.modalType === 'rejoin_approval') {
+      state.activeRejoinReqId = null;
+      closeModal('rejoin_approval');
+    }
 
     // 1. 7バースト破棄（サイコロが7に止まって見えるまで待ってから開く）
     if (g.phase === 'discard' && discardNeed > 0) {
@@ -3178,6 +3202,17 @@
   window._chooseDeserterKnight = (vertexId) => {
     sendAction({ type: 'choose_deserter_knight', vertexId }, () => closeModal('deserter_choose'));
   };
+  window._respondRejoin = (reqId, approve) => {
+    socket.emit('respond_rejoin', { reqId, approve: !!approve }, (res) => {
+      if (!res?.ok) showToast(res?.error || '操作に失敗しました');
+      else {
+        state.activeRejoinReqId = null;
+        closeModal('rejoin_approval');
+        showToast(approve ? L('✅ 再入室を許可しました', '✅ Rejoin approved', '✅ Reingreso aprobado') : L('❌ 再入室を拒否しました', '❌ Rejoin rejected', '❌ Reingreso rechazado'), true);
+      }
+    });
+  };
+
   window._togglePeekBoard = () => {
     const ov = $('modal-overlay');
     if (ov) ov.classList.toggle('peek-board');

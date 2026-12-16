@@ -280,6 +280,12 @@
         gameMode: r.gameMode || 'standard',
         seafarersScenario: r.seafarersScenario || 'new_shores',
         previewBoard: r.game ? null : r.previewBoard,
+        pendingRejoins: (r.pendingRejoins || []).map((pr) => ({
+          reqId: pr.reqId,
+          targetPlayerId: pr.targetPlayerId,
+          targetPlayerName: pr.targetPlayerName,
+          requesterName: pr.requesterName,
+        })),
         players: r.players.map((pl) => ({
           id: pl.id,
           name: pl.name,
@@ -329,6 +335,12 @@
         gameMode: room.gameMode || 'standard',
         seafarersScenario: room.seafarersScenario || 'new_shores',
         previewBoard: room.game ? null : room.previewBoard,
+        pendingRejoins: (room.pendingRejoins || []).map((pr) => ({
+          reqId: pr.reqId,
+          targetPlayerId: pr.targetPlayerId,
+          targetPlayerName: pr.targetPlayerName,
+          requesterName: pr.requesterName,
+        })),
         players: room.players.map((p) => ({
           id: p.id,
           name: p.name,
@@ -471,36 +483,49 @@
         let res = { ok: false, error: '不明なリクエスト' };
         try {
           if (event === 'join_room') {
-            if (data.reconnectPlayerId) {
-              const ex = room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot);
-              if (ex) {
-                res = { ok: true, code: room.code, playerId: ex.id, rejoined: true };
+            const cleanName = String(data.name || '').trim().slice(0, 16);
+            const byId = data.reconnectPlayerId
+              ? room.players.find((p) => p.id === data.reconnectPlayerId && !p.isBot && p.id !== room.hostId)
+              : null;
+            const byName = cleanName
+              ? room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId)
+              : null;
+            const matched = byId || byName;
+            if (matched) {
+              // リロード自動復帰・ロビー待機中は即時許可、試合中の手動再入室はホスト承諾制！
+              if (data.autoReconnect || !room.game) {
+                res = { ok: true, code: room.code, playerId: matched.id, rejoined: true };
                 sendBroadcast('rpc_res', { reqId, res });
                 setTimeout(() => {
-                  const pkt = buildPacketForPlayer(room, ex.id);
+                  const pkt = buildPacketForPlayer(room, matched.id);
                   if (pkt) sendBroadcast('room_update', pkt);
                 }, 80);
                 setTimeout(hostBroadcastState, 420);
                 scheduleBot();
                 return;
               }
-            }
-            const cleanName = String(data.name || '').trim().slice(0, 16);
-            if (!cleanName) throw new Error('名前を入力してください');
-            // 同じ名前の既存非Botプレイヤーがいれば、ロビーでも試合中でも元の席へ再入室を許可！
-            const sameName = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId);
-            if (sameName) {
-              res = { ok: true, code: room.code, playerId: sameName.id, rejoined: true };
-              sendBroadcast('rpc_res', { reqId, res });
-              setTimeout(() => {
-                const pkt = buildPacketForPlayer(room, sameName.id);
-                if (pkt) sendBroadcast('room_update', pkt);
-              }, 80);
-              setTimeout(hostBroadcastState, 420);
-              scheduleBot();
+              if (!room.pendingRejoins) room.pendingRejoins = [];
+              room.pendingRejoins = room.pendingRejoins.filter((pr) => pr.targetPlayerId !== matched.id);
+              const rjTimer = setTimeout(() => {
+                const idx = room.pendingRejoins.findIndex((pr) => pr.reqId === reqId);
+                if (idx >= 0) {
+                  room.pendingRejoins.splice(idx, 1);
+                  sendBroadcast('rpc_res', { reqId, res: { ok: false, error: 'ルームマスターの応答がタイムアウトしました' } });
+                  hostBroadcastState();
+                }
+              }, 60000);
+              room.pendingRejoins.push({
+                reqId,
+                targetPlayerId: matched.id,
+                targetPlayerName: matched.name,
+                requesterName: cleanName || matched.name,
+                timer: rjTimer,
+              });
+              hostBroadcastState();
               return;
             }
-            if (room.game) throw new Error('この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室できます）');
+            if (!cleanName) throw new Error('名前を入力してください');
+            if (room.game) throw new Error('この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室を申請できます）');
             if (room.players.length >= 4) throw new Error('この部屋は満員（4人）です');
             const newId = makeId();
             room.players.push({ id: newId, name: cleanName, isBot: false });
@@ -548,14 +573,14 @@
       });
     }
 
-    function sendRpcToHost(event, data, cb) {
+    function sendRpcToHost(event, data, cb, timeoutMs = 4500) {
       const reqId = 'r_' + (reqSeq++) + '_' + Math.random().toString(36).slice(2, 6);
       const timer = setTimeout(() => {
         if (pendingCbs.has(reqId)) {
           pendingCbs.delete(reqId);
           cb?.({ ok: false, error: '部屋が見つからないか、ホストが応答しません（6桁コードを確認してください）' });
         }
-      }, 4500);
+      }, timeoutMs);
       pendingCbs.set(reqId, (res) => {
         clearTimeout(timer);
         cb?.(res);
@@ -590,6 +615,7 @@
             allowActionEval: false,
             game: null,
             botTimer: null,
+            pendingRejoins: [],
           };
           connectChannel(code, () => {});
           cb?.({ ok: true, code, playerId: myId });
@@ -627,7 +653,7 @@
                 startGuestSyncLoop();
               }
               cb?.(res);
-            });
+            }, data?.autoReconnect ? 6000 : 65000);
           });
           return;
         }
@@ -635,6 +661,30 @@
         if (ev === 'list_rooms') {
           syncDirRooms();
           cb?.({ ok: true, rooms: latestRoomsList });
+          return;
+        }
+
+        if (ev === 'respond_rejoin') {
+          if (!isHost || !room) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+          const list = room.pendingRejoins || [];
+          const idx = list.findIndex((pr) => pr.reqId === data?.reqId);
+          if (idx < 0) return cb?.({ ok: false, error: '該当する再入室申請がありません' });
+          const [req] = list.splice(idx, 1);
+          clearTimeout(req.timer);
+          if (data?.approve) {
+            sendBroadcast('rpc_res', { reqId: req.reqId, res: { ok: true, code: room.code, playerId: req.targetPlayerId, rejoined: true } });
+            if (room.game) room.game.addLog('🔑 ' + req.targetPlayerName + ' がルームマスターの承諾を得て再入室しました。');
+            setTimeout(() => {
+              const pkt = buildPacketForPlayer(room, req.targetPlayerId);
+              if (pkt) sendBroadcast('room_update', pkt);
+            }, 80);
+            setTimeout(hostBroadcastState, 420);
+            scheduleBot();
+          } else {
+            sendBroadcast('rpc_res', { reqId: req.reqId, res: { ok: false, error: 'ルームマスターにより再入室が拒否されました' } });
+          }
+          cb?.({ ok: true });
+          hostBroadcastState();
           return;
         }
 

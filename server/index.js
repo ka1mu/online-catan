@@ -70,6 +70,12 @@ function broadcastRoom(room) {
     centerDesert: !!room.centerDesert,
     gameMode: room.gameMode || 'standard',
     seafarersScenario: room.seafarersScenario || 'new_shores',
+    pendingRejoins: (room.pendingRejoins || []).map((r) => ({
+      reqId: r.reqId,
+      targetPlayerId: r.targetPlayerId,
+      targetPlayerName: r.targetPlayerName,
+      requesterName: r.requesterName,
+    })),
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -151,6 +157,7 @@ io.on('connection', (socket) => {
       allowActionEval: false,
       game: null,
       botTimer: null,
+      pendingRejoins: [],
       createdAt: Date.now(),
     };
     rooms.set(code, room);
@@ -162,7 +169,7 @@ io.on('connection', (socket) => {
     broadcastRoom(room);
   });
 
-  socket.on('join_room', ({ code, name, reconnectPlayerId }, cb) => {
+  socket.on('join_room', ({ code, name, reconnectPlayerId, autoReconnect }, cb) => {
     const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 6);
     if (cleanCode.length !== 6) {
       return cb?.({ ok: false, error: '部屋コードは6桁の数字で入力してください' });
@@ -172,39 +179,64 @@ io.on('connection', (socket) => {
       return cb?.({ ok: false, error: `部屋コード「${cleanCode}」が見つかりません` });
     }
 
-    // 再接続チェック
-    if (reconnectPlayerId) {
-      const existing = room.players.find((p) => p.id === reconnectPlayerId && !p.isBot);
-      if (existing) {
-        existing.socketId = socket.id;
+    const cleanName = String(name || '').trim().slice(0, 16);
+    const byId = reconnectPlayerId
+      ? room.players.find((p) => p.id === reconnectPlayerId && !p.isBot)
+      : null;
+    const byName = cleanName
+      ? (room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId)
+        || room.players.find((p) => !p.isBot && !p.socketId && p.name === cleanName))
+      : null;
+    const matched = byId || byName;
+
+    if (matched) {
+      // リロード自動復帰・ロビー中・ホスト自身の復帰は即時許可
+      const isAutoOrHost = !!autoReconnect || !room.game || matched.id === room.hostId;
+      if (isAutoOrHost) {
+        matched.socketId = socket.id;
         currentRoomCode = cleanCode;
-        currentPlayerId = existing.id;
+        currentPlayerId = matched.id;
         socket.join(cleanCode);
-        cb?.({ ok: true, code: cleanCode, playerId: existing.id, rejoined: true });
+        cb?.({ ok: true, code: cleanCode, playerId: matched.id, rejoined: true });
         broadcastRoom(room);
         scheduleBotIfNeeded(room);
         return;
       }
-    }
-
-    const cleanName = String(name || '').trim().slice(0, 16);
-    if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
-
-    // 同じ名前の既存非Botプレイヤーがいれば、ロビー・試合中問わず元の席へ即再入室（復帰）を許可！
-    const sameNamePlayer = room.players.find((p) => !p.isBot && p.name === cleanName && p.id !== room.hostId)
-      || room.players.find((p) => !p.isBot && !p.socketId && p.name === cleanName);
-    if (sameNamePlayer) {
-      sameNamePlayer.socketId = socket.id;
-      currentRoomCode = cleanCode;
-      currentPlayerId = sameNamePlayer.id;
-      socket.join(cleanCode);
-      cb?.({ ok: true, code: cleanCode, playerId: sameNamePlayer.id, rejoined: true });
+      // 試合中の手動再入室はルームマスターの承諾が必要
+      if (!room.pendingRejoins) room.pendingRejoins = [];
+      room.pendingRejoins = room.pendingRejoins.filter((r) => r.targetPlayerId !== matched.id);
+      const reqId = `rj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const timer = setTimeout(() => {
+        const idx = room.pendingRejoins.findIndex((r) => r.reqId === reqId);
+        if (idx >= 0) {
+          const [expired] = room.pendingRejoins.splice(idx, 1);
+          expired.cb?.({ ok: false, error: 'ルームマスターの応答がタイムアウトしました' });
+          broadcastRoom(room);
+        }
+      }, 60000);
+      room.pendingRejoins.push({
+        reqId,
+        targetPlayerId: matched.id,
+        targetPlayerName: matched.name,
+        requesterName: cleanName || matched.name,
+        socketId: socket.id,
+        cb,
+        timer,
+        attachSocket: () => {
+          matched.socketId = socket.id;
+          currentRoomCode = cleanCode;
+          currentPlayerId = matched.id;
+          socket.join(cleanCode);
+        },
+      });
       broadcastRoom(room);
       return;
     }
 
+    if (!cleanName) return cb?.({ ok: false, error: '名前を入力してください' });
+
     if (room.game) {
-      return cb?.({ ok: false, error: 'この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室できます）' });
+      return cb?.({ ok: false, error: 'この部屋はすでにゲームが始まっています（以前と同じ名前なら再入室を申請できます）' });
     }
 
     if (room.players.length >= 4) {
@@ -219,6 +251,26 @@ io.on('connection', (socket) => {
 
     cb?.({ ok: true, code: cleanCode, playerId });
     broadcastRoom(room);
+  });
+
+  socket.on('respond_rejoin', ({ reqId, approve }, cb) => {
+    const room = rooms.get(currentRoomCode);
+    if (!room || room.hostId !== currentPlayerId) return cb?.({ ok: false, error: 'ホストのみ操作できます' });
+    const list = room.pendingRejoins || [];
+    const idx = list.findIndex((r) => r.reqId === reqId);
+    if (idx < 0) return cb?.({ ok: false, error: '該当する再入室申請がありません' });
+    const [req] = list.splice(idx, 1);
+    clearTimeout(req.timer);
+    if (approve) {
+      req.attachSocket?.();
+      req.cb?.({ ok: true, code: room.code, playerId: req.targetPlayerId, rejoined: true });
+      if (room.game) room.game.addLog(`🔑 ${req.targetPlayerName} がルームマスターの承諾を得て再入室しました。`);
+    } else {
+      req.cb?.({ ok: false, error: 'ルームマスターにより再入室が拒否されました' });
+    }
+    cb?.({ ok: true });
+    broadcastRoom(room);
+    scheduleBotIfNeeded(room);
   });
 
   socket.on('leave_room', (_, cb) => {
