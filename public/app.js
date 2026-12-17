@@ -1470,7 +1470,18 @@
       const cityClickable = isWallTarget || isMetroTarget;
       const strokeCol = pl.color.stroke || '#fff';
       const starCol = pl.color.id === 'white' || pl.color.id === 'orange' ? '#0f172a' : '#fff';
-      if (v.building === 'settlement') {
+      if (v.building === 'settlement' && v.pillagedCity) {
+        // 騎士カタン公式ルール：開拓地コマ在庫0で陥落した「横倒し都市」（開拓地扱い・1VP・資源1枚・都市コマは戻らない）
+        html += `
+          <g transform="translate(${v.x},${v.y})" ${isCityTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
+            ${isCityTarget ? '<circle r="19" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.5" />' : ''}
+            <circle r="15" fill="rgba(239,68,68,0.18)" stroke="#f87171" stroke-width="1.6" stroke-dasharray="3 2" pointer-events="none" />
+            <g transform="rotate(90) scale(0.86)">
+              <polygon points="-14,12 -14,-6 -5,-6 -5,-15 14,-15 14,12" fill="${pl.color.hex}" fill-opacity="0.82" stroke="${strokeCol}" stroke-width="2.4" />
+            </g>
+            <text y="3" text-anchor="middle" font-size="10" pointer-events="none">🔥</text>
+          </g>`;
+      } else if (v.building === 'settlement') {
         html += `
           <g transform="translate(${v.x},${v.y})" ${isCityTarget ? `style="cursor:pointer" onclick="window._onVertexClick(${v.id})"` : ''}>
             ${isCityTarget ? '<circle r="17" fill="rgba(250,204,21,0.5)" stroke="#fde047" stroke-width="2.5" />' : ''}

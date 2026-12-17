@@ -563,9 +563,9 @@ class CatanGame {
 
   getValidCities(playerId) {
     const p = this.getPlayer(playerId);
-    if (!p || p.citiesLeft <= 0) return [];
+    if (!p) return [];
     return this.board.vertices
-      .filter((v) => v.owner === playerId && v.building === 'settlement')
+      .filter((v) => v.owner === playerId && v.building === 'settlement' && (v.pillagedCity || p.citiesLeft > 0))
       .map((v) => v.id);
   }
 
@@ -1597,25 +1597,68 @@ class CatanGame {
     this.checkVictory();
   }
 
+  _upgradeVertexToCity(p, v) {
+    if (v.pillagedCity) {
+      // 横倒し都市を立て直す（都市コマはすでに盤面上にあるため在庫変動なし・開拓地コマも戻らない）
+      v.building = 'city';
+      v.pillagedCity = false;
+      return 'rebuilt';
+    }
+    v.building = 'city';
+    p.citiesLeft -= 1;
+    // 公式ルール：他に横倒し都市があれば、空いた開拓地コマをそこへ即座に入れ替え、横倒し都市コマを手元へ戻す
+    const otherPillaged = this.board.vertices.find((ov) => ov.owner === p.id && ov.building === 'settlement' && ov.pillagedCity);
+    if (otherPillaged) {
+      otherPillaged.pillagedCity = false;
+      p.citiesLeft += 1;
+      this.addLog(`🔄 空いた開拓地コマを横倒し都市と入れ替えたため、都市コマが1個手元に戻りました。`);
+      return 'swapped';
+    }
+    p.settlementsLeft += 1; // 通常の開拓地コマが手元に戻る
+    return 'normal';
+  }
+
+  _downgradeCityByBarbarian(p, v) {
+    if (v.cityWall) {
+      v.cityWall = false;
+      p.cityWalls = Math.max(0, p.cityWalls - 1);
+    }
+    v.building = 'settlement';
+    if (p.settlementsLeft > 0) {
+      v.pillagedCity = false;
+      p.citiesLeft += 1;
+      p.settlementsLeft -= 1;
+      return false; // 通常格下げ
+    }
+    // 公式ルール：開拓地コマ在庫0の状態で都市が陥落した場合、都市コマを横倒しにして開拓地扱いとする（都市コマは戻らない）
+    v.pillagedCity = true;
+    return true; // 横倒し都市
+  }
+
   buildCity(playerId, vertexId) {
     this.assertTurn(playerId);
     if (this.phase !== 'main') throw new Error('メインフェーズでのみ建設できます');
 
     const p = this.currentPlayer();
-    if (p.citiesLeft <= 0) throw new Error('都市コマが残っていません（上限4個）');
     const valid = this.getValidCities(p.id);
-    if (!valid.includes(vertexId)) throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
+    if (!valid.includes(vertexId)) {
+      if (p.citiesLeft <= 0) throw new Error('都市コマが残っていません（上限4個）');
+      throw new Error('自分の開拓地を選んで都市にアップグレードしてください');
+    }
     if (!hasResources(p.resources, BUILD_COSTS.city)) throw new Error('資源が足りません');
 
+    const v = this.board.vertices[vertexId];
     this._recordReviewMoment(p, 'main', `build_city:${vertexId}`, `🏰 都市化 ${vertexSummary(this.board, vertexId)}`, { vertexId });
     this._pushUndo(p.id, '都市化');
     this.payToBank(p, BUILD_COSTS.city);
-    const v = this.board.vertices[vertexId];
-    v.building = 'city';
-    p.citiesLeft -= 1;
-    p.settlementsLeft += 1; // 開拓地コマが手元に戻る
-    this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
-    this._emitEvent('city', '🏰', '都市建設！', `${p.name} が都市にアップグレード（生産力2倍）`, 'gold');
+    const kind = this._upgradeVertexToCity(p, v);
+    if (kind === 'rebuilt') {
+      this.addLog(`🏰 ${p.name} が陥落していた横倒し都市を再建しました！`);
+      this._emitEvent('city', '🏰', '都市再建！', `${p.name} が陥落都市を都市へ再建（生産力2倍）`, 'gold');
+    } else {
+      this.addLog(`🏰 ${p.name} が開拓地を都市にアップグレードしました！`);
+      this._emitEvent('city', '🏰', '都市建設！', `${p.name} が都市にアップグレード（生産力2倍）`, 'gold');
+    }
     this._recordProbHistory(p.name, '🏰 都市建設', p.id);
 
     this.checkVictory();
@@ -2215,14 +2258,10 @@ class CatanGame {
     if (!p || !v || v.owner !== playerId || v.building !== 'city' || v.metropolis) {
       throw new Error('格下げできる自分の都市（メトロポリス以外）を選んでください');
     }
-    v.building = 'settlement';
-    if (v.cityWall) {
-      v.cityWall = false;
-      p.cityWalls = Math.max(0, p.cityWalls - 1);
-    }
-    p.citiesLeft += 1;
-    p.settlementsLeft = Math.max(0, p.settlementsLeft - 1);
-    this.addLog(`🔥 ${p.name} の都市が開拓地へ格下げされました。`);
+    const isPillaged = this._downgradeCityByBarbarian(p, v);
+    this.addLog(isPillaged
+      ? `🔥 ${p.name} の都市が陥落！（開拓地コマ残り0のため横倒し都市＝開拓地扱い・都市コマは戻りません）`
+      : `🔥 ${p.name} の都市が開拓地へ格下げされました。`);
     this.ck.pendingBarbarianCity = this.ck.pendingBarbarianCity.filter((id) => id !== playerId);
     if (this.ck.pendingBarbarianCity.length === 0) {
       const nextP = this.ck.postBarbarianCityPhase || 'main';
@@ -2325,13 +2364,10 @@ class CatanGame {
               return pa - pb;
             });
             const cityV = cities[0];
-            cityV.building = 'settlement';
-            if (cityV.cityWall) {
-              cityV.cityWall = false;
-              vic.cityWalls = Math.max(0, vic.cityWalls - 1);
+            const isPillaged = this._downgradeCityByBarbarian(vic, cityV);
+            if (isPillaged) {
+              this.addLog(`🔥 ${vic.name} は開拓地コマ残り0のため、陥落都市が横倒し（開拓地扱い・都市コマ戻らず）になりました。`);
             }
-            vic.citiesLeft += 1;
-            vic.settlementsLeft = Math.max(0, vic.settlementsLeft - 1);
             autoNames.push(vic.name);
           }
         }
@@ -2974,9 +3010,7 @@ class CatanGame {
       this._pushUndo(p.id, meta.name);
       this._consumeProgressCard(p, idx);
       this.payToBank(p, { ore: 2, wheat: 1 });
-      this.board.vertices[vid].building = 'city';
-      p.citiesLeft -= 1;
-      p.settlementsLeft += 1;
+      this._upgradeVertexToCity(p, this.board.vertices[vid]);
       this.addLog(`💊 ${p.name} が【薬学】を発動！鉄2＋麦1の割引コストで開拓地を都市化！`);
       this._emitEvent('progress', '💊', '薬学 発動！', `${p.name} が割引コストで都市を建設！`, 'emerald');
       this._recordProbHistory(p.name, '💊 薬学で都市化', p.id);
